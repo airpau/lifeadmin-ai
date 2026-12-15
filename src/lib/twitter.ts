@@ -3,7 +3,11 @@
  * Uses OAuth 1.0a for tweet actions (consumer key + access token).
  */
 
+import { errorMessage } from '@/lib/error-message';
 import crypto from 'crypto';
+
+interface Tweet { id: string; text: string; author_id: string }
+interface Mention extends Tweet { created_at: string }
 
 const API_BASE = 'https://api.twitter.com/2';
 
@@ -74,8 +78,8 @@ export async function postTweet(text: string): Promise<{ id: string; text: strin
       return null;
     }
     return { id: data.data?.id, text: data.data?.text };
-  } catch (err: any) {
-    console.error('[twitter] Post error:', err.message);
+  } catch (err) {
+    console.error('[twitter] Post error:', errorMessage(err));
     return null;
   }
 }
@@ -105,8 +109,8 @@ export async function replyToTweet(tweetId: string, text: string): Promise<{ id:
       return null;
     }
     return { id: data.data?.id };
-  } catch (err: any) {
-    console.error('[twitter] Reply error:', err.message);
+  } catch (err) {
+    console.error('[twitter] Reply error:', errorMessage(err));
     return null;
   }
 }
@@ -114,9 +118,7 @@ export async function replyToTweet(tweetId: string, text: string): Promise<{ id:
 /**
  * Get mentions (tweets mentioning our account).
  */
-export async function getMentions(sinceId?: string): Promise<Array<{ id: string; text: string; author_id: string; created_at: string }>> {
-  const creds = getCredentials();
-
+export async function getMentions(sinceId?: string): Promise<Mention[]> {
   // First get our user ID
   const meUrl = `${API_BASE}/users/me`;
   const meRes = await fetch(meUrl, {
@@ -135,7 +137,7 @@ export async function getMentions(sinceId?: string): Promise<Array<{ id: string;
   });
 
   const data = await res.json();
-  return (data.data || []).map((t: any) => ({
+  return (data.data || []).map((t: Mention) => ({
     id: t.id,
     text: t.text,
     author_id: t.author_id,
@@ -146,7 +148,7 @@ export async function getMentions(sinceId?: string): Promise<Array<{ id: string;
 /**
  * Search for tweets about relevant topics (for engagement).
  */
-export async function searchTweets(query: string, maxResults: number = 10): Promise<Array<{ id: string; text: string; author_id: string }>> {
+export async function searchTweets(query: string, maxResults: number = 10): Promise<Tweet[]> {
   const url = `${API_BASE}/tweets/search/recent?query=${encodeURIComponent(query)}&max_results=${maxResults}&tweet.fields=author_id`;
 
   try {
@@ -155,7 +157,7 @@ export async function searchTweets(query: string, maxResults: number = 10): Prom
     });
 
     const data = await res.json();
-    return (data.data || []).map((t: any) => ({
+    return (data.data || []).map((t: Tweet) => ({
       id: t.id,
       text: t.text,
       author_id: t.author_id,
@@ -169,8 +171,6 @@ export async function searchTweets(query: string, maxResults: number = 10): Prom
  * Like a tweet.
  */
 export async function likeTweet(tweetId: string): Promise<boolean> {
-  const creds = getCredentials();
-
   const meUrl = `${API_BASE}/users/me`;
   const meRes = await fetch(meUrl, {
     headers: { 'Authorization': buildOAuthHeader('GET', meUrl) },

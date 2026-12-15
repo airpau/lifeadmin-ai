@@ -41,7 +41,6 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
-import { createClient } from '@/lib/supabase/server';
 import { authorizeAdminOrCron } from '@/lib/admin-auth';
 import { checkUkLegalAuthority } from '@/lib/legal-refs-authority';
 import { tryResearchWeb } from '@/lib/research/web-research';
@@ -72,13 +71,6 @@ const MAX_BATCH = 25;
  * spend is now logged into the cost ledger by the research client itself.
  */
 const COST_PER_CALL_GBP = 0.005;
-
-function getAdminEmails(): string[] {
-  return (process.env.NEXT_PUBLIC_ADMIN_EMAILS || 'aireypaul@googlemail.com')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-}
 
 function getAdmin() {
   return createAdminClient(
@@ -160,7 +152,7 @@ async function askPerplexity(
   prompt: string,
   userId: string | null,
 ): Promise<PerplexityVerdict | null> {
-  const res = await tryResearchWeb<any>({
+  const res = await tryResearchWeb<Record<string, unknown>>({
     prompt,
     system: SYSTEM_PROMPT,
     parse: 'json_object',
@@ -493,9 +485,9 @@ async function verifyOne(id: string, userId: string | null): Promise<VerifyResul
       ref_id: id,
       verifier: verifierLabel,
       triggered_by: userId ? 'manual-admin' : 'unknown',
-      before_status: (ref as any).verification_status ?? null,
+      before_status: ref.verification_status ?? null,
       after_status: 'error',
-      before_url: (ref as any).source_url ?? null,
+      before_url: ref.source_url ?? null,
       after_url: null,
       changes: null,
       cost_gbp: null,
@@ -540,7 +532,7 @@ async function verifyOne(id: string, userId: string | null): Promise<VerifyResul
       after_url: refRow.source_url,
       changes: { no_change: true },
       cost_gbp: verifierLabel === 'claude-web-search' ? COST_PER_CALL_GBP * 0.79 : 0,
-      perplexity_response: verdict as any,
+      perplexity_response: verdict,
       notes: notes || null,
     });
     return {
@@ -576,7 +568,7 @@ async function verifyOne(id: string, userId: string | null): Promise<VerifyResul
       proposed_status: proposal.proposed_status,
       superseded_by: proposal.superseded_by,
       reasoning: notes || null,
-      raw_response: verdict as any,
+      raw_response: verdict,
       confidence: verdict.confidence,
       cost_gbp: verifierLabel === 'claude-web-search' ? COST_PER_CALL_GBP : 0,
       status: 'pending',
@@ -625,7 +617,7 @@ async function verifyOne(id: string, userId: string | null): Promise<VerifyResul
       proposed_status: proposal.proposed_status,
     },
     cost_gbp: verifierLabel === 'claude-web-search' ? COST_PER_CALL_GBP * 0.79 : 0,
-    perplexity_response: verdict as any,
+    perplexity_response: verdict,
     notes: notes || null,
   });
 
@@ -670,7 +662,6 @@ export async function POST(request: NextRequest) {
     // Sequential to avoid research-provider rate limits.
     for (const id of body.ids) {
       if (typeof id !== 'string') continue;
-      // eslint-disable-next-line no-await-in-loop
       const r = await verifyOne(id, userId);
       results.push(r);
     }

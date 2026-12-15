@@ -7,6 +7,7 @@
  * the same event_id so Meta counts it once.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { cookies } from 'next/headers';
 
 const PIXEL_ID = '722806327584909';
@@ -15,8 +16,12 @@ const API_VERSION = 'v25.0';
 function hasMarketingConsent(): boolean {
   try {
     const cookieStore = cookies();
-    const consentCookie = (cookieStore as any).get?.('pb_consent');
-    if (!consentCookie?.value) return false;
+    // Preserve the existing opt-in policy. Only a synchronously available
+    // cookie can authorise this path. An async-only store fails closed.
+    if (!('get' in cookieStore) || typeof cookieStore.get !== 'function') return false;
+    const consentCookie: unknown = cookieStore.get('pb_consent');
+    if (!consentCookie || typeof consentCookie !== 'object' || !('value' in consentCookie)
+      || typeof consentCookie.value !== 'string' || !consentCookie.value) return false;
     const prefs = JSON.parse(decodeURIComponent(consentCookie.value));
     return prefs.marketing === true;
   } catch {
@@ -44,7 +49,7 @@ interface MetaEvent {
     fbp?: string;     // fb browser pixel cookie
     external_id?: string[];
   };
-  custom_data?: Record<string, any>;
+  custom_data?: Record<string, unknown>;
   event_source_url?: string;
 }
 
@@ -67,7 +72,7 @@ export async function sendMetaEvent(params: {
   fbclid?: string;
   userId?: string;
   url?: string;
-  customData?: Record<string, any>;
+  customData?: Record<string, unknown>;
 }): Promise<{ ok: boolean; error?: string }> {
   if (!hasMarketingConsent()) return { ok: false, error: 'No marketing consent' };
 
@@ -117,9 +122,9 @@ export async function sendMetaEvent(params: {
       return { ok: false, error: result.error.message };
     }
     return { ok: true };
-  } catch (err: any) {
-    console.error('[meta-capi]', err.message);
-    return { ok: false, error: err.message };
+  } catch (err) {
+    console.error('[meta-capi]', errorMessage(err));
+    return { ok: false, error: errorMessage(err) };
   }
 }
 

@@ -321,7 +321,7 @@ function UpgradeInner() {
       <Shell>
         <div className="rounded-2xl bg-white border border-slate-200 shadow-sm p-8 text-center">
           <CheckCircle2 className="h-10 w-10 text-emerald-500 mx-auto mb-3" />
-          <h1 className="text-xl font-semibold text-slate-900 mb-2">You're already on this plan</h1>
+          <h1 className="text-xl font-semibold text-slate-900 mb-2">You&apos;re already on this plan</h1>
           <p className="text-sm text-slate-600 mb-6">No upgrade needed.</p>
           <Link
             href="/dashboard"
@@ -428,8 +428,8 @@ function UpgradeInner() {
                 <div>
                   <p className="text-sm font-semibold text-slate-900">No card on file yet</p>
                   <p className="text-xs text-slate-600 mt-1">
-                    We'll redirect you to a secure Stripe checkout page to enter
-                    your card details. You won't be charged anything until you
+                    We&apos;ll redirect you to a secure Stripe checkout page to enter
+                    your card details. You won&apos;t be charged anything until you
                     confirm there.
                   </p>
                 </div>
@@ -468,12 +468,12 @@ function UpgradeInner() {
               <>
                 <li>Your card on file is charged the prorated total above.</li>
                 <li>Your account flips to {headline.cadence} immediately — no waiting.</li>
-                <li>You'll be billed {renewalAmount} on your existing renewal date.</li>
+                <li>You&apos;ll be billed {renewalAmount} on your existing renewal date.</li>
                 <li>Cancel anytime from the billing settings.</li>
               </>
             ) : (
               <>
-                <li>You'll enter your card details on a secure Stripe page.</li>
+                <li>You&apos;ll enter your card details on a secure Stripe page.</li>
                 <li>Your account flips to {headline.cadence} as soon as the payment clears.</li>
                 <li>Renews at {headlinePrice}{cadenceLabel}. Cancel anytime.</li>
               </>

@@ -1,9 +1,11 @@
+import { errorMessage } from '../lib/errors';
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config';
 import { agentRegistry } from './registry';
 import { agentPrompts } from './prompts';
 import { createSafetyChecker } from './safety';
+import type { ToolDef } from '../tools/definition';
 import { getToolsForAgent } from '../tools';
 import { AgentRunContext } from '../types';
 
@@ -16,7 +18,7 @@ function getSupabase() {
 /**
  * Build tool definitions for the Anthropic API from an agent's permitted tool groups
  */
-function buildTools(role: string): { tools: Anthropic.Tool[]; handlers: Record<string, (args: any, agentRole: string) => Promise<string>> } {
+function buildTools(role: string): { tools: Anthropic.Tool[]; handlers: Record<string, ToolDef['handler']> } {
   const agentDef = agentRegistry[role];
   if (!agentDef) return { tools: [], handlers: {} };
 
@@ -26,13 +28,13 @@ function buildTools(role: string): { tools: Anthropic.Tool[]; handlers: Record<s
   });
 
   const tools: Anthropic.Tool[] = [];
-  const handlers: Record<string, (args: any, agentRole: string) => Promise<string>> = {};
+  const handlers: Record<string, ToolDef['handler']> = {};
 
   for (const td of toolDefs) {
     tools.push({
       name: td.name,
       description: td.description,
-      input_schema: td.schema as Anthropic.Tool.InputSchema,
+      input_schema: td.schema,
     });
     handlers[td.name] = td.handler;
   }
@@ -230,7 +232,7 @@ export async function runAgent(role: string): Promise<{ success: boolean; error?
         model: agentDef.model,
         max_tokens: 4096,
         system: systemPrompt,
-        tools: tools as any,
+        tools,
         messages,
       });
 
@@ -263,16 +265,16 @@ export async function runAgent(role: string): Promise<{ success: boolean; error?
             if (handler) {
               try {
                 // Safety check
-                const check = await safety.checkPreToolUse(block.name, block.input as Record<string, any>);
+                const check = await safety.checkPreToolUse(block.name, block.input);
                 if (!check.allowed) {
                   result = `Blocked: ${check.reason}`;
                 } else {
-                  result = await handler(block.input as any, role);
+                  result = await handler(block.input, role);
                 }
                 // Audit log
                 await safety.auditToolCall(block.name, block.input, result);
-              } catch (err: any) {
-                result = `Tool error: ${err.message}`;
+              } catch (err) {
+                result = `Tool error: ${errorMessage(err)}`;
               }
             } else {
               result = `Unknown tool: ${block.name}`;
@@ -301,9 +303,9 @@ export async function runAgent(role: string): Promise<{ success: boolean; error?
     console.log(`[${agentDef.name}] Run complete. ${turns} turns, cost: $${totalCost.toFixed(4)}`);
     return { success: true, cost: totalCost };
 
-  } catch (err: any) {
-    console.error(`[${agentDef.name}] Run failed:`, err.message);
-    return { success: false, error: err.message };
+  } catch (err) {
+    console.error(`[${agentDef.name}] Run failed:`, errorMessage(err));
+    return { success: false, error: errorMessage(err) };
   }
 }
 
@@ -336,7 +338,7 @@ export async function runAgentForMeeting(
         model: 'claude-haiku-4-5-20251001',
         max_tokens: 1024,
         system: systemPrompt,
-        tools: tools as any,
+        tools,
         messages,
       });
 
@@ -349,7 +351,7 @@ export async function runAgentForMeeting(
             const handler = handlers[block.name];
             let result = 'Unknown tool';
             if (handler) {
-              try { result = await handler(block.input as any, role); } catch (e: any) { result = `Error: ${e.message}`; }
+              try { result = await handler(block.input, role); } catch (e) { result = `Error: ${errorMessage(e)}`; }
             }
             toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: result });
           }
@@ -358,12 +360,12 @@ export async function runAgentForMeeting(
       } else {
         // Extract text response
         const textBlock = response.content.find(b => b.type === 'text');
-        return textBlock ? (textBlock as any).text : 'No response generated.';
+        return textBlock ? textBlock.text : 'No response generated.';
       }
     }
 
     return 'Meeting response limit reached.';
-  } catch (err: any) {
-    return `Sorry, I encountered an error: ${err.message}`;
+  } catch (err) {
+    return `Sorry, I encountered an error: ${errorMessage(err)}`;
   }
 }

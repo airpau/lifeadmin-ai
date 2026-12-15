@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -112,13 +113,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to load transactions' }, { status: 500 });
     }
 
-    const transactions = (txns || []).map((t: any) => ({
+    const transactions = (txns || []).map((t) => ({
       merchant_name: (t.merchant_name || t.description || '').trim(),
       amount: Math.abs(parseFloat(String(t.amount)) || 0),
       timestamp: t.timestamp,
     }));
 
-    const items: FacItem[] = (subs || []).map((sub: any) => {
+    const items: FacItem[] = (subs || []).map((sub) => {
       const subAmount = parseFloat(String(sub.amount)) || 0;
 
       // Find best-matching bank transaction
@@ -179,8 +180,8 @@ export async function GET(request: NextRequest) {
     };
 
     return NextResponse.json({ items, counts });
-  } catch (err: any) {
-    console.error('FAC error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('FAC error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

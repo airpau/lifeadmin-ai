@@ -35,18 +35,12 @@ export const runtime = 'nodejs';
 // letter routes use.
 export const maxDuration = 300;
 
-/**
- * The Supabase client cannot infer a row shape from a `select()` built
- * from a const string, so it widens to `GenericStringError`. `disputes`
- * has ~50 additive columns across a dozen migrations and no generated
- * type, so a loose record is the honest representation here.
- */
-type DisputeRow = Record<string, unknown>;
-
-const DISPUTE_COLUMNS =
-  'id, user_id, provider_name, provider_type, account_number, issue_type, issue_summary, ' +
-  'desired_outcome, disputed_amount, status, created_at, first_letter_sent_at, ' +
-  'fca_8_week_deadline, reminder_count, dispute_type, merchant_industry, transaction_date';
+// A single literal lets Supabase infer the selected columns in both handlers.
+const DISPUTE_COLUMNS = `
+  id, user_id, provider_name, provider_type, account_number, issue_type, issue_summary,
+  desired_outcome, disputed_amount, status, created_at, first_letter_sent_at,
+  fca_8_week_deadline, reminder_count, dispute_type, merchant_industry, transaction_date
+`;
 
 function admin() {
   return createAdmin(
@@ -65,13 +59,12 @@ export async function GET(
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   // RLS scopes this to the owner.
-  const { data: disputeData } = await supabase
+  const { data: dispute } = await supabase
     .from('disputes')
     .select(DISPUTE_COLUMNS)
     .eq('id', id)
     .maybeSingle();
 
-  const dispute = disputeData as unknown as DisputeRow | null;
   if (!dispute) return NextResponse.json({ error: 'Dispute not found' }, { status: 404 });
 
   const tier = await getEffectiveTier(user.id);
@@ -87,12 +80,12 @@ export async function GET(
   // ombudsman covers your dispute is a reason to buy, not a thing to
   // withhold. What is paywalled is the drafted letter and the bundle.
   const routing = resolveOmbudsman({
-    issueType: dispute.issue_type as string,
-    disputeType: dispute.dispute_type as string,
-    merchantIndustry: dispute.merchant_industry as string,
-    providerType: dispute.provider_type as string,
-    providerName: dispute.provider_name as string,
-    issueSummary: dispute.issue_summary as string,
+    issueType: dispute.issue_type,
+    disputeType: dispute.dispute_type,
+    merchantIndustry: dispute.merchant_industry,
+    providerType: dispute.provider_type,
+    providerName: dispute.provider_name,
+    issueSummary: dispute.issue_summary,
   });
 
   return NextResponse.json({
@@ -129,13 +122,12 @@ export async function POST(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { data: disputeData } = await supabase
+  const { data: dispute } = await supabase
     .from('disputes')
     .select(DISPUTE_COLUMNS)
     .eq('id', id)
     .maybeSingle();
 
-  const dispute = disputeData as unknown as DisputeRow | null;
   if (!dispute) return NextResponse.json({ error: 'Dispute not found' }, { status: 404 });
 
   const tier = await getEffectiveTier(user.id);

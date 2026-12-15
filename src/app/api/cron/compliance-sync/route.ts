@@ -146,10 +146,9 @@ interface PendingCorrectionRow {
   reasoning?: string | null;
 }
 
-function getAdminSupabase() {
+async function getAdminSupabase() {
   // Lazy import to avoid pulling supabase into edge runtime build paths.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createClient } = require('@supabase/supabase-js');
+  const { createClient } = await import('@supabase/supabase-js');
   return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!,
@@ -161,7 +160,7 @@ async function autoRejectNonAuthority(): Promise<{
   rejected: number;
   errors: string[];
 }> {
-  const supabase = getAdminSupabase();
+  const supabase = await getAdminSupabase();
   const { data, error } = await supabase
     .from('legal_ref_corrections')
     .select('id, proposed_source_url')
@@ -200,7 +199,7 @@ interface SummaryCounts {
 }
 
 async function gatherSummaryCounts(): Promise<SummaryCounts> {
-  const supabase = getAdminSupabase();
+  const supabase = await getAdminSupabase();
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const [pc, pcand, urlDead, autoApplied] = await Promise.all([
     supabase
@@ -230,7 +229,7 @@ async function gatherSummaryCounts(): Promise<SummaryCounts> {
 }
 
 async function topNeedsReview(): Promise<PendingCorrectionRow[]> {
-  const supabase = getAdminSupabase();
+  const supabase = await getAdminSupabase();
   const { data } = await supabase
     .from('legal_ref_corrections')
     .select(
@@ -509,7 +508,7 @@ export async function GET(request: NextRequest) {
 
   // Best-effort audit row
   try {
-    const supabase = getAdminSupabase();
+    const supabase = await getAdminSupabase();
     await supabase.from('business_log').insert({
       category: 'compliance',
       action: 'compliance_sync_run',

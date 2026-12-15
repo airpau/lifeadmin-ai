@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
@@ -217,8 +218,8 @@ export async function POST(request: NextRequest) {
     console.log(`[inbound-email] New ticket ${ticket.ticket_number} created from ${senderEmail}`);
     return NextResponse.json({ ok: true, action: 'ticket_created', ticket: ticket.ticket_number });
 
-  } catch (err: any) {
+  } catch (err) {
     console.error('[inbound-email] Webhook error:', err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

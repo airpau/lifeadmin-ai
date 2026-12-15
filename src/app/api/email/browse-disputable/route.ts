@@ -15,6 +15,7 @@
  * scroll for the bill / debt / parking notice they remember.
  */
 
+import type { EmailConnection } from '@/lib/dispute-sync/types';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { refreshAccessToken as refreshGmailToken } from '@/lib/gmail';
@@ -39,7 +40,7 @@ interface BrowsedThread {
   snippet: string;
 }
 
-async function ensureToken(conn: any): Promise<string> {
+async function ensureToken(conn: EmailConnection): Promise<string> {
   // Stored tokens may be encrypted at rest (src/lib/email/token-crypto.ts).
   const accessToken = decryptToken(conn.access_token);
   const refreshToken = decryptToken(conn.refresh_token);
@@ -54,7 +55,7 @@ async function ensureToken(conn: any): Promise<string> {
   return r.access_token;
 }
 
-async function listGmailRecent(conn: any, q: string, days: number, includeAll: boolean): Promise<BrowsedThread[]> {
+async function listGmailRecent(conn: EmailConnection, q: string, days: number, includeAll: boolean): Promise<BrowsedThread[]> {
   const token = await ensureToken(conn);
   const queryParts = [`newer_than:${days}d`];
   if (q) {
@@ -100,7 +101,7 @@ async function listGmailRecent(conn: any, q: string, days: number, includeAll: b
     // letter that hasn\'t been replied to yet) we fall back to the
     // last message\'s To: address so domain-scan later still has a
     // valid supplier domain to search on.
-    let supplierMsg: any = null;
+    let supplierMsg: (typeof msgs)[number] | null = null;
     let fallbackTo: string | null = null;
     for (let i = msgs.length - 1; i >= 0; i--) {
       const m = msgs[i];
@@ -145,7 +146,7 @@ async function listGmailRecent(conn: any, q: string, days: number, includeAll: b
   return out;
 }
 
-async function listOutlookRecent(conn: any, q: string, days: number): Promise<BrowsedThread[]> {
+async function listOutlookRecent(conn: EmailConnection, q: string, days: number): Promise<BrowsedThread[]> {
   const token = await ensureToken(conn);
   const sinceIso = new Date(Date.now() - days * 86400_000).toISOString();
   const url = new URL('https://graph.microsoft.com/v1.0/me/messages');
@@ -156,9 +157,12 @@ async function listOutlookRecent(conn: any, q: string, days: number): Promise<Br
   else url.searchParams.set('$filter', `receivedDateTime ge ${sinceIso}`);
   const res = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } });
   if (!res.ok) return [];
-  const data = await res.json();
+  const data: { value?: Array<{
+    conversationId: string; subject?: string; receivedDateTime: string; bodyPreview?: string;
+    from?: { emailAddress?: { address?: string; name?: string } };
+  }> } = await res.json();
   const seen = new Map<string, BrowsedThread>();
-  for (const m of (data.value ?? []) as Array<any>) {
+  for (const m of data.value ?? []) {
     const convId = m.conversationId;
     if (!convId || seen.has(convId)) continue;
     const fromAddr = (m.from?.emailAddress?.address ?? '').toLowerCase();

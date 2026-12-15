@@ -13,8 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { PLAN_LIMITS, getEffectiveTier, type PlanLimits } from '@/lib/plan-limits';
 import type { PlanTier } from '@/lib/tier-rank';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 /** Server safety cap on files per Drive import request, for every plan. */
 export const DRIVE_IMPORT_HARD_CAP = 10;

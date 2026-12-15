@@ -33,6 +33,19 @@ function admin() {
   );
 }
 
+interface WatchdogDebug {
+  linkId: string;
+  threadId: string | null;
+  senderDomain: string | null;
+  since: string | null;
+  threadMessagesFetched: number;
+  domainDecisions: { messageId: string; from: string; subject: string; relevant: boolean; reason: string }[];
+}
+
+declare global {
+  var __lastWatchdogDebug: WatchdogDebug | undefined;
+}
+
 export interface SyncResult {
   linkId: string;
   disputeId: string;
@@ -339,7 +352,7 @@ export async function syncLinkedThread(
   // Filter + merge. Messages we can confidently attribute get appended
   // to the same import loop as thread messages so the classifier and
   // notification path run identically.
-  const domainDecisions: Array<{ messageId: string; from: string; subject: string; relevant: boolean; reason: string }> = [];
+  const domainDecisions: WatchdogDebug['domainDecisions'] = [];
   for (const m of domainMessages) {
     const verdict = isDomainMessageRelevant(
       { subject: m.subject, body: m.body, fromAddress: m.fromAddress, receivedAt: m.receivedAt },
@@ -361,7 +374,7 @@ export async function syncLinkedThread(
   messages.sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime());
   // Stash a small diagnostic so the sync-replies-now endpoint can echo
   // it back in debug mode — no persistence, just this-call visibility.
-  (globalThis as any).__lastWatchdogDebug = {
+  globalThis.__lastWatchdogDebug = {
     linkId,
     threadId: link.thread_id,
     senderDomain: link.sender_domain,

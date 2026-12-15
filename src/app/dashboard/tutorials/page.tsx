@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import {
   LayoutDashboard, ScanSearch, FileText, Shield, CreditCard,
-  Tag, ChevronDown, ChevronUp, ArrowRight, Sparkles, BookOpen,
+  Tag, ChevronDown, ChevronUp, ArrowRight, Sparkles,
 } from 'lucide-react';
 
 interface Tutorial {

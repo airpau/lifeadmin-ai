@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { resend, FROM_EMAIL, REPLY_TO } from '@/lib/resend';
 
 type ChurnEmailType = 'inactive_7d' | 'inactive_14d' | 'pre_renewal';
@@ -8,7 +9,18 @@ const SUBJECTS: Record<ChurnEmailType, string> = {
   pre_renewal: 'This month with Paybacker: here is what you saved',
 };
 
-function buildEmail(type: ChurnEmailType, name: string, data: Record<string, any>): string {
+interface ChurnEmailData {
+  activeSubscriptions?: number;
+  monthlySpend?: number;
+  expiringContracts?: number;
+  tier?: string;
+  totalSaved?: number;
+  renewalDate?: string;
+  lettersGenerated?: number;
+  subsTracked?: number;
+}
+
+function buildEmail(type: ChurnEmailType, name: string, data: ChurnEmailData): string {
   const header = `
     <div style="background:#F9FAFB;padding:24px 32px;border-bottom:1px solid #F9FAFB;text-align:center;">
       <a href="https://paybacker.co.uk" style="text-decoration:none;">
@@ -119,7 +131,7 @@ export async function sendChurnEmail(
   email: string,
   firstName: string,
   type: ChurnEmailType,
-  data: Record<string, any> = {},
+  data: ChurnEmailData = {},
 ): Promise<boolean> {
   try {
     const name = firstName || 'there';
@@ -131,8 +143,8 @@ export async function sendChurnEmail(
       html: buildEmail(type, name, data),
     });
     return true;
-  } catch (err: any) {
-    console.error(`[churn] Failed to send ${type} to ${email}:`, err.message);
+  } catch (err) {
+    console.error(`[churn] Failed to send ${type} to ${email}:`, errorMessage(err));
     return false;
   }
 }

@@ -18,6 +18,7 @@
  *   session and vice versa, so we only ever pay for one channel.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -52,7 +53,7 @@ interface Payload {
   newsletter_opted_in: boolean;
 }
 
-const GROUP_LABELS: Record<EventRow['group'], { label: string; icon: any; blurb: string }> = {
+const GROUP_LABELS: Record<EventRow['group'], { label: string; icon: typeof Bell; blurb: string }> = {
   alerts:     { label: 'Real-time alerts',           icon: Bell,         blurb: 'Fires the moment something changes.' },
   reminders:  { label: 'Reminders',                  icon: Calendar,     blurb: 'Upcoming renewals, contract endings, dispute escalations.' },
   summaries:  { label: 'Daily & weekly summaries',   icon: BarChart3,    blurb: 'Scheduled recaps of your bills, renewals and disputes.' },
@@ -76,8 +77,8 @@ export default function NotificationsSettingsPage() {
       const res = await fetch('/api/notification-preferences', { credentials: 'include', cache: 'no-store' });
       if (!res.ok) throw new Error(`${res.status}`);
       setData(await res.json());
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load');
+    } catch (e) {
+      setError(errorMessage(e, 'Failed to load'));
     } finally {
       setLoading(false);
     }
@@ -137,8 +138,8 @@ export default function NotificationsSettingsPage() {
       // After switching, refetch so the new state (and any next-step
       // hint) lands in the UI.
       await load();
-    } catch (e: any) {
-      setError(e?.message || 'Switch failed');
+    } catch (e) {
+      setError(errorMessage(e, 'Switch failed'));
     } finally {
       setSwitchingChannel(false);
     }
@@ -171,8 +172,8 @@ export default function NotificationsSettingsPage() {
       }
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
-    } catch (e: any) {
-      setError(e?.message || 'Save failed');
+    } catch (e) {
+      setError(errorMessage(e, 'Save failed'));
     } finally {
       setSaving(false);
     }
@@ -191,10 +192,10 @@ export default function NotificationsSettingsPage() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || `Update failed (${res.status})`);
       }
-    } catch (e: any) {
+    } catch (e) {
       // Roll back on failure so the UI reflects truth.
       setData((prev) => prev ? { ...prev, newsletter_opted_in: !next } : prev);
-      setError(e?.message || 'Could not update newsletter preference');
+      setError(errorMessage(e, 'Could not update newsletter preference'));
     }
   };
 

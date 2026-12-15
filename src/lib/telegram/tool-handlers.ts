@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
 import {
@@ -433,7 +434,7 @@ export async function executeToolCall(
     case 'pause_alerts_until': return pauseAlertsUntil(supabase, userId, toolInput.until_date as string);
     // ===== Phase 3b — long-tail reads =====
     case 'get_login_history': return getLoginHistory(supabase, userId, toolInput.limit as number | undefined);
-    case 'get_active_sessions': return getActiveSessions(supabase, userId);
+    case 'get_active_sessions': return getActiveSessions();
     case 'get_referral_stats': return getReferralStats(supabase, userId);
     case 'search_disputes': return searchDisputes(supabase, userId, toolInput.query as string);
     case 'get_dashboard_stats': return getDashboardStats(supabase, userId);
@@ -530,7 +531,7 @@ export async function executeToolCall(
     case 'delete_contract':
       return deleteContract(supabase, userId, toolInput.contract_id as string);
     case 'analyse_contract':
-      return analyseContractFromText(supabase, userId);
+      return analyseContractFromText();
     default:
       return { text: `Unknown tool: ${toolName}` };
   }
@@ -3546,8 +3547,8 @@ Return as JSON: { "subject": "...", "body": "..." }`;
     } else {
       body = rawText;
     }
-  } catch (err: any) {
-    return { text: `Failed to generate cancellation email: ${err.message}` };
+  } catch (err) {
+    return { text: `Failed to generate cancellation email: ${errorMessage(err)}` };
   }
 
   // Save to tasks for history
@@ -4936,7 +4937,7 @@ async function getLoginHistory(supabase: ReturnType<typeof getAdmin>, userId: st
   return { text };
 }
 
-async function getActiveSessions(_supabase: ReturnType<typeof getAdmin>, _userId: string): Promise<ToolResult> {
+async function getActiveSessions(): Promise<ToolResult> {
   // Supabase auth sessions are not exposed via the standard table API — admin auth.users() endpoint required.
   return { text: 'Active session listing isn\'t exposed via the bot yet — sign out all devices via dashboard → Profile → Security.' };
 }
@@ -6038,10 +6039,7 @@ async function deleteContract(
   return { text: `✓ Deleted contract: *${contract.provider_name || contractId.slice(0, 8)}*.` };
 }
 
-async function analyseContractFromText(
-  _supabase: ReturnType<typeof getAdmin>,
-  _userId: string,
-): Promise<ToolResult> {
+async function analyseContractFromText(): Promise<ToolResult> {
   // The /api/contracts/analyse endpoint is purely multipart-driven (file upload
   // → Supabase Storage → Claude Vision). Re-implementing the extractor against
   // raw text would duplicate the prompt logic in a second place — exactly the

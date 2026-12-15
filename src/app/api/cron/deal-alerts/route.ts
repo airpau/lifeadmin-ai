@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { findDealOpportunities, sendDealAlertEmail } from '@/lib/email/deal-alerts';
@@ -185,9 +186,9 @@ export async function GET(request: NextRequest) {
           console.error(`[deal-alerts][${user.id}] pocket-agent buzz failed:`, err);
         }
       }
-    } catch (err: any) {
-      console.error(`Deal alert error for ${user.email}:`, err.message);
-      results.push({ email: user.email, alerts: 0, sent: false, reason: err.message });
+    } catch (err) {
+      console.error(`Deal alert error for ${user.email}:`, errorMessage(err));
+      results.push({ email: user.email, alerts: 0, sent: false, reason: errorMessage(err) });
     }
   }
 

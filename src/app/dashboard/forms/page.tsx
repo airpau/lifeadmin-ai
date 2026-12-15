@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { FileText, Loader2, Copy, Download, CheckCircle, Sparkles, RefreshCw, History, Clock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 
@@ -66,17 +66,18 @@ export default function FormsPage() {
   const [amount, setAmount] = useState('');
   const [referenceNumber, setReferenceNumber] = useState('');
   const [generating, setGenerating] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<{
+    formType: string; letter: string; legalReferences: string[]; nextSteps: string[]; estimatedSuccess?: number;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [activeTab, setActiveTab] = useState<'generate' | 'history'>('generate');
   const [historyTasks, setHistoryTasks] = useState<FormTask[]>([]);
   const [selectedHistoryTask, setSelectedHistoryTask] = useState<FormTask | null>(null);
-  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(true);
   const supabase = createClient();
 
-  const loadHistory = async () => {
-    setLoadingHistory(true);
+  const loadHistory = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) { setLoadingHistory(false); return; }
 
@@ -90,7 +91,7 @@ export default function FormsPage() {
 
     setHistoryTasks(tasks || []);
     setLoadingHistory(false);
-  };
+  }, [supabase]);
 
   const loadTaskLetter = async (task: FormTask) => {
     const { data: runs } = await supabase
@@ -106,8 +107,8 @@ export default function FormsPage() {
   };
 
   useEffect(() => {
-    loadHistory();
-  }, []);
+    void loadHistory();
+  }, [loadHistory]);
 
   const handleGenerate = async () => {
     if (!selectedForm || !details || !desiredOutcome) return;
@@ -206,7 +207,7 @@ export default function FormsPage() {
           <Sparkles className="h-4 w-4" /> Generate
         </button>
         <button
-          onClick={() => { setActiveTab('history'); loadHistory(); setSelectedHistoryTask(null); }}
+          onClick={() => { setActiveTab('history'); setLoadingHistory(true); void loadHistory(); setSelectedHistoryTask(null); }}
           className={`px-4 py-2 rounded-lg text-sm font-medium transition-all flex items-center gap-1.5 ${activeTab === 'history' ? 'bg-emerald-500 text-slate-900' : 'bg-slate-100 text-slate-600 hover:text-slate-900'}`}
         >
           <History className="h-4 w-4" /> History ({historyTasks.length})
@@ -377,7 +378,7 @@ export default function FormsPage() {
             )}
           </div>
         </div>
-      ) : activeTab === 'generate' ? (
+      ) : activeTab === 'generate' && result ? (
         /* Result view */
         <div>
           <div className="flex items-center justify-between mb-6">

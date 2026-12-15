@@ -57,7 +57,7 @@ export async function PATCH(request: NextRequest) {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.res;
 
-  let body: any;
+  let body: Record<string, unknown>;
   try {
     body = await request.json();
   } catch {
@@ -69,7 +69,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: '`id` is required' }, { status: 400 });
   }
   const validStatuses = ['new', 'qualified', 'contacted', 'rejected', 'converted'];
-  if (status && !validStatuses.includes(status)) {
+  if (status && (typeof status !== 'string' || !validStatuses.includes(status))) {
     return NextResponse.json({ error: `\`status\` must be one of ${validStatuses.join(', ')}` }, { status: 400 });
   }
 

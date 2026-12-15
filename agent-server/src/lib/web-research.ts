@@ -1,3 +1,5 @@
+import { record, records, text as stringField } from './json';
+import { errorMessage } from './errors';
 /**
  * agent-server/src/lib/web-research.ts
  *
@@ -94,7 +96,7 @@ export async function researchWeb(
     { role: 'user', content: prompt },
   ];
 
-  const post = async (): Promise<any> => {
+  const post = async () => {
     const body: Record<string, unknown> = {
       model,
       max_tokens: maxTokens,
@@ -115,9 +117,9 @@ export async function researchWeb(
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch (err: any) {
+    } catch (err) {
       throw new WebResearchError(
-        `Web research request failed: ${err?.message || String(err)}`,
+        `Web research request failed: ${errorMessage(err)}`,
         null,
       );
     }
@@ -130,7 +132,7 @@ export async function researchWeb(
       );
     }
 
-    return res.json();
+    return record(await res.json());
   };
 
   let content = '';
@@ -144,21 +146,21 @@ export async function researchWeb(
     citations.push(title ? { url, title } : { url });
   };
 
-  const absorb = (data: any) => {
-    const blocks: any[] = Array.isArray(data?.content) ? data.content : [];
-    for (const block of blocks) {
+  const absorb = (data: Awaited<ReturnType<typeof post>>) => {
+    for (const block of records(data.content)) {
       if (block?.type === 'text') {
-        content += block.text ?? '';
-        for (const c of block.citations ?? []) push(c?.url, c?.title);
+        content += stringField(block.text) ?? '';
+        for (const c of records(block.citations)) push(stringField(c.url), stringField(c.title));
       } else if (block?.type === 'web_search_tool_result') {
         // On a tool error `content` is a single object, not a list.
-        const results = Array.isArray(block.content) ? block.content : [];
+        const results = records(block.content);
         for (const r of results) {
-          if (r?.type === 'web_search_result') push(r.url, r.title);
+          if (r?.type === 'web_search_result') push(stringField(r.url), stringField(r.title));
         }
       }
     }
-    searches += Number(data?.usage?.server_tool_use?.web_search_requests ?? 0);
+    const toolUse = record(record(data.usage).server_tool_use);
+    searches += Number(toolUse.web_search_requests ?? 0);
   };
 
   // A long-running search turn can come back with stop_reason

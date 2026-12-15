@@ -1,5 +1,5 @@
 import { toFindingRow } from '@/lib/email/scan-persistence';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 
 // Several mailboxes are scanned one after another, so allow the Pro
 // plan maximum. The loop stops starting new mailboxes at ~200s.
@@ -18,7 +18,7 @@ import { resolveEmailScanWindow, buildScanWindowNotice } from '@/lib/email-scan-
 import { checkClaudeRateLimit, recordClaudeCall } from '@/lib/claude-rate-limit';
 import { getUserPlan } from '@/lib/get-user-plan';
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -120,17 +120,17 @@ export async function POST(request: NextRequest) {
         .eq('user_id', user.id)
         .eq('type', 'opportunity');
 
-      const existingTitles = new Set((existing || []).map((t: any) => t.title));
+      const existingTitles = new Set((existing || []).map((t) => t.title));
 
       // Separate opportunities by type
-      const newSubs = opportunities.filter((o: any) => !existingTitles.has(o.title) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
-      const newAlerts = opportunities.filter((o: any) => !existingTitles.has(o.title) && (o.type !== 'subscription' && o.type !== 'forgotten_subscription'));
+      const newSubs = opportunities.filter((o) => !existingTitles.has(o.title) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
+      const newAlerts = opportunities.filter((o) => !existingTitles.has(o.title) && (o.type !== 'subscription' && o.type !== 'forgotten_subscription'));
       const newOpportunities = [...newSubs, ...newAlerts];
 
       if (newOpportunities.length > 0) {
         // Log to tasks (audit trail for scanner)
         await admin.from('tasks').insert(
-          newOpportunities.map((o: any) => ({
+          newOpportunities.map((o) => ({
             user_id: user.id,
             type: 'opportunity',
             title: o.title,
@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
         // Populate Subscriptions
         if (newSubs.length > 0) {
           await admin.from('subscriptions').insert(
-            newSubs.map((o: any) => ({
+            newSubs.map((o) => ({
               user_id: user.id,
               provider_name: o.provider || 'Unknown',
               amount: o.amount || o.paymentAmount || 0,
@@ -172,7 +172,7 @@ export async function POST(request: NextRequest) {
       // Also save to scanned_receipts for the Scanner UI
       const today = new Date().toISOString().split('T')[0];
       await admin.from('scanned_receipts').insert(
-        newOpportunities.map((o: any) => ({
+        newOpportunities.map((o) => ({
           user_id: user.id,
           provider_name: o.provider || 'Unknown',
           receipt_type: o.category || o.type || 'other',

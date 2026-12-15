@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
     .order('created_at', { ascending: false })
     .limit(15);
 
-  const logContext = (businessLog || []).map((l: any) => `[${l.category}] ${l.title}: ${l.content}`).join('\n');
+  const logContext = (businessLog || []).map((l) => `[${l.category}] ${l.title}: ${l.content}`).join('\n');
 
   // Consolidate via Claude
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });

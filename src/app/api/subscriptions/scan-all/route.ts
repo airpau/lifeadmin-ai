@@ -33,7 +33,7 @@ type ProviderResult = {
   count: number;
   emailsFound?: number;
   emailsScanned?: number;
-  opportunities: any[];
+  opportunities: Array<{ type: string; provider?: string; confidence?: number; paymentAmount?: number | null }>;
   error?: string;
 };
 
@@ -166,7 +166,7 @@ export async function POST(request: NextRequest) {
 
   // Merge + dedupe across all inboxes by (provider name, type) — favours the
   // entry with the higher confidence / non-null amount.
-  const merged = new Map<string, any>();
+  const merged = new Map<string, (typeof results)[number]['opportunities'][number]>();
   for (const r of results) {
     for (const o of r.opportunities) {
       const key = `${(o.provider || '').toLowerCase()}|${o.type || ''}`;

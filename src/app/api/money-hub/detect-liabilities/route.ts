@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -60,7 +61,7 @@ export async function GET() {
     const txns = txnResult.data || [];
     const existing = existingLiabilities.data || [];
     const existingNames = new Set(existing.map(l => (l.liability_name || '').toLowerCase()));
-    const dismissedKeys = new Set((dismissedResult.data || []).map((d: any) => d.lender_key));
+    const dismissedKeys = new Set((dismissedResult.data || []).map((d) => d.lender_key));
 
     // Group by normalised lender name
     const lenderMap = new Map<string, {
@@ -156,9 +157,9 @@ export async function GET() {
         monthlyDebtPayments: Math.round(detected.reduce((s, d) => s + d.monthly_payment, 0) * 100) / 100,
       },
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error('Detect liabilities error:', err);
-    return NextResponse.json({ error: err.message || 'Failed' }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(err, '') || 'Failed' }, { status: 500 });
   }
 }
 

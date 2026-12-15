@@ -1,3 +1,5 @@
+import type { ExpectedBill } from '../expected-bill';
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -85,13 +87,11 @@ export async function GET(request: Request) {
 
     let year = new Date().getFullYear();
     let month = new Date().getMonth() + 1;
-    let baseDate = new Date();
 
     if (monthParam) {
       const [yyyy, mm] = monthParam.split('-');
       year = parseInt(yyyy, 10);
       month = parseInt(mm, 10);
-      baseDate = new Date(year, month - 1, 15);
     }
 
     // Use the DB function for deduplicated expected bills
@@ -107,8 +107,9 @@ export async function GET(request: Request) {
     }
 
     // Filter: remove low-confidence (<2 occurrences) and daily charges (>30 occurrences)
-    let bills = (rawBills || []).filter(
-      (b: any) => b.occurrence_count >= 2 && b.occurrence_count <= 30
+    const rows: ExpectedBill[] = rawBills ?? [];
+    let bills = rows.filter(
+      (b) => b.occurrence_count >= 2 && b.occurrence_count <= 30
     );
 
     // M6: Filter out self-transfers (inter-account transfers appearing as expected bills)
@@ -118,7 +119,7 @@ export async function GET(request: Request) {
       /\bbetween accounts\b/i, /\binternal\b/i,
       /\b(airey|airprop|jpg operatio)\b/i, /\bjohn airey\b/i, /\bp a airey\b/i,
     ];
-    bills = bills.filter((b: any) => {
+    bills = bills.filter((b) => {
       const name = (b.provider_name || '').toLowerCase();
       const key = (b.bill_key || '').toLowerCase();
       return !transferPatterns.some(p => p.test(name) || p.test(key));
@@ -139,11 +140,11 @@ export async function GET(request: Request) {
     // payments from the same merchant (e.g. two council-tax DDs for different
     // properties, two Spotify accounts, etc.).  Including the amount band keeps
     // entries distinct when their amounts differ by more than ~10%.
-    const mergedMap = new Map<string, any>();
+    const mergedMap = new Map<string, ExpectedBill>();
     for (const bill of bills) {
       const normKey = normaliseBillName(bill.provider_name);
       if (!normKey) continue;
-      const band = amountBand(parseFloat(bill.expected_amount) || 0);
+      const band = amountBand(parseFloat(String(bill.expected_amount)) || 0);
       const dedupKey = `${normKey}|${band}`;
       const existing = mergedMap.get(dedupKey);
       if (existing) {
@@ -162,8 +163,8 @@ export async function GET(request: Request) {
 
     // Fetch subscription categories for enrichment
     const subIds = bills
-      .filter((b: any) => b.subscription_id)
-      .map((b: any) => b.subscription_id);
+      .filter((b) => b.subscription_id)
+      .map((b) => b.subscription_id);
 
     const subCategories: Record<string, string> = {};
     if (subIds.length > 0) {
@@ -208,7 +209,7 @@ export async function GET(request: Request) {
       .eq('user_id', user.id)
       .eq('bill_month', billMonth);
 
-    const manuallyPaidKeys = new Set((manualOverrides || []).map((o: any) => o.bill_key));
+    const manuallyPaidKeys = new Set((manualOverrides || []).map((o) => o.bill_key));
 
     // Smart category detection for known provider names
     const PROVIDER_CATEGORIES: Array<{ pattern: RegExp; category: string }> = [
@@ -238,12 +239,12 @@ export async function GET(request: Request) {
     }
 
     // Transform to frontend format
-    const enrichedBills = bills.map((bill: any) => {
+    const enrichedBills = bills.map((bill) => {
       const category = bill.subscription_id
         ? (subCategories[bill.subscription_id] || detectCategory(bill.provider_name))
         : detectCategory(bill.provider_name);
 
-      const billAmount = parseFloat(bill.expected_amount) || 0;
+      const billAmount = parseFloat(String(bill.expected_amount)) || 0;
       const billingDay = bill.billing_day || 0;
 
       // Check manual override first
@@ -292,21 +293,21 @@ export async function GET(request: Request) {
       return buildBill(bill, category, billAmount, paid, isPastDue);
     });
 
-    enrichedBills.sort((a: any, b: any) => a.billing_day - b.billing_day);
+    enrichedBills.sort((a, b) => a.billing_day - b.billing_day);
 
-    const totalExpected = enrichedBills.reduce((s: number, b: any) => s + b.expected_amount, 0);
+    const totalExpected = enrichedBills.reduce((s: number, b) => s + b.expected_amount, 0);
 
     return NextResponse.json({
       bills: enrichedBills,
       totalExpected: parseFloat(totalExpected.toFixed(2)),
     });
-  } catch (err: any) {
-    console.error('Expected bills error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('Expected bills error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }
 
-function buildBill(bill: any, category: string, billAmount: number, paid: boolean, isPastDue: boolean) {
+function buildBill(bill: ExpectedBill, category: string, billAmount: number, paid: boolean, isPastDue: boolean) {
   return {
     name: bill.provider_name,
     expected_amount: billAmount,

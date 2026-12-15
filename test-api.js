@@ -1,4 +1,4 @@
-const https = require('https');
+import https from 'https';
 function check() {
   https.get('https://paybacker.co.uk/api/telegram/history', (res) => {
     let data = '';
@@ -7,7 +7,7 @@ function check() {
       try {
         const json = JSON.parse(data);
         console.dir(json, {depth: null, maxArrayLength: null});
-      } catch(e) {
+      } catch {
         if (res.statusCode === 404 || data.includes('<html')) {
           console.log('Still building...');
           setTimeout(check, 5000);

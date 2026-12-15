@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
@@ -82,8 +83,8 @@ export async function GET(request: NextRequest) {
           .eq('transaction_id', transactionId);
 
         console.log(`[awin-postback] Awarded 50 points to ${userId} for deal switch`);
-      } catch (err: any) {
-        console.error(`[awin-postback] Failed to award points: ${err.message}`);
+      } catch (err) {
+        console.error(`[awin-postback] Failed to award points: ${errorMessage(err)}`);
       }
     } else {
       console.error(`[awin-postback] User not found: ${userId}`);

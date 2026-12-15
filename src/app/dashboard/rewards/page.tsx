@@ -2,10 +2,11 @@
 
 import { mentionsRetiredFeature } from '@/lib/retired-features';
 
-import { useEffect, useState, useRef } from 'react';
+import type { ChallengeTemplate, ChallengeProgress, UserChallenge } from '@/lib/challenge-engine';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import {
-  Gift, Star, Trophy, Crown, Loader2, Check, Clock, Copy, Share2,
-  Lock, ChevronDown, ChevronUp, ArrowRight, Flame, Heart, Target, Sparkles,
+  Gift, Star, Trophy, Crown, Loader2, Check, Copy, Share2,
+  Lock, ChevronDown, ChevronUp, Flame, Target,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import ChallengeCard from '@/components/rewards/ChallengeCard';
@@ -102,10 +103,10 @@ export default function RewardsPage() {
   const [data, setData] = useState<LoyaltyData | null>(null);
   const [referrals, setReferrals] = useState<ReferralData | null>(null);
   const [challenges, setChallenges] = useState<{
-    available: any[];
-    active: any[];
-    completed: any[];
-    failed: any[];
+    available: ChallengeTemplate[];
+    active: (UserChallenge & { progressInfo?: ChallengeProgress | null })[];
+    completed: UserChallenge[];
+    failed: UserChallenge[];
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -117,13 +118,13 @@ export default function RewardsPage() {
   const [showAllAvailable, setShowAllAvailable] = useState(false);
   const confettiFired = useRef(false);
 
-  const loadChallenges = () => {
+  const loadChallenges = useCallback(() => {
     fetch('/api/challenges').then(r => r.json()).then(d => {
       if (!d.error) setChallenges(d);
     }).catch(() => {});
-  };
+  }, []);
 
-  const loadData = () => {
+  const loadData = useCallback(() => {
     Promise.all([
       fetch('/api/loyalty').then(r => r.json()),
       fetch('/api/referrals').then(r => r.json()),
@@ -132,9 +133,9 @@ export default function RewardsPage() {
       if (!refData.error) setReferrals(refData);
     }).catch(() => { setError('Failed to load rewards data. Please try again.'); }).finally(() => setLoading(false));
     loadChallenges();
-  };
+  }, [loadChallenges]);
 
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => { loadData(); }, [loadData]);
 
   // Fire confetti on first load if user has badges
   useEffect(() => {
@@ -247,16 +248,6 @@ export default function RewardsPage() {
   });
 
   const earnedCount = ALL_BADGES.filter(badge => earnedBadgeIds.has(badge.id)).length;
-  const totalBadges = ALL_BADGES.length;
-  const subscribedReferrals = referrals?.totalSubscribed ?? 0;
-  const pendingReferrals = referrals?.pendingUpgrades ?? 0;
-  const totalReferrals = referrals?.totalReferred ?? 0;
-  const tierProgressPct = nextTier?.minPoints
-    ? Math.min(100, (data.lifetime / nextTier.minPoints) * 100)
-    : 100;
-  const pointsToNextTier = nextTier?.minPoints
-    ? Math.max(0, nextTier.minPoints - data.lifetime)
-    : 0;
 
   return (
     <div className="max-w-7xl mx-auto w-full">
@@ -415,7 +406,7 @@ export default function RewardsPage() {
             <div className="mb-5">
               <h3 className="text-sm font-semibold text-slate-600 mb-3">Active</h3>
               <div className="grid sm:grid-cols-2 gap-3">
-                {challenges.active.map((uc: any) => (
+                {challenges.active.map((uc) => (
                   <ChallengeCard
                     key={uc.id}
                     challenge={{
@@ -423,7 +414,7 @@ export default function RewardsPage() {
                       name: uc.template?.name || 'Challenge',
                       description: uc.template?.description || null,
                       icon: uc.template?.icon || null,
-                      type: uc.template?.type || 'action',
+                      type: 'action',
                       duration_days: uc.template?.duration_days || null,
                       reward_points: uc.template?.reward_points || 0,
                       difficulty: uc.template?.difficulty,
@@ -461,7 +452,7 @@ export default function RewardsPage() {
             <div>
               <h3 className="text-sm font-semibold text-slate-600 mb-3">Available</h3>
               <div className="grid sm:grid-cols-2 gap-3">
-                {(showAllAvailable ? challenges.available : challenges.available.slice(0, 4)).map((t: any) => (
+                {(showAllAvailable ? challenges.available : challenges.available.slice(0, 4)).map((t) => (
                   <ChallengeCard
                     key={t.id}
                     challenge={{
@@ -469,7 +460,7 @@ export default function RewardsPage() {
                       name: t.name,
                       description: t.description,
                       icon: t.icon,
-                      type: t.type,
+                      type: 'action',
                       duration_days: t.duration_days,
                       reward_points: t.reward_points,
                       difficulty: t.difficulty,

@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 /**
  * External API integrations for content generation and social posting.
  *
@@ -47,8 +48,8 @@ export async function generateImageFal(prompt: string, model: string = 'fal-ai/f
 
     const data = await res.json();
     return data.images?.[0]?.url ? { url: data.images[0].url } : null;
-  } catch (err: any) {
-    console.error('[content-apis] fal.ai failed:', err.message);
+  } catch (err) {
+    console.error('[content-apis] fal.ai failed:', errorMessage(err));
     return null;
   }
 }
@@ -83,8 +84,8 @@ export async function generateVideoFal(prompt: string): Promise<{ url: string } 
 
     const data = await res.json();
     return data.video?.url ? { url: data.video.url } : null;
-  } catch (err: any) {
-    console.error('[content-apis] fal.ai video failed:', err.message);
+  } catch (err) {
+    console.error('[content-apis] fal.ai video failed:', errorMessage(err));
     return null;
   }
 }
@@ -112,8 +113,8 @@ export async function generateVideoRunway(prompt: string): Promise<{ url: string
     if (!res.ok) return null;
     const data = await res.json();
     return data.output?.[0] ? { url: data.output[0] } : null;
-  } catch (err: any) {
-    console.error('[content-apis] Runway failed:', err.message);
+  } catch (err) {
+    console.error('[content-apis] Runway failed:', errorMessage(err));
     return null;
   }
 }
@@ -152,15 +153,15 @@ export async function postViaLate(params: {
 
     const data = await res.json();
     return { postId: data.id || data.posts?.[0]?.id || 'posted', platform: params.platform };
-  } catch (err: any) {
-    console.error(`[content-apis] Late failed:`, err.message);
+  } catch (err) {
+    console.error(`[content-apis] Late failed:`, errorMessage(err));
     return null;
   }
 }
 
 // ─── Late API: Fetch Performance Metrics ─────────────────────────────────────
 
-export async function getPostMetrics(postId: string): Promise<Record<string, any> | null> {
+export async function getPostMetrics(postId: string): Promise<Record<string, unknown> | null> {
   const apiKey = process.env.LATE_API_KEY;
   if (!apiKey) return null;
 
@@ -208,15 +209,15 @@ export async function searchPerplexity(query: string): Promise<string | null> {
 
     const data = await res.json();
     return data.choices?.[0]?.message?.content || null;
-  } catch (err: any) {
-    console.error('[content-apis] Perplexity failed:', err.message);
+  } catch (err) {
+    console.error('[content-apis] Perplexity failed:', errorMessage(err));
     return null;
   }
 }
 
 // ─── PostHog API: Analytics Queries ──────────────────────────────────────────
 
-export async function queryPostHog(eventName: string, days: number = 7): Promise<any> {
+export async function queryPostHog(eventName: string, days: number = 7): Promise<unknown> {
   const apiKey = process.env.POSTHOG_API_KEY;
   const host = process.env.POSTHOG_HOST || 'https://app.posthog.com';
   if (!apiKey) {

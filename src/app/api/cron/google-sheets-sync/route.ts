@@ -21,7 +21,7 @@ type ExportResult = {
 
 export async function GET(req: Request) {
   // Vercel cron auth
-  const authHeader = req.headers ? (req as any).headers.get('authorization') : null
+  const authHeader = req.headers.get('authorization')
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorised' }, { status: 401 })
   }

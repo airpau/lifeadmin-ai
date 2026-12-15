@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PostShell, SIGNUP_HREF } from "../blog/_shared";
+import { PostShell } from "../blog/_shared";
 import "../blog/styles.css";
 
 export const metadata: Metadata = {

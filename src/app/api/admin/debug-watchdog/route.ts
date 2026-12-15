@@ -49,14 +49,14 @@ export async function GET(request: NextRequest) {
   const since = link.last_synced_at ? new Date(link.last_synced_at) : null;
 
   // 1. Thread scan
-  let threadMessages: any[] = [];
+  let threadMessages: Awaited<ReturnType<typeof fetchNewMessages>> = [];
   let threadError: string | null = null;
   try {
     threadMessages = await fetchNewMessages(conn, link.thread_id, since);
   } catch (e) { threadError = e instanceof Error ? e.message : String(e); }
 
   // 2. Domain scan
-  let domainMessages: any[] = [];
+  let domainMessages: Awaited<ReturnType<typeof fetchDomainMessages>> = [];
   let domainError: string | null = null;
   if (link.sender_domain) {
     try {
@@ -76,9 +76,9 @@ export async function GET(request: NextRequest) {
     },
     connection: {
       id: conn.id,
-      email_address: (conn as any).email_address,
-      provider_type: (conn as any).provider_type,
-      status: (conn as any).status,
+      email_address: conn.email_address,
+      provider_type: conn.provider_type,
+      status: conn.status,
     },
     thread_scan: {
       since: since?.toISOString() ?? null,
@@ -99,7 +99,7 @@ export async function GET(request: NextRequest) {
       count: domainMessages.length,
       messages: domainMessages.map((m) => ({
         messageId: m.messageId, threadId: m.threadId,
-        from: m.fromAddress, fromRaw: (m as any).fromRaw,
+        from: m.fromAddress, fromRaw: m.fromRaw,
         fromName: m.fromName, fromDomain: m.fromDomain,
         subject: m.subject,
         receivedAt: m.receivedAt instanceof Date ? m.receivedAt.toISOString() : m.receivedAt,

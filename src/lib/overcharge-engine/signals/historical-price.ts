@@ -1,5 +1,4 @@
 import { createClient } from '@supabase/supabase-js';
-import { normaliseMerchantName } from '@/lib/merchant-normalise';
 import type { OverchargeSignal } from '../types';
 
 function getAdmin() {
@@ -30,8 +29,6 @@ export async function historicalPriceSignal(
   const supabase = getAdmin();
   const sixMonthsAgo = new Date();
   sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-
-  const normalised = normaliseMerchantName(merchantName);
 
   const { data: transactions } = await supabase
     .from('bank_transactions')

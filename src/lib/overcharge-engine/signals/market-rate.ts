@@ -88,7 +88,6 @@ export async function marketRateSignal(
     };
   }
 
-  const annualAboveMedian = (currentMonthly - median) * 12;
   const annualAboveLow = (currentMonthly - low) * 12;
 
   // Score based on how far above median

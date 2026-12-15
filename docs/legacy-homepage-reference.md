@@ -1,3 +1,8 @@
+# Archived homepage from April 2026
+
+Original TSX preserved for reference at commit `6428de57`.
+
+````tsx
 /**
  * LEGACY HOMEPAGE — PRESERVED FOR REFERENCE ONLY.
  *
@@ -1258,3 +1263,5 @@ export default function Home() {
     </div>
   );
 }
+
+````

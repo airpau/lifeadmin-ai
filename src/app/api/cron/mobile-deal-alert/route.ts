@@ -67,7 +67,7 @@ const Footer = () => `
   </div>
 `;
 
-function buildEmailHtml(user: MobileUser, plans: GiffgaffPlan[], _unsubUrl: string): string {
+function buildEmailHtml(user: MobileUser, plans: GiffgaffPlan[]): string {
   const firstName = user.full_name?.split(' ')[0] || 'there';
   const monthlySpend = Number(user.amount);
   const annualSpend = (monthlySpend * 12).toFixed(0);
@@ -234,7 +234,7 @@ export async function POST(request: NextRequest) {
   // This prevents two emails if the same person has multiple user accounts
   const userMap = new Map<string, MobileUser>();
   for (const row of [...(mobileUsers || []), ...nameMatched]) {
-    const p = row.profiles as any;
+    const p = Array.isArray(row.profiles) ? row.profiles[0] : row.profiles;
     const email = (p.email || '').toLowerCase().trim();
     if (!email) continue;
     const existing = userMap.get(email);
@@ -262,12 +262,11 @@ export async function POST(request: NextRequest) {
   const errors: string[] = [];
 
   for (const user of recipients) {
-    const unsubUrl = `https://paybacker.co.uk/api/unsubscribe?email=${encodeURIComponent(user.email)}`;
-    const html = buildEmailHtml(user, plans as GiffgaffPlan[], unsubUrl);
+    const html = buildEmailHtml(user, plans as GiffgaffPlan[]);
 
     const monthlySpend = user.amount;
-    const bestPlan = plans.find((p: any) => p.price_monthly < monthlySpend) || plans[0];
-    const annualSaving = bestPlan ? Math.round((monthlySpend - (bestPlan as any).price_monthly) * 12) : 0;
+    const bestPlan = plans.find((p) => p.price_monthly < monthlySpend) || plans[0];
+    const annualSaving = bestPlan ? Math.round((monthlySpend - bestPlan.price_monthly) * 12) : 0;
     const subject = annualSaving > 0
       ? `Save £${annualSaving}/yr on mobile — new giffgaff deal`
       : `New mobile deal: giffgaff plans from £8/mo`;

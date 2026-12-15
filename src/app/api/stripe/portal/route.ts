@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
@@ -49,8 +50,8 @@ export async function POST() {
     }
 
     return NextResponse.json({ url: session.url });
-  } catch (error: any) {
-    console.error('Portal error:', error.message);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    console.error('Portal error:', errorMessage(error));
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
   }
 }

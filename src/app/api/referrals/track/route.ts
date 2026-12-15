@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { processReferral } from '@/lib/referrals';
@@ -29,8 +30,8 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ tracked: result.success, referrerId: result.referrerId });
-  } catch (err: any) {
-    console.error('[referral] Track error:', err.message);
-    return NextResponse.json({ tracked: false, error: err.message });
+  } catch (err) {
+    console.error('[referral] Track error:', errorMessage(err));
+    return NextResponse.json({ tracked: false, error: errorMessage(err) });
   }
 }

@@ -1,12 +1,12 @@
 'use client';
 
 
+import { errorMessage } from '@/lib/error-message';
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { User, Mail, CreditCard, TrendingUp, Clock, CheckCircle2, AlertCircle, Trash2, Pencil, Save, MapPin, Loader2, Sparkles, Download, Lock, X, Eye, EyeOff } from 'lucide-react';
+import { User, Mail, CreditCard, Clock, CheckCircle2, AlertCircle, Trash2, Pencil, Save, MapPin, Loader2, Sparkles, Download, Lock, X } from 'lucide-react';
 import Link from 'next/link';
-import { formatGBP } from '@/lib/format';
 import { NotificationsManager } from '@/components/profile/NotificationsManager';
 import { WhatsAppAlertsCard } from '@/components/profile/WhatsAppAlertsCard';
 import { isAtLeastEssential, isAtLeastPro, TIER_PRICE_GBP } from '@/lib/tier-rank';
@@ -31,16 +31,14 @@ interface Profile {
   founding_member: boolean;
 }
 
-function ProfileStatsSection({ supabase, fallbackRecovered }: { supabase: ReturnType<typeof createClient>; fallbackRecovered: number }) {
+function ProfileStatsSection({ supabase }: { supabase: ReturnType<typeof createClient> }) {
   const [lettersWritten, setLettersWritten] = useState(0);
-  const [moneyRecovered, setMoneyRecovered] = useState(fallbackRecovered);
   const [activeDisputes, setActiveDisputes] = useState(0);
-  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     const load = async () => {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { setLoaded(true); return; }
+      if (!user) return;
       // "Letters written" = number of complaint-letter tasks the user has
       // generated (each /api/complaints/generate insert is one letter).
       // The previous query counted rows in `disputes` instead, which is
@@ -53,13 +51,12 @@ function ProfileStatsSection({ supabase, fallbackRecovered }: { supabase: Return
       // `awaiting_user_input`, `still_open`, etc. were silently dropped
       // from the count — visible to the founder as "2 Active disputes"
       // when reality was substantially higher.
-      const [letters, resolved, disputes] = await Promise.all([
+      const [letters, disputes] = await Promise.all([
         supabase
           .from('tasks')
           .select('id', { count: 'exact', head: true })
           .eq('user_id', user.id)
           .eq('type', 'complaint_letter'),
-        supabase.from('tasks').select('money_recovered').eq('user_id', user.id).eq('status', 'resolved'),
         supabase
           .from('disputes')
           .select('id', { count: 'exact', head: true })
@@ -67,13 +64,10 @@ function ProfileStatsSection({ supabase, fallbackRecovered }: { supabase: Return
           .not('status', 'in', '("resolved_won","resolved_partial","resolved_lost","closed")'),
       ]);
       setLettersWritten(letters.count || 0);
-      const totalRecovered = (resolved.data || []).reduce((sum, t) => sum + (parseFloat(String(t.money_recovered)) || 0), 0);
-      setMoneyRecovered(Math.max(totalRecovered, fallbackRecovered));
       setActiveDisputes(disputes.count || 0);
-      setLoaded(true);
     };
     load();
-  }, [supabase, fallbackRecovered]);
+  }, [supabase]);
 
   return (
     <div className="grid md:grid-cols-2 gap-6 mb-6">
@@ -188,8 +182,8 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
         const { data: emails } = await supabase.from('email_connections').select('id, email_address, provider_type, status').eq('user_id', user.id).in('status', ['active', 'needs_reauth', 'expired']);
         setEmailConns(emails || []);
       }
-    } catch (err: any) {
-      setConnectError(err.message || 'Connection failed');
+    } catch (err) {
+      setConnectError(errorMessage(err, 'Connection failed'));
     } finally {
       setConnecting(false);
     }
@@ -422,9 +416,6 @@ export default function ProfilePage() {
   const [pendingChange, setPendingChange] = useState<{ type: string; tier?: string; date: string } | null>(null);
   const [renewalDate, setRenewalDate] = useState<string | null>(null);
   const [billingMessage, setBillingMessage] = useState<string | null>(null);
-  const [telegramLinked, setTelegramLinked] = useState<boolean | null>(null);
-  const [whatsappLinked, setWhatsappLinked] = useState<boolean | null>(null);
-  const [whatsappCanUse, setWhatsappCanUse] = useState<boolean | null>(null);
   
   const [newPassword, setNewPassword] = useState('');
   const [passwordLoading, setPasswordLoading] = useState(false);
@@ -455,8 +446,8 @@ export default function ProfilePage() {
       setPasswordMessage({ type: 'success', text: 'Password updated successfully!' });
       setNewPassword('');
       setTimeout(() => setPasswordMessage(null), 5000);
-    } catch (err: any) {
-      setPasswordMessage({ type: 'error', text: err.message || 'Failed to update password.' });
+    } catch (err) {
+      setPasswordMessage({ type: 'error', text: errorMessage(err, 'Failed to update password.') });
     } finally {
       setPasswordLoading(false);
     }
@@ -543,20 +534,6 @@ export default function ProfilePage() {
       window.history.replaceState({}, '', url.pathname + url.search);
     }
   }, [searchParams]);
-
-  useEffect(() => {
-    fetch('/api/telegram/link-code')
-      .then(r => r.ok ? r.json() : null)
-      .then(data => setTelegramLinked(data?.linked === true))
-      .catch(() => setTelegramLinked(false));
-    fetch('/api/whatsapp/link-code')
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        setWhatsappLinked(data?.linked === true);
-        setWhatsappCanUse(data?.canUse === true);
-      })
-      .catch(() => { setWhatsappLinked(false); setWhatsappCanUse(false); });
-  }, []);
 
   const startEditing = () => {
     setEditForm({
@@ -681,7 +658,6 @@ export default function ProfilePage() {
   const effectiveTier = (profile?.subscription_tier && !terminated)
     ? profile.subscription_tier
     : 'free';
-  const isPastDue = ['past_due', 'unpaid', 'incomplete'].includes(status);
 
   const subscriptionBadge = () => {
     const colors = {
@@ -1030,7 +1006,7 @@ export default function ProfilePage() {
       })()}
 
       {/* Stats */}
-      <ProfileStatsSection supabase={supabase} fallbackRecovered={profile?.total_money_recovered || 0} />
+      <ProfileStatsSection supabase={supabase} />
       </>)}
 
       {section === 'subscription' && (<>

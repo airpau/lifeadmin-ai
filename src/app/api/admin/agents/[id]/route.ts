@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
@@ -25,7 +26,7 @@ export async function PUT(
   const body = await request.json();
   const supabase = getAdmin();
 
-  const update: Record<string, any> = {};
+  const update: Record<string, unknown> = {};
   if (body.status) update.status = body.status;
   if (body.system_prompt) update.system_prompt = body.system_prompt;
   if (body.schedule) update.schedule = body.schedule;
@@ -92,7 +93,7 @@ export async function POST(
 
     const data = await res.json();
     return NextResponse.json(data);
-  } catch (err: any) {
-    return NextResponse.json({ error: `Railway proxy failed: ${err.message}` }, { status: 502 });
+  } catch (err) {
+    return NextResponse.json({ error: `Railway proxy failed: ${errorMessage(err)}` }, { status: 502 });
   }
 }

@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * whatsappFanoutForCron — shared helper for the digest-style crons
  * (telegram-morning-summary, weekly-money-digest,
@@ -30,11 +31,7 @@ import {
   type ActiveSession,
 } from '@/lib/pocket-agent/dispatch';
 
-// Loose type — the cron passes an admin-role Supabase client, the
-// generic instantiation differs from this lib's defaults but we
-// only call .from().
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AdminClient = any;
+type AdminClient = SupabaseClient;
 
 export interface WhatsAppFanoutResult {
   /** Pro users we attempted to send to. */

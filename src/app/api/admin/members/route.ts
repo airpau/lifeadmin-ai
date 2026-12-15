@@ -79,8 +79,8 @@ export async function GET(request: NextRequest) {
 
     // Estimate API cost based on agent runs
     const runs = agentRuns.data || [];
-    const haikuCost = runs.filter((r: any) => r.model_name?.includes('haiku')).length * 0.003;
-    const sonnetCost = runs.filter((r: any) => r.model_name?.includes('sonnet')).length * 0.02;
+    const haikuCost = runs.filter((r) => r.model_name?.includes('haiku')).length * 0.003;
+    const sonnetCost = runs.filter((r) => r.model_name?.includes('sonnet')).length * 0.02;
     const estimatedApiCost = parseFloat((haikuCost + sonnetCost).toFixed(4));
 
     // Merge auth-side fields onto the profile so the UI can read
@@ -101,12 +101,12 @@ export async function GET(request: NextRequest) {
       stats: {
         total_subscriptions: subs.length,
         monthly_spend: monthlySpend,
-        total_complaints: (tasks.data || []).filter((t: any) => t.type === 'complaint_letter').length,
-        total_cancellation_emails: (tasks.data || []).filter((t: any) => t.type === 'cancellation_email').length,
+        total_complaints: (tasks.data || []).filter((t) => t.type === 'complaint_letter').length,
+        total_cancellation_emails: (tasks.data || []).filter((t) => t.type === 'cancellation_email').length,
         total_agent_runs: runs.length,
         estimated_api_cost: estimatedApiCost,
       },
-      subscriptions: subs.map((s: any) => ({
+      subscriptions: subs.map((s) => ({
         provider: s.provider_name,
         amount: s.amount,
         category: s.category,
@@ -134,7 +134,7 @@ export async function GET(request: NextRequest) {
   // user count (Paybacker has under 100 users in 2026) so we accept the
   // round-trips for now; switch to a single aggregate RPC if/when the
   // table grows past a few hundred.
-  const enriched = await Promise.all((members || []).map(async (m: any) => {
+  const enriched = await Promise.all((members || []).map(async (m) => {
     const [subCount, taskCount] = await Promise.all([
       supabase.from('subscriptions').select('id', { count: 'exact', head: true }).eq('user_id', m.id).is('dismissed_at', null),
       supabase.from('tasks').select('id', { count: 'exact', head: true }).eq('user_id', m.id),

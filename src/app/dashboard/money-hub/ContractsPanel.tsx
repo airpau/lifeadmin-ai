@@ -1,5 +1,6 @@
 'use client';
 
+import type { HubSnapshot } from './types';
 import { fmtNum } from '@/lib/format';
 import { Calendar, AlertTriangle, Lock, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
@@ -26,7 +27,7 @@ function amountBand(amount: number): number {
   return Math.round(Math.log(Math.max(amount, 0.01)) / Math.log(1.1));
 }
 
-export default function ContractsPanel({ data, isPro }: { data: any, isPro: boolean }) {
+export default function ContractsPanel({ data, isPro }: { data: HubSnapshot, isPro: boolean }) {
   const subscriptions = data.subscriptions || [];
 
   // Deduplicate active subscriptions by normalised provider name + billing cycle
@@ -35,8 +36,8 @@ export default function ContractsPanel({ data, isPro }: { data: any, isPro: bool
   // tax DDs for different properties) are shown as distinct entries.
   const seen = new Map<string, boolean>();
   const activeSubs = subscriptions
-    .filter((s: any) => s.status === 'active')
-    .filter((s: any) => {
+    .filter((s) => s.status === 'active')
+    .filter((s) => {
       const band = amountBand(Math.abs(parseFloat(String(s.amount)) || 0));
       const key = `${normaliseProvider(s.provider_name)}|${s.billing_cycle}|${band}`;
       if (seen.has(key)) return false;
@@ -45,7 +46,7 @@ export default function ContractsPanel({ data, isPro }: { data: any, isPro: bool
     });
   
   // Calculate totals
-  const monthlyTotal = activeSubs.reduce((sum: number, s: any) => {
+  const monthlyTotal = activeSubs.reduce((sum: number, s) => {
     const amt = Math.abs(parseFloat(String(s.amount)) || 0);
     if (s.billing_cycle === 'yearly') return sum + amt / 12;
     if (s.billing_cycle === 'quarterly') return sum + amt / 3;
@@ -53,7 +54,7 @@ export default function ContractsPanel({ data, isPro }: { data: any, isPro: bool
   }, 0);
   
   const switchableCats = new Set(['energy', 'broadband', 'mobile', 'insurance', 'streaming']);
-  const switchableCount = activeSubs.filter((s: any) => switchableCats.has(s.category)).length;
+  const switchableCount = activeSubs.filter((s) => switchableCats.has(s.category)).length;
 
   return (
     <div className="card p-5 flex flex-col h-full">
@@ -107,7 +108,7 @@ export default function ContractsPanel({ data, isPro }: { data: any, isPro: bool
           {activeSubs.length === 0 ? (
             <p className="text-sm text-slate-500 text-center py-6">No subscriptions tracked yet.</p>
           ) : (
-            activeSubs.slice(0, 6).map((sub: any) => {
+            activeSubs.slice(0, 6).map((sub) => {
               let tag = null;
               if (sub.contract_end_date) {
                 const days = Math.ceil((new Date(sub.contract_end_date).getTime() - new Date().getTime()) / 86400000);

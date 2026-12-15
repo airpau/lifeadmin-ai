@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
@@ -6,7 +7,6 @@ export const maxDuration = 60;
 
 const CUSTOMER_ID = (process.env.GOOGLE_ADS_CUSTOMER_ID || '').replace(/-/g, '');
 const DEVELOPER_TOKEN = process.env.GOOGLE_ADS_DEVELOPER_TOKEN || '';
-const META_AD_ACCOUNT = 'act_1413289257265883';
 
 function getAdmin() {
   return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -23,7 +23,7 @@ async function getGoogleAccessToken(): Promise<string | null> {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token' }),
   });
-  const data: any = await res.json();
+  const data = await res.json();
   return data.access_token || null;
 }
 
@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
             headers: { 'Authorization': `Bearer ${accessToken}`, 'developer-token': DEVELOPER_TOKEN, 'Content-Type': 'application/json' },
             body: JSON.stringify({ query }),
           });
-          const data: any = await res.json();
+          const data = await res.json();
           const budgetResource = data?.[0]?.results?.[0]?.campaignBudget?.resourceName;
           const currentBudget = parseInt(data?.[0]?.results?.[0]?.campaignBudget?.amountMicros || '0');
 
@@ -115,8 +115,8 @@ export async function GET(request: NextRequest) {
             });
             actions[actions.length - 1].details = `Budget: ${currentBudget / 1_000_000} -> ${finalBudget / 1_000_000}`;
           }
-        } catch (err: any) {
-          actions[actions.length - 1].details = `Failed: ${err.message}`;
+        } catch (err) {
+          actions[actions.length - 1].details = `Failed: ${errorMessage(err)}`;
         }
       }
     } else if (cpa >= 10 && cpa < 15) {

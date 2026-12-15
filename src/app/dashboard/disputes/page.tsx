@@ -1,23 +1,20 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { errorMessage } from '@/lib/error-message';
+import { useState, useEffect, useRef, useCallback, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { readDraft, forgetDraft } from '@/lib/check/draft';
 import {
-  FileText, Sparkles, Download, Copy, CheckCircle, CheckCircle2, Clock, History,
-  RotateCcw, RefreshCw, X, ThumbsUp, Pencil, Volume2, Loader2,
-  Plus, MessageSquare, Phone, Mail, Upload, ChevronLeft, ChevronDown, Send,
-  AlertCircle, MoreVertical, StickyNote, Shield, Paperclip, Eye,
+  FileText, Sparkles, CheckCircle, CheckCircle2, Clock,
+  RefreshCw, X, Pencil, Loader2,
+  Plus, MessageSquare, Upload, ChevronLeft, ChevronDown,
+  AlertCircle, Shield, Eye,
   Trophy, PoundSterling, TrendingUp, Scale, Trash2, ArrowRight, Bell,
-  ExternalLink,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { capture } from '@/lib/posthog';
 import UpgradeModal from '@/components/UpgradeModal';
-import { AI_LETTER_DISCLAIMER_HTML } from '@/lib/legal-disclaimer';
-import ShareWinModal from '@/components/share/ShareWinModal';
-import { shouldShowShareModal, hasSharedThisSession } from '@/lib/share-triggers';
 import ShareMyWinModal from '@/components/disputes/ShareMyWinModal';
 import EmailDisputeFinder from '@/components/dispute/EmailDisputeFinder';
 import DisputeOverviewCard from '@/components/dispute/DisputeOverviewCard';
@@ -31,7 +28,7 @@ import EvidenceBundleCard from '@/components/disputes/EvidenceBundleCard';
 import LetterModal from '@/components/disputes/LetterModal';
 import AddCorrespondenceModal from '@/components/disputes/AddCorrespondenceModal';
 import ResolveDisputeModal from '@/components/disputes/ResolveDisputeModal';
-import type { Dispute, Correspondence, RightsPill, DisputeSummary, ThreadReplyContext } from '@/types/disputes';
+import type { Dispute, Correspondence, RightsPill, DisputeSummary } from '@/types/disputes';
 import {
   ISSUE_TYPE_LABELS, CATEGORY_ALIAS, STATUS_CONFIG, ACTIVE_STATUSES,
   isResolved, isWon, ENTRY_TYPE_CONFIG, formatDate, timeAgo, letterAlreadyLogged,
@@ -40,9 +37,24 @@ import {
 // ============================================================
 // Dispute Progress Tracker
 // ============================================================
+interface ProviderTerms {
+  display_name: string;
+  cancellation_method?: string;
+  cancellation_phone?: string;
+  cancellation_url?: string;
+  complaints_url?: string;
+  complaints_email?: string;
+  complaints_phone?: string;
+  complaints_response_days?: number;
+  ombudsman_name?: string;
+  ombudsman_url?: string;
+  early_exit_fee_info?: string;
+  terms_url?: string;
+}
+
 function DisputeProgressTracker({ dispute, providerInfo }: {
   dispute: Dispute;
-  providerInfo: any;
+  providerInfo: ProviderTerms | null;
 }) {
   const correspondence = dispute.correspondence || [];
   const hasLetter = correspondence.some(c => c.entry_type === 'ai_letter');
@@ -290,6 +302,14 @@ function CollapsibleSection({ title, icon: Icon, defaultOpen = false, children }
 // ============================================================
 // Dispute Detail View — the thread
 // ============================================================
+const FOLLOWUP_CAPTIONS = [
+  { icon: '👀', text: 'Reading their response...' },
+  { icon: '🧠', text: 'Analysing the conversation thread...' },
+  { icon: '⚖️', text: 'Researching stronger legal arguments...' },
+  { icon: '✍️', text: 'Drafting your follow-up letter...' },
+  { icon: '🎯', text: 'Making your follow-up impossible to ignore...' },
+];
+
 function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () => void }) {
   const [dispute, setDispute] = useState<Dispute | null>(null);
   const [loading, setLoading] = useState(true);
@@ -298,13 +318,12 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
   const [showShareMyWin, setShowShareMyWin] = useState(false);
   const detailSearchParams = useSearchParams();
   const [letterModal, setLetterModal] = useState<{ content: string; title: string; refs: string[]; pills?: RightsPill[] } | null>(null);
-  const [showGenerate, setShowGenerate] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [statusDropdown, setStatusDropdown] = useState(false);
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [contractUploading, setContractUploading] = useState(false);
   const [justExtracted, setJustExtracted] = useState(false);
-  const [providerInfo, setProviderInfo] = useState<any>(null);
+  const [providerInfo, setProviderInfo] = useState<ProviderTerms | null>(null);
   // Collapse all but the most recent timeline entries by default so
   // long disputes are skimmable. User taps "Show full timeline" to
   // unfurl the rest.
@@ -319,7 +338,7 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
   const [storyOpen, setStoryOpen] = useState(false);
   const [overviewNextAction, setOverviewNextAction] = useState<string | null>(null);
 
-  const fetchDispute = async () => {
+  const fetchDispute = useCallback(async () => {
     try {
       // cache: 'no-store' is essential when this function is used as
       // the post-mutation refresh hook (Add Correspondence modal etc.).
@@ -334,7 +353,7 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
     } finally {
       setLoading(false);
     }
-  };
+  }, [disputeId]);
 
   const bumpRefresh = () => setRefreshKey(k => k + 1);
 
@@ -372,16 +391,10 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
     if (!isResolved(dispute.status)) setShowResolveModal(true);
   }, [dispute, disputeId, detailSearchParams]);
 
-  const FOLLOWUP_CAPTIONS = [
-    { icon: '👀', text: 'Reading their response...' },
-    { icon: '🧠', text: 'Analysing the conversation thread...' },
-    { icon: '⚖️', text: 'Researching stronger legal arguments...' },
-    { icon: '✍️', text: 'Drafting your follow-up letter...' },
-    { icon: '🎯', text: 'Making your follow-up impossible to ignore...' },
-  ];
   const [loadingCaption, setLoadingCaption] = useState(0);
   const latestLetterRef = useRef<HTMLDivElement>(null);
-  const [previousLength, setPreviousLength] = useState(0);
+  const previousLength = useRef(0);
+  const timelineLength = dispute?.correspondence?.length ?? 0;
 
   useEffect(() => {
     if (generating) {
@@ -394,17 +407,16 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
   }, [generating]);
 
   useEffect(() => {
-    if (dispute?.correspondence) {
-      if (dispute.correspondence.length > previousLength && previousLength > 0) {
-        setTimeout(() => {
-          latestLetterRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 300);
-      }
-      setPreviousLength(dispute.correspondence.length);
-    }
-  }, [dispute?.correspondence?.length]);
+    const previous = previousLength.current;
+    previousLength.current = timelineLength;
+    if (!previous || timelineLength <= previous) return;
+    const timer = setTimeout(() => {
+      latestLetterRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [timelineLength]);
 
-  useEffect(() => { fetchDispute(); }, [disputeId]);
+  useEffect(() => { void fetchDispute(); }, [fetchDispute]);
 
   // Fetch provider info when dispute loads
   useEffect(() => {
@@ -456,7 +468,6 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
       }
 
       const data = await res.json();
-      setShowGenerate(false);
 
       // Immediately display the newly generated letter
       setLetterModal({
@@ -469,10 +480,10 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
       // A letter was just saved to the thread: refresh the dispute and
       // the AI panels together.
       refreshAll();
-    } catch (error: any) {
+    } catch (error) {
       // Safari surfaces fetch network failures (Vercel 504, TLS, etc.)
       // as the cryptic "Load failed". Translate to something useful.
-      const msg = error?.message ?? '';
+      const msg = errorMessage(error, '');
       if (msg.toLowerCase().includes('load failed') || msg.toLowerCase().includes('failed to fetch')) {
         alert(
           'The letter engine took too long to respond. This usually clears in 30 seconds, please try again. ' +
@@ -515,11 +526,11 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
     );
     if (emails.length === 0) return null;
     return [...emails].sort((a, b) => {
-      const ad = new Date((a.entry_date as any) || 0).getTime();
-      const bd = new Date((b.entry_date as any) || 0).getTime();
+      const ad = new Date(a.entry_date || 0).getTime();
+      const bd = new Date(b.entry_date || 0).getTime();
       if (bd !== ad) return bd - ad;
-      const ac = new Date((a as any).created_at || 0).getTime();
-      const bc = new Date((b as any).created_at || 0).getTime();
+      const ac = new Date(a.created_at || 0).getTime();
+      const bc = new Date(b.created_at || 0).getTime();
       return bc - ac;
     })[0];
   })();
@@ -528,9 +539,9 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
     ? {
         webLink: latestSupplierEmail.supplier_web_link,
         senderAddress: latestSupplierEmail.sender_address ?? null,
-        provider: ((dispute as any)?.user_has_outlook
+        provider: (dispute?.user_has_outlook
           ? 'outlook'
-          : (dispute as any)?.user_has_gmail
+          : dispute?.user_has_gmail
           ? 'google'
           : null) as 'google' | 'outlook' | null,
       }
@@ -547,12 +558,14 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
   // got stamped to start-of-day UTC could sort below other same-day
   // events from earlier in the day.
   const COMPANY_ENTRY_TYPES = ['company_email', 'company_letter', 'company_response'];
-  const orderedTimeline = [...(dispute.correspondence ?? [])].sort((a, b) => {
-    const aDate = new Date((a.entry_date as any) || (a as any).occurred_at || 0).getTime();
-    const bDate = new Date((b.entry_date as any) || (b as any).occurred_at || 0).getTime();
+  // Some earlier correspondence entries predate entry_date.
+  const timeline: Array<Correspondence & { occurred_at?: string }> = dispute.correspondence ?? [];
+  const orderedTimeline = [...timeline].sort((a, b) => {
+    const aDate = new Date(a.entry_date || a.occurred_at || 0).getTime();
+    const bDate = new Date(b.entry_date || b.occurred_at || 0).getTime();
     if (bDate !== aDate) return bDate - aDate;
-    const aCreated = new Date((a as any).created_at || 0).getTime();
-    const bCreated = new Date((b as any).created_at || 0).getTime();
+    const aCreated = new Date(a.created_at || 0).getTime();
+    const bCreated = new Date(b.created_at || 0).getTime();
     return bCreated - aCreated;
   });
   const TIMELINE_HEAD = 3;
@@ -566,7 +579,7 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
   // freshly saved letter can out-sort the reply by created_at tiebreak,
   // the bug Paul hit on OneStream 2026-04-29).
   const latestDetectedReply = orderedTimeline.find(
-    (c) => COMPANY_ENTRY_TYPES.includes(c.entry_type) && (c as any).detected_from_email === true,
+    (c) => COMPANY_ENTRY_TYPES.includes(c.entry_type) && c.detected_from_email === true,
   ) ?? null;
   const pinLatestReply = !!latestDetectedReply
     && !visibleTimeline.some((e) => e.id === latestDetectedReply.id);
@@ -837,8 +850,8 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
           <LatestSupplierReplyCard
             correspondence={dispute.correspondence ?? []}
             providerName={dispute.provider_name}
-            userHasGmail={(dispute as any).user_has_gmail}
-            userHasOutlook={(dispute as any).user_has_outlook}
+            userHasGmail={dispute.user_has_gmail}
+            userHasOutlook={dispute.user_has_outlook}
             onDraftReply={generateFollowUp}
           />
         )}
@@ -1348,8 +1361,8 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
                     }
                     setJustExtracted(true);
                     fetchDispute();
-                  } catch (err: any) {
-                    alert(err.message || 'Failed to analyse contract. Please try again.');
+                  } catch (err) {
+                    alert(errorMessage(err, 'Failed to analyse contract. Please try again.'));
                   } finally {
                     setContractUploading(false);
                     e.target.value = '';
@@ -1435,7 +1448,7 @@ function NewDisputeForm({ onCreated, onCancel }: { onCreated: (id: string) => vo
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [contractFile, setContractFile] = useState<File | null>(null);
   const [incidentDate, setIncidentDate] = useState(draft?.incidentDate || '');
-  const [previousContact, setPreviousContact] = useState('');
+  const previousContact = '';
   const [uploadedBillContext, setUploadedBillContext] = useState<string | null>(null);
   const [uploadedBillName, setUploadedBillName] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -1531,7 +1544,7 @@ function NewDisputeForm({ onCreated, onCancel }: { onCreated: (id: string) => vo
 
       capture('dispute_created', { company: formData.provider_name, type: formData.issue_type });
       onCreated(dispute.id);
-    } catch (error) {
+    } catch {
       alert('Failed to start dispute. Please try again.');
     } finally {
       setSaving(false);
@@ -1557,7 +1570,7 @@ function NewDisputeForm({ onCreated, onCancel }: { onCreated: (id: string) => vo
         else if (/dvla/i.test(prov)) detectedType = 'dvla_vehicle';
         else if (/parking|pcn/i.test(prov)) detectedType = 'parking_appeal';
 
-        const lineItems = data.extracted_data?.line_items?.map((li: any) => `${li.description}: £${li.amount}`).join(', ') || '';
+        const lineItems = data.extracted_data?.line_items?.map((li: { description: string; amount: number | string }) => `${li.description}: £${li.amount}`).join(', ') || '';
         const fullContext = `Scanned bill from ${data.provider_name || 'provider'} for £${data.amount || '?'} dated ${data.receipt_date || 'unknown'}. ${lineItems ? `Line items: ${lineItems}.` : ''} ${data.extracted_data?.reference_number ? `Reference: ${data.extracted_data.reference_number}.` : ''}`;
 
         setUploadedBillContext(fullContext);
@@ -1892,10 +1905,16 @@ const TOUR_STEPS = [
   { target: 'tour-card', title: 'Build your argument', text: "Add their replies and we'll write even stronger follow-ups" },
 ];
 
+function findNextValidStep(from: number): number | null {
+  for (let i = from + 1; i < TOUR_STEPS.length; i++) {
+    if (document.getElementById(TOUR_STEPS[i].target)) return i;
+  }
+  return null;
+}
+
 function GuidedTour({ onComplete }: { onComplete: () => void }) {
   const [step, setStep] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
-  const [skippedSteps, setSkippedSteps] = useState(new Set<number>());
 
   useEffect(() => {
     // Small delay to let DOM settle after render
@@ -1906,7 +1925,6 @@ function GuidedTour({ onComplete }: { onComplete: () => void }) {
         el.scrollIntoView({ behavior: 'instant', block: 'center' });
       } else {
         // Target doesn't exist — skip to next available step
-        setSkippedSteps(prev => new Set(prev).add(step));
         const nextStep = findNextValidStep(step);
         if (nextStep !== null) {
           setStep(nextStep);
@@ -1916,14 +1934,7 @@ function GuidedTour({ onComplete }: { onComplete: () => void }) {
       }
     }, 100);
     return () => clearTimeout(timer);
-  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function findNextValidStep(from: number): number | null {
-    for (let i = from + 1; i < TOUR_STEPS.length; i++) {
-      if (document.getElementById(TOUR_STEPS[i].target)) return i;
-    }
-    return null;
-  }
+  }, [step, onComplete]);
 
   const handleNext = () => {
     const next = findNextValidStep(step);
@@ -2322,45 +2333,27 @@ function DisputesList({ onSelect, onNew }: { onSelect: (id: string) => void; onN
 // Main Page — routes between views
 // ============================================================
 function ComplaintsPageInner() {
-  const searchParams = useSearchParams();
-  const [view, setView] = useState<'list' | 'new' | 'detail'>('list');
-  const [selectedDisputeId, setSelectedDisputeId] = useState<string | null>(null);
-  // 'closed' = no chooser, 'open' = "from scratch / from email" picker shown,
-  // 'email' = the EmailDisputeFinder modal active.
-  const [newFlow, setNewFlow] = useState<'closed' | 'open' | 'email'>('closed');
+  const params = useSearchParams();
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const id = [params.get('dispute'), params.get('resolve')].find(value => value && uuid.test(value)) || null;
+  const creating = !id && params.get('new') === '1';
+  const direct = ['company', 'type', 'alertId', 'category'].some(key => params.get(key));
+  // A new URL starts a new flow. Back/cancel within that flow stays local.
+  return <DisputeFlow key={params.toString()} id={id} creating={creating} direct={direct} />;
+}
 
-  // If URL has ?new=1 or sessionStorage has pb_preview_letter, open the
-  // chooser. URL parameters that include a company / type / alertId
-  // (legacy direct entry from price-alert links) skip straight to the
-  // existing scratch form so deep links keep working unchanged.
-  // ?dispute=<uuid> deep-links straight to the detail view (used by
-  // WhatsApp/Telegram Pocket Agent alerts). Validate UUID shape so we
-  // don't crash on a bad query string.
-  // ?resolve=<uuid> (outcome check-in nudges, cron/outcome-checkin)
-  // does the same but also auto-opens the Resolve Dispute modal once
-  // the dispute loads — see the effect in DisputeDetail.
-  useEffect(() => {
-    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const disputeParam = searchParams.get('dispute');
-    const resolveParam = searchParams.get('resolve');
-    if (disputeParam && uuidRe.test(disputeParam)) {
-      setSelectedDisputeId(disputeParam);
-      setView('detail');
-      return;
+function DisputeFlow({ id, creating, direct }: { id: string | null; creating: boolean; direct: boolean }) {
+  const [view, setView] = useState<'list' | 'new' | 'detail'>(() => {
+    if (id) return 'detail';
+    if (creating) return direct ? 'new' : 'list';
+    try {
+      return typeof window !== 'undefined' && sessionStorage.getItem('pb_preview_letter') ? 'new' : 'list';
+    } catch {
+      return 'list';
     }
-    if (resolveParam && uuidRe.test(resolveParam)) {
-      setSelectedDisputeId(resolveParam);
-      setView('detail');
-      return;
-    }
-    const hasDirectLink = searchParams.get('company') || searchParams.get('type') || searchParams.get('alertId') || searchParams.get('category');
-    if (searchParams.get('new') === '1') {
-      if (hasDirectLink) setView('new');
-      else setNewFlow('open');
-    } else if (typeof window !== 'undefined' && sessionStorage.getItem('pb_preview_letter')) {
-      setView('new');
-    }
-  }, [searchParams]);
+  });
+  const [selectedDisputeId, setSelectedDisputeId] = useState(id);
+  const [newFlow, setNewFlow] = useState<'closed' | 'open' | 'email'>(creating && !direct ? 'open' : 'closed');
 
   if (view === 'new') {
     return (
@@ -2427,7 +2420,7 @@ function NewDisputeChooser({
               <span className="ml-auto text-[10px] uppercase tracking-wider text-emerald-700 bg-white px-1.5 py-0.5 rounded">New</span>
             </div>
             <p className="text-sm text-slate-700">
-              Pick the email — bill, parking ticket, debt letter, anything — and we\'ll read it, ask what you want, and write a legally-grounded reply. We\'ll also watch the thread for the company\'s response.
+              Pick the email — bill, parking ticket, debt letter, anything — and we&apos;ll read it, ask what you want, and write a legally-grounded reply. We&apos;ll also watch the thread for the company&apos;s response.
             </p>
           </button>
           <button

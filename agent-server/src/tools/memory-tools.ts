@@ -1,3 +1,4 @@
+import { defineTool, type ToolDef } from './definition';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config';
 
@@ -5,14 +6,7 @@ function getSupabase() {
   return createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
-
-const saveMemory: ToolDef = {
+const saveMemory = defineTool({
   name: 'save_memory',
   description: 'Save a persistent memory that will be available in future runs. Use this to record learnings, decisions, outcomes, and patterns you discover. Higher importance memories are loaded first.',
   schema: {
@@ -30,7 +24,7 @@ const saveMemory: ToolDef = {
   handler: async (args, agentRole) => {
     const sb = getSupabase();
 
-    const record: Record<string, any> = {
+    const record: Record<string, unknown> = {
       agent_role: agentRole,
       title: args.title,
       content: args.content,
@@ -52,9 +46,9 @@ const saveMemory: ToolDef = {
     }
     return `Memory saved (id: ${data.id}): "${args.title}"`;
   },
-};
+});
 
-const recallMemories: ToolDef = {
+const recallMemories = defineTool({
   name: 'recall_memories',
   description: 'Recall your persistent memories. Retrieves memories ordered by importance and recency. Use at the start of each run to load your accumulated knowledge.',
   schema: {
@@ -115,9 +109,9 @@ const recallMemories: ToolDef = {
 
     return `${data.length} memories recalled:\n\n${formatted}`;
   },
-};
+});
 
-const setGoal: ToolDef = {
+const setGoal = defineTool({
   name: 'set_goal',
   description: 'Set a measurable goal for yourself. Goals help you track progress and learn from outcomes. Set specific, measurable objectives with clear deadlines.',
   schema: {
@@ -154,9 +148,9 @@ const setGoal: ToolDef = {
     }
     return `Goal set (id: ${data.id}): "${args.title}" - deadline: ${deadline.toLocaleDateString('en-GB')}`;
   },
-};
+});
 
-const updateGoal: ToolDef = {
+const updateGoal = defineTool({
   name: 'update_goal',
   description: 'Update progress on one of your active goals. Record current metric value and progress notes.',
   schema: {
@@ -175,7 +169,7 @@ const updateGoal: ToolDef = {
     const notes = goal?.progress_notes || [];
     notes.push({ date: new Date().toISOString(), note: args.progress_note, value: args.current_value });
 
-    const update: Record<string, any> = { progress_notes: notes };
+    const update: Record<string, unknown> = { progress_notes: notes };
     if (args.current_value !== undefined) update.current_value = args.current_value;
 
     const { error } = await sb.from('agent_goals').update(update).eq('id', args.goal_id);
@@ -184,9 +178,9 @@ const updateGoal: ToolDef = {
     }
     return `Goal updated with progress note.`;
   },
-};
+});
 
-const evaluateGoal: ToolDef = {
+const evaluateGoal = defineTool({
   name: 'evaluate_goal',
   description: 'Evaluate a goal that has reached its deadline. Record the outcome and what you learned.',
   schema: {
@@ -213,9 +207,9 @@ const evaluateGoal: ToolDef = {
     }
     return `Goal marked as ${args.status}. Learning saved.`;
   },
-};
+});
 
-const makePrediction: ToolDef = {
+const makePrediction = defineTool({
   name: 'make_prediction',
   description: 'Make a testable prediction about the business that can be evaluated later. This builds your prediction track record and helps you calibrate your judgement.',
   schema: {
@@ -247,9 +241,9 @@ const makePrediction: ToolDef = {
     }
     return `Prediction recorded (id: ${data.id}). Will be evaluated on ${evalDate.toLocaleDateString('en-GB')}.`;
   },
-};
+});
 
-const evaluatePrediction: ToolDef = {
+const evaluatePrediction = defineTool({
   name: 'evaluate_prediction',
   description: 'Evaluate a prediction that is due. Check what actually happened and record whether you were correct.',
   schema: {
@@ -276,9 +270,9 @@ const evaluatePrediction: ToolDef = {
     }
     return `Prediction evaluated: ${args.was_correct ? 'CORRECT' : 'INCORRECT'}`;
   },
-};
+});
 
-const recallFeedback: ToolDef = {
+const recallFeedback = defineTool({
   name: 'recall_feedback',
   description: 'Recall recent feedback from the founder (approvals, rejections, direct feedback). Use this to understand what approaches the founder prefers.',
   schema: {
@@ -310,15 +304,15 @@ const recallFeedback: ToolDef = {
       return 'No feedback events found.';
     }
 
-    const formatted = data.map((f: any) =>
+    const formatted = data.map(f =>
       `[${f.event_type}] ${f.feedback_content || 'No details'} (impact: ${f.impact_score || 'unrated'}) - ${f.created_at}`
     ).join('\n');
 
     return `${data.length} feedback events:\n${formatted}`;
   },
-};
+});
 
-const markFeedbackProcessed: ToolDef = {
+const markFeedbackProcessed = defineTool({
   name: 'mark_feedback_processed',
   description: 'Mark feedback events as processed after you have incorporated the learning into your behaviour.',
   schema: {
@@ -339,7 +333,7 @@ const markFeedbackProcessed: ToolDef = {
     }
     return `${args.feedback_ids.length} feedback events marked as processed.`;
   },
-};
+});
 
 export const memoryTools: ToolDef[] = [
   saveMemory, recallMemories,

@@ -1,12 +1,14 @@
 'use client';
 
 
+import { errorMessage } from '@/lib/error-message';
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import BillDialog from '@/components/dashboard/BillDialog';
+import type { Opportunity } from '@/lib/gmail';
 import { suggestedBill } from '@/components/dashboard/overview';
-import { CreditCard, Calendar, TrendingDown, X, Mail, Copy, CheckCircle, Plus, Loader2, Inbox, Sparkles, Pencil, AlertTriangle, MoreHorizontal, FileText, Upload, Bell, CalendarClock, Shield, Phone, Trash2, MessageCircle } from 'lucide-react';
+import { CreditCard, TrendingDown, X, Mail, Copy, CheckCircle, Plus, Loader2, Inbox, Sparkles, Pencil, AlertTriangle, MoreHorizontal, FileText, Upload, Bell, CalendarClock, Shield, Phone, Trash2, MessageCircle } from 'lucide-react';
 import Image from 'next/image';
 import { capture } from '@/lib/posthog';
 import { formatGBP } from '@/lib/format';
@@ -81,6 +83,20 @@ interface Subscription {
   detection_reason?: string | null;
 }
 
+type Comparisons = React.ComponentProps<typeof ComparisonCard>['comparisons'];
+type DetectedSubscription = Pick<Subscription, 'provider_name' | 'category' | 'amount' | 'billing_cycle'>;
+type CancellationResult =
+  | { sub: Subscription; email: CancellationEmail; error?: never }
+  | { sub: Subscription; email: null; error: string };
+interface CancellationContact {
+  method?: string;
+  email?: string;
+  phone?: string;
+  url?: string;
+  tips?: string;
+  last_verified_at?: string;
+}
+
 interface CancellationEmail {
   subject: string;
   body: string;
@@ -150,12 +166,12 @@ export default function SubscriptionsPage() {
   const [addingSubscription, setAddingSubscription] = useState(false);
   const [detectingFromInbox, setDetectingFromInbox] = useState(false);
   const [cancellationError, setCancellationError] = useState<string | null>(null);
-  const [detectedSubs, setDetectedSubs] = useState<any[]>([]);
+  const [detectedSubs, setDetectedSubs] = useState<DetectedSubscription[]>([]);
   const [scanSummary, setScanSummary] = useState<Array<{ provider_email: string; provider_type: string; count: number; emailsScanned?: number; error?: string }>>([]);
   // Depth notice for capped (free-tier) scans. Null for paid tiers.
   const [scanWindowNotice, setScanWindowNotice] = useState<ScanWindowNoticeData | null>(null);
   const [scanCopyIdx, setScanCopyIdx] = useState(0);
-  const [providerCancelInfo, setProviderCancelInfo] = useState<Record<string, { method?: string; email?: string; phone?: string; url?: string; tips?: string; last_verified_at?: string } | null>>({});
+  const [providerCancelInfo, setProviderCancelInfo] = useState<Record<string, CancellationContact | null>>({});
   const [openCancelPill, setOpenCancelPill] = useState<string | null>(null);
   const [editSub, setEditSub] = useState<Subscription | null>(null);
   const [editForm, setEditForm] = useState({
@@ -207,7 +223,7 @@ export default function SubscriptionsPage() {
   const [shareModal, setShareModal] = useState<{ open: boolean; amount: number; provider: string }>({ open: false, amount: 0, provider: '' });
   const [creditWarning, setCreditWarning] = useState<{ open: boolean; productType: string; providerName: string; warningContent: string; sub: Subscription | null }>({ open: false, productType: '', providerName: '', warningContent: '', sub: null });
   const [changeToast, setChangeToast] = useState<string | null>(null);
-  const [subComparisons, setSubComparisons] = useState<Record<string, any[]>>({});
+  const [subComparisons, setSubComparisons] = useState<Record<string, Comparisons>>({});
 
   // Fetch contract renewal alerts
   const fetchContractAlerts = useCallback(async () => {
@@ -227,7 +243,7 @@ export default function SubscriptionsPage() {
       const subsRes = await fetch('/api/subscriptions');
       if (!subsRes.ok) throw new Error('Subscription list unavailable');
       setLoadFailed(false);
-      const raw: Array<Subscription & { cancellation_info?: any }> = await subsRes.json();
+      const raw: Array<Subscription & { cancellation_info?: CancellationContact | null }> = await subsRes.json();
       // Resolve every row to ONE canonical category key up front, so the
       // pill, the filter chips, grouping, sorting and the edit form all
       // agree. Raw values arrived as 'Streaming', 'loans', 'Internet',
@@ -243,7 +259,7 @@ export default function SubscriptionsPage() {
       // by /api/subscriptions. Prevents an N+1 follow-up fetch per
       // provider — the lazy-load useEffect below now only fires for
       // providers whose info is genuinely missing server-side.
-      const seeded: Record<string, any> = {};
+      const seeded: Record<string, CancellationContact | null> = {};
       for (const sub of data) {
         if (sub?.provider_name && sub.cancellation_info) {
           seeded[sub.provider_name] = sub.cancellation_info;
@@ -267,7 +283,7 @@ export default function SubscriptionsPage() {
         const data = await res.json();
         if (Array.isArray(data.subscriptions)) {
           setSubComparisons(Object.fromEntries(data.subscriptions.map(
-            (row: { subscriptionId: string; comparisons: unknown[] }) => [row.subscriptionId, row.comparisons]
+            (row: { subscriptionId: string; comparisons: Comparisons }) => [row.subscriptionId, row.comparisons]
           )));
         }
       }
@@ -335,7 +351,7 @@ export default function SubscriptionsPage() {
     if (toFetch.length === 0) return;
     let cancelled = false;
     (async () => {
-      const updates: Record<string, any> = {};
+      const updates: Record<string, CancellationContact | null> = {};
       for (const p of toFetch.slice(0, 50)) {
         try {
           const res = await fetch(`/api/subscriptions/cancellation-info?provider=${encodeURIComponent(p)}`);
@@ -509,14 +525,15 @@ export default function SubscriptionsPage() {
         // Null on paid tiers — the component renders nothing.
         setScanWindowNotice(data.scanWindowNotice ?? null);
         const tracked = subscriptions.map((s) => (s.provider_name || '').toLowerCase());
-        const subsOnly = (data.opportunities || []).filter((o: any) => o.type === 'subscription' || o.type === 'forgotten_subscription');
+        const opportunities: Opportunity[] = data.opportunities ?? [];
+        const subsOnly = opportunities.filter((o) => o.type === 'subscription' || o.type === 'forgotten_subscription');
         const novel = subsOnly
-          .filter((s: any) => s.provider && !tracked.includes(String(s.provider).toLowerCase()))
-          .map((s: any) => ({
+          .filter((s) => s.provider && !tracked.includes(String(s.provider).toLowerCase()))
+          .map((s) => ({
             provider_name: s.provider,
             category: s.category || 'other',
             amount: Number(s.paymentAmount || s.amount || 0),
-            billing_cycle: s.paymentFrequency || 'monthly',
+            billing_cycle: s.paymentFrequency || 'monthly' as const,
           }));
         setDetectedSubs(novel);
         // Refresh persisted subscriptions (the scan endpoints write into the table)
@@ -533,7 +550,7 @@ export default function SubscriptionsPage() {
     }
   };
 
-  const handleAddDetected = (detected: any) => {
+  const handleAddDetected = (detected: DetectedSubscription) => {
     setNewSub({
       provider_name: detected.provider_name,
       category: detected.category || 'other',
@@ -768,8 +785,8 @@ export default function SubscriptionsPage() {
 
         await fetchSubscriptions();
       }
-    } catch (error: any) {
-      setCancellationError(error.message || 'Failed to generate cancellation email. Please try again.');
+    } catch (error) {
+      setCancellationError(errorMessage(error, 'Failed to generate cancellation email. Please try again.'));
     } finally {
       setGenerating(false);
       setRegenerating(false);
@@ -860,12 +877,12 @@ export default function SubscriptionsPage() {
   };
 
   const [bulkGenerating, setBulkGenerating] = useState(false);
-  const [bulkResults, setBulkResults] = useState<{ sub: Subscription; email: any; error?: string }[] | null>(null);
+  const [bulkResults, setBulkResults] = useState<CancellationResult[] | null>(null);
 
   const handleBulkCancel = async () => {
     setBulkGenerating(true);
     setBulkResults(null);
-    const results: { sub: Subscription; email: any; error?: string }[] = [];
+    const results: CancellationResult[] = [];
     
     for (const id of Array.from(selectedForBulk)) {
       const sub = subscriptions.find(s => s.id === id);
@@ -889,8 +906,8 @@ export default function SubscriptionsPage() {
         } else {
           results.push({ sub, email: data });
         }
-      } catch (err: any) {
-        results.push({ sub, email: null, error: err.message });
+      } catch (err) {
+        results.push({ sub, email: null, error: errorMessage(err) });
       }
     }
     setBulkResults(results);
@@ -1029,8 +1046,8 @@ export default function SubscriptionsPage() {
       setBillUploadSubId(null);
       setBillFile(null);
       setTimeout(() => setBillToast(null), 5000);
-    } catch (err: any) {
-      setBillToast(`Upload failed: ${err.message}`);
+    } catch (err) {
+      setBillToast(`Upload failed: ${errorMessage(err)}`);
       setTimeout(() => setBillToast(null), 5000);
     } finally {
       setUploadingBill(false);
@@ -1065,25 +1082,26 @@ export default function SubscriptionsPage() {
   };
 
   // Count of active subs without contract end date
-  const subsWithoutContractEnd = baseSubscriptions.filter(s => s.status === 'active' && !s.contract_end_date).length;
   const hasAnyContractEndDate = baseSubscriptions.some(s => s.contract_end_date);
 
   // Auto-calculate contract end date for edit form
   useEffect(() => {
-    if (editForm.contract_start_date && editForm.contract_term_months && !editForm.contract_end_date) {
-      const start = new Date(editForm.contract_start_date);
-      start.setMonth(start.getMonth() + parseInt(editForm.contract_term_months));
-      setEditForm(prev => ({ ...prev, contract_end_date: start.toISOString().split('T')[0] }));
-    }
+    if (!editForm.contract_start_date || !editForm.contract_term_months) return;
+    const start = new Date(editForm.contract_start_date);
+    start.setMonth(start.getMonth() + parseInt(editForm.contract_term_months));
+    if (!Number.isFinite(start.getTime())) return;
+    const date = start.toISOString().split('T')[0];
+    setEditForm(prev => prev.contract_end_date ? prev : { ...prev, contract_end_date: date });
   }, [editForm.contract_start_date, editForm.contract_term_months]);
 
   // Auto-calculate contract end date for new sub form
   useEffect(() => {
-    if (newSub.contract_start_date && newSub.contract_term_months && !newSub.contract_end_date) {
-      const start = new Date(newSub.contract_start_date);
-      start.setMonth(start.getMonth() + parseInt(newSub.contract_term_months));
-      setNewSub(prev => ({ ...prev, contract_end_date: start.toISOString().split('T')[0] }));
-    }
+    if (!newSub.contract_start_date || !newSub.contract_term_months) return;
+    const start = new Date(newSub.contract_start_date);
+    start.setMonth(start.getMonth() + parseInt(newSub.contract_term_months));
+    if (!Number.isFinite(start.getTime())) return;
+    const date = start.toISOString().split('T')[0];
+    setNewSub(prev => prev.contract_end_date ? prev : { ...prev, contract_end_date: date });
   }, [newSub.contract_start_date, newSub.contract_term_months]);
 
   if (loading) {
@@ -1168,7 +1186,7 @@ export default function SubscriptionsPage() {
                 <h2 className="text-2xl font-bold text-slate-900 mb-2 font-[family-name:var(--font-heading)] flex items-center gap-2">
                   <Sparkles className="h-6 w-6 text-emerald-600" /> Bulk Cancellation Complete
                 </h2>
-                <p className="text-slate-600">We've drafted cancellation emails for {bulkResults.length} subscriptions.</p>
+                <p className="text-slate-600">We&apos;ve drafted cancellation emails for {bulkResults.length} subscriptions.</p>
               </div>
               <button
                 onClick={() => setBulkResults(null)}
@@ -1182,7 +1200,7 @@ export default function SubscriptionsPage() {
               {bulkResults.map((result, i) => (
                 <div key={i} className="bg-white border border-slate-200/50 rounded-xl p-5">
                   <h3 className="text-lg font-semibold text-slate-900 mb-2">{result.sub.provider_name}</h3>
-                  {result.error ? (
+                  {!result.email ? (
                     <div className="text-red-400 text-sm bg-red-400/10 p-3 rounded-lg border border-red-400/20">
                       Error: {result.error}
                     </div>
@@ -1363,7 +1381,7 @@ export default function SubscriptionsPage() {
       {(() => {
         const monthly = totals.subscriptions_monthly;
         const yearly = monthly * 12;
-        const flaggedCount = (detectedSubs?.length || 0) + subscriptions.filter(s => (s as any).needs_review).length;
+        const flaggedCount = (detectedSubs?.length || 0) + subscriptions.filter(s => s.needs_review).length;
         const activeCount = totals.subscriptions_count;
         return (
           <>

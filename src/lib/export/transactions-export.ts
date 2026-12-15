@@ -117,7 +117,9 @@ export function buildAccountMap(bankConns: BankConnLike[]): Map<string, AccountI
     }
   }
   const out = new Map<string, AccountInfo>()
-  for (const [id, { live: _live, ...info }] of map) out.set(id, info)
+  for (const [id, { bank, account, tabName, legacyTabName }] of map) {
+    out.set(id, { bank, account, tabName, legacyTabName })
+  }
   return out
 }
 

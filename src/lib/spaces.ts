@@ -136,7 +136,6 @@ export function spaceTransactionFilter(space: AccountSpace | null):
  * `tableShorthand` is purely a label for the .or() expressions —
  * leaving it as the default is fine for any non-joined query.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function applySpaceToTxnQuery<Q extends { in: (col: string, vals: string[]) => Q; or: (filter: string) => Q }>(
   query: Q,
   space: AccountSpace | null,

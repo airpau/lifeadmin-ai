@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -46,8 +47,8 @@ export async function POST(request: NextRequest) {
       });
       const railwayData = await railwayRes.json();
       return NextResponse.json(railwayData);
-    } catch (e: any) {
-      console.error('[Meeting] Railway proxy failed, falling back to local:', e.message);
+    } catch (e) {
+      console.error('[Meeting] Railway proxy failed, falling back to local:', errorMessage(e));
       // Fall through to local execution
     }
   }
@@ -68,7 +69,7 @@ export async function POST(request: NextRequest) {
 
     // Generate summary via Claude
     let summary = '';
-    let actionItems: any[] = [];
+    let actionItems: Array<{ task: string; assigned_to: string }> = [];
     try {
       const summaryRes = await anthropic.messages.create({
         model: 'claude-sonnet-4-6',
@@ -78,7 +79,7 @@ export async function POST(request: NextRequest) {
       });
       const text = summaryRes.content[0];
       if (text.type === 'text') {
-        let raw = text.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+        const raw = text.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
         const match = raw.match(/\{[\s\S]*\}/);
         if (match) {
           const parsed = JSON.parse(match[0].replace(/,\s*([}\]])/g, '$1'));
@@ -133,7 +134,7 @@ export async function POST(request: NextRequest) {
         <p style="color:#e2e8f0;font-size:14px;line-height:1.6;white-space:pre-wrap;">${summary}</p>
         ${actionItems.length > 0 ? `<div style="background:#1e293b;border-radius:8px;padding:16px;margin:20px 0;">
           <p style="color:#f59e0b;font-weight:bold;margin:0 0 8px;">Action Items</p>
-          <ul style="color:#94a3b8;padding-left:20px;margin:0;">${actionItems.map((a: any) => `<li>${a.task} (${a.assigned_to || 'unassigned'})</li>`).join('')}</ul>
+          <ul style="color:#94a3b8;padding-left:20px;margin:0;">${actionItems.map((a) => `<li>${a.task} (${a.assigned_to || 'unassigned'})</li>`).join('')}</ul>
         </div>` : ''}
         <p style="color:#475569;font-size:11px;margin-top:24px;">Paybacker AI Executive Meeting</p>
       </div>`,
@@ -159,15 +160,10 @@ export async function POST(request: NextRequest) {
   }
 
   // Gather live business context for the meeting
-  const [tiersResult, openTickets, recentReports] = await Promise.all([
+  const [tiersResult, openTickets] = await Promise.all([
     supabase.from('profiles').select('subscription_tier'),
     supabase.from('support_tickets').select('id', { count: 'exact', head: true })
       .in('status', ['open', 'in_progress']),
-    supabase.from('executive_reports')
-      .select('title, content, created_at')
-      .gte('created_at', new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
-      .order('created_at', { ascending: false })
-      .limit(10),
   ]);
 
   // Seeded from ALL_PLAN_TIERS so Household get their own
@@ -227,8 +223,8 @@ export async function POST(request: NextRequest) {
 
   if (recentMeetings && recentMeetings.length > 0) {
     previousMeetingContext = '\n\nPREVIOUS MEETINGS (you must remember these):\n' +
-      recentMeetings.map((m: any) => {
-        const items = Array.isArray(m.action_items) ? m.action_items.map((a: any) => a.task).join('; ') : '';
+      recentMeetings.map((m) => {
+        const items = Array.isArray(m.action_items) ? m.action_items.map((a) => a.task).join('; ') : '';
         return `- ${m.summary || 'No summary'}${items ? ' Actions: ' + items : ''}`;
       }).join('\n');
   }
@@ -240,7 +236,7 @@ export async function POST(request: NextRequest) {
     .limit(10);
 
   const taskContext = pendingTasks && pendingTasks.length > 0
-    ? '\n\nCURRENT AGENT TASKS:\n' + pendingTasks.map((t: any) => `- [${t.status}] ${t.title} (${t.created_by} > ${t.assigned_to})`).join('\n')
+    ? '\n\nCURRENT AGENT TASKS:\n' + pendingTasks.map((t) => `- [${t.status}] ${t.title} (${t.created_by} > ${t.assigned_to})`).join('\n')
     : '';
 
   // STEP 1: Chairperson decides who should speak (max 3-5 agents)
@@ -285,7 +281,7 @@ export async function POST(request: NextRequest) {
         .limit(5);
 
       const memoryContext = memories && memories.length > 0
-        ? `\n\nYOUR PERSISTENT MEMORY (you MUST use this information when relevant):\n${memories.map((m: any) => `- ${m.content.substring(0, 300)}`).join('\n')}`
+        ? `\n\nYOUR PERSISTENT MEMORY (you MUST use this information when relevant):\n${memories.map((m) => `- ${m.content.substring(0, 300)}`).join('\n')}`
         : '';
 
       const meetingPrompt = `You are in a live meeting with Paul (the founder of Paybacker) and other AI executives. Respond in character as ${agent.name}. Be concise: 2-4 sentences unless Paul asks for detail.
@@ -348,7 +344,7 @@ If Paul asks you to email something, coordinate something, or take an action, in
         }
 
         return { agent: agent.name, role: agent.role, response: responseText };
-      } catch (err: any) {
+      } catch {
         return { agent: agent.name, role: agent.role, response: `[Unable to respond]` };
       }
     })

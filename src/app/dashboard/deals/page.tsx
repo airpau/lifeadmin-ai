@@ -187,15 +187,6 @@ const EXCLUDED_DEAL_CATEGORIES = new Set([
   'credit_card', 'credit cards', 'car_finance', 'car finance',
 ]);
 
-// Subcategory display names for loans
-const LOAN_SUBCATEGORY_LABELS: Record<string, string> = {
-  car_finance: 'Car Finance',
-  government_loan: 'Government Loan',
-  personal_loan: 'Personal Loan',
-  credit_card: 'Credit Card',
-  business_loan: 'Business Loan',
-};
-
 interface UserSubscription {
   id: string;
   provider_name: string;
@@ -242,7 +233,6 @@ function urgencyLabel(days: number): { text: string; color: string; bg: string }
 const DEALS_LIVE = !!AWIN_AFF_ID && AWIN_AFF_ID !== '!!!REPLACE_WITH_AWIN_ID!!!';
 
 function DealCard({ deal, highlight, onDismiss }: { deal: Deal; highlight?: boolean; onDismiss?: () => void }) {
-  const [tracking, setTracking] = useState(false);
 
   const handleClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (!DEALS_LIVE) { e.preventDefault(); return; }
@@ -638,7 +628,7 @@ export default function DealsPage() {
             'vodafone', 'three', 'o2', 'giffgaff', 'smarty', 'lebara',
             'id mobile', 'voxi', 'tesco mobile', 'ee',
           ];
-          const filtered = data.filter((s: any) => {
+          const filtered = data.filter((s: UserSubscription & { status?: string; dismissed_at?: string | null }) => {
             if (s.status === 'cancelled' || s.dismissed_at) return false;
             if (s.category || s.provider_type) return true;
             // Fallback: include if provider name matches known energy/broadband/mobile providers
@@ -808,13 +798,6 @@ export default function DealsPage() {
   // never rendered, which is the only reason it did no harm. Deleted
   // along with the strings it fed on: a total built from numbers
   // nobody sourced is not a total.
-  // Counts what a user can actually see, not what is in the file.
-  const dealsCount =
-    Object.values(DEALS).reduce(
-      (n, arr) => n + (arr ?? []).filter((d) => joinedMerchantIds?.has(d.awinMid)).length,
-      0,
-    ) + verifiedDeals.length;
-
   return (
     <div className="max-w-7xl mx-auto w-full">
       {/* Hero */}

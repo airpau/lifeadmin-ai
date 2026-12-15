@@ -1,7 +1,6 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
-import { resend, FROM_EMAIL } from '@/lib/resend';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { resend } from '@/lib/resend';
 
 export const runtime = 'nodejs';
 
@@ -47,7 +46,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
     return NextResponse.json({ sent: true });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

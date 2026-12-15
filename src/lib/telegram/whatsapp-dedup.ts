@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * User-facing alert dedup helper.
  *
@@ -17,8 +18,7 @@
  * a deduplication, not a deletion.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AdminClient = any;
+type AdminClient = SupabaseClient;
 
 export async function loadUsersWithActiveWhatsApp(
   supabase: AdminClient,

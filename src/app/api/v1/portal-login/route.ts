@@ -11,6 +11,7 @@
  * with single-use semantics.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
@@ -28,7 +29,7 @@ function getAdmin() {
 }
 
 export async function POST(request: NextRequest) {
-  let body: any;
+  let body: Record<string, unknown>;
   try {
     body = await request.json();
   } catch {
@@ -108,8 +109,8 @@ export async function POST(request: NextRequest) {
               <p style="color:#64748b;font-size:13px;">Direct link: <a href="${link}">${link}</a></p>
             </div>`,
         });
-      } catch (e: any) {
-        console.error('[portal-login] email failed:', e?.message);
+      } catch (e) {
+        console.error('[portal-login] email failed:', errorMessage(e));
       }
     }
   }

@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * Channel-agnostic Pocket Agent alert dispatcher.
  *
@@ -22,11 +23,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { isWithinSessionWindow } from '@/lib/whatsapp/session-window';
 
-// Loose typing — the cron passes a Supabase client with a different
-// generic instantiation than this lib's createClient inference would
-// produce. We only call .from() so the loose shape is fine.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AdminClient = any;
+type AdminClient = SupabaseClient;
 
 export type AlertType =
   | 'price_increase'

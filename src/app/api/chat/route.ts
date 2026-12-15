@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { mentionsRetiredFeature } from '@/lib/retired-features';
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
@@ -359,8 +360,8 @@ export async function POST(request: NextRequest) {
       if (!userId) {
         console.warn('[chat] No userId from auth - user appears not logged in');
       }
-    } catch (authErr: any) {
-      console.error('[chat] Auth threw exception:', authErr.message);
+    } catch (authErr) {
+      console.error('[chat] Auth threw exception:', errorMessage(authErr));
     }
 
     // Rate limit anonymous (unauthenticated) users: max 5 messages per IP per minute
@@ -522,7 +523,7 @@ ${isAtLeastPro(userTier) ? `
     // Tool use loop: Claude may call multiple tools in sequence
     let currentMessages: Anthropic.Messages.MessageParam[] = [...claudeMessages];
     let finalText = '';
-    let toolsUsed: Array<{ tool: string; args: any; result: any }> = [];
+    const toolsUsed: Array<{ tool: string; args: unknown; result: unknown }> = [];
     let totalInputTokens = 0;
     let totalOutputTokens = 0;
     const MAX_TOOL_ROUNDS = 5;
@@ -556,7 +557,7 @@ ${isAtLeastPro(userTier) ? `
       // Execute each tool and build tool_result messages
       const toolResults: Anthropic.Messages.ToolResultBlockParam[] = [];
       for (const toolBlock of toolUseBlocks) {
-        let result: any;
+        let result: unknown;
         if (userId) {
           result = await executeTool(toolBlock.name, toolBlock.input, userId);
         } else {
@@ -647,23 +648,22 @@ ${isAtLeastPro(userTier) ? `
 
     // Create ticket when chatbot says it has created one, or when user reports a problem
     const botCreatedTicket = reply.toLowerCase().includes('created a support ticket') || reply.toLowerCase().includes('created a ticket');
-    const botLoggedFeature = reply.toLowerCase().includes('feature request');
 
     if (botCreatedTicket) {
       try {
-        const userMessages = messages.filter((m: any) => m.role === 'user');
+        const userMessages = messages.filter((m) => m.role === 'user');
 
         // Use the FIRST substantive user message as subject (their original issue)
         // Skip generic openers like "hi", "hello", "help", "please raise a ticket"
         const genericPhrases = /^(hi|hello|hey|help|please raise|raise a ticket|create a ticket|i need help|support)/i;
-        const substantiveMsg = userMessages.find((m: any) => !genericPhrases.test(m.content.trim())) || userMessages[0];
+        const substantiveMsg = userMessages.find((m) => !genericPhrases.test(m.content.trim())) || userMessages[0];
         const ticketSubject = substantiveMsg
           ? substantiveMsg.content.slice(0, 100)
           : 'Support request from chatbot';
 
         // Build description from full conversation (both user AND assistant messages for context)
         const conversationSummary = messages
-          .map((m: any) => `[${m.role}]: ${m.content}`)
+          .map((m) => `[${m.role}]: ${m.content}`)
           .join('\n\n');
 
         // Priority based on user tier. Rank comparisons, not equality —
@@ -702,7 +702,7 @@ ${isAtLeastPro(userTier) ? `
 
           // Store the full conversation so support agents have context
           const userIssue = messages
-            .map((m: any) => `[${m.role === 'user' ? 'User' : 'Chatbot'}]: ${m.content}`)
+            .map((m) => `[${m.role === 'user' ? 'User' : 'Chatbot'}]: ${m.content}`)
             .join('\n\n');
           await admin.from('ticket_messages').insert({
             ticket_id: ticket.id,
@@ -743,8 +743,8 @@ ${isAtLeastPro(userTier) ? `
                 </div>`,
               });
               console.log(`[chat] Ticket confirmation email sent to ${userEmail}`);
-            } catch (emailErr: any) {
-              console.error(`[chat] Failed to send ticket confirmation to ${userEmail}:`, emailErr.message);
+            } catch (emailErr) {
+              console.error(`[chat] Failed to send ticket confirmation to ${userEmail}:`, errorMessage(emailErr));
             }
           } else {
             console.warn(`[chat] No user email for ${ticketNumber} - userId was ${userId || 'null'}`);
@@ -770,8 +770,8 @@ ${isAtLeastPro(userTier) ? `
               </div>`,
             });
             console.log(`[chat] Admin notification sent for ${ticketNumber}`);
-          } catch (adminErr: any) {
-            console.error(`[chat] Failed to send admin notification:`, adminErr.message);
+          } catch (adminErr) {
+            console.error(`[chat] Failed to send admin notification:`, errorMessage(adminErr));
           }
 
           console.log(`[chat] Escalation ticket created: ${ticketNumber}`);
@@ -787,8 +787,8 @@ ${isAtLeastPro(userTier) ? `
       ticketNumber,
       toolsUsed: toolsUsed.length > 0,
     });
-  } catch (error: any) {
-    console.error('Chat error:', error.message);
+  } catch (error) {
+    console.error('Chat error:', errorMessage(error));
     return NextResponse.json({
       reply: 'Sorry, I\'m having trouble right now. Please try again or email support@paybacker.co.uk for help.',
     });

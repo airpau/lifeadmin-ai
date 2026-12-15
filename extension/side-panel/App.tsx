@@ -16,20 +16,38 @@ function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [loading, setLoading] = useState(true)
 
+  const [authFailed, setAuthFailed] = useState(false)
+  const [alertsFailed, setAlertsFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
   useEffect(() => {
-    checkAuthStatus()
-    loadAlerts()
-  }, [])
+    let active = true
+    async function load() {
+      try {
+        const status = await chrome.runtime.sendMessage({ type: 'GET_AUTH_STATUS' })
+        if (typeof status?.google !== 'boolean') throw new Error('Unavailable sign-in status')
+        if (active) setIsAuthenticated(status.google)
+      } catch {
+        if (active) setAuthFailed(true)
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void load()
 
-  async function checkAuthStatus() {
-    const response = await chrome.runtime.sendMessage({ type: 'GET_AUTH_STATUS' })
-    setIsAuthenticated(response?.google ?? false)
-    setLoading(false)
-  }
+    chrome.storage.local.get('paybacker_alerts')
+      .then(result => {
+        if (active) setAlerts(Array.isArray(result.paybacker_alerts) ? result.paybacker_alerts : [])
+      })
+      .catch(() => { if (active) setAlertsFailed(true) })
+    return () => { active = false }
+  }, [attempt])
 
-  async function loadAlerts() {
-    const result = await chrome.storage.local.get('paybacker_alerts')
-    setAlerts((result.paybacker_alerts as EmailAlertType[]) ?? [])
+  function reload() {
+    setLoading(true)
+    setAuthFailed(false)
+    setAlertsFailed(false)
+    setAttempt(previous => previous + 1)
   }
 
   const tabs: { id: Tab; label: string; icon: string }[] = [
@@ -47,8 +65,17 @@ function App() {
     )
   }
 
+  if (authFailed) {
+    return (
+      <div role="alert" className="flex flex-col items-center justify-center min-h-screen bg-navy p-6 text-center text-sm text-white">
+        <p>We couldn’t check your sign-in status.</p>
+        <button className="mt-3 text-mint underline" onClick={reload}>Try again</button>
+      </div>
+    )
+  }
+
   if (!isAuthenticated) {
-    return <AuthScreen onAuth={checkAuthStatus} />
+    return <AuthScreen onAuth={reload} />
   }
 
   return (
@@ -90,7 +117,11 @@ function App() {
       <main className="flex-1 overflow-y-auto">
         {activeTab === 'alerts' && (
           <div className="p-4 space-y-3">
-            {alerts.length === 0 ? (
+            {alertsFailed ? (
+              <p role="alert" className="text-sm">
+                We couldn’t load your alerts. <button onClick={reload} className="text-mint underline">Try again</button>
+              </p>
+            ) : alerts.length === 0 ? (
               <EmptyState
                 icon="📭"
                 title="No alerts yet"

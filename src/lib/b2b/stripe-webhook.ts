@@ -6,6 +6,7 @@
  * fires, so the consumer billing path pays no extra cost.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import type Stripe from 'stripe';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { generateKey } from './auth';
@@ -184,8 +185,8 @@ export async function handleB2bCheckoutCompleted(
             <p>— Paul, founder</p>
           </div>`,
       });
-    } catch (e: any) {
-      console.error('[b2b stripe] email failed:', e?.message);
+    } catch (e) {
+      console.error('[b2b stripe] email failed:', errorMessage(e));
     }
   }
 

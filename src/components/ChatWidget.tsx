@@ -10,59 +10,80 @@ import { isAtLeastEssential } from '@/lib/tier-rank';
 
 const CHART_COLORS = ['#34d399', '#a78bfa', '#3b82f6', '#f59e0b', '#ef4444', '#64748b', '#ec4899', '#14b8a6'];
 
-function InlineChart({ chartJson }: { chartJson: string }) {
+type ChartPoint = { name: string; value: number };
+
+function isChartPoint(point: unknown): point is ChartPoint {
+  return !!point && typeof point === 'object'
+    && 'name' in point && typeof point.name === 'string'
+    && 'value' in point && typeof point.value === 'number' && Number.isFinite(point.value);
+}
+
+function parseChart(text: string) {
+  let chart: unknown;
   try {
-    const chart = JSON.parse(chartJson);
-    if (!chart.data || !Array.isArray(chart.data)) return null;
-
-    const tooltipStyle = { background: '#0f172a', border: '1px solid #1e293b', borderRadius: '6px', fontSize: '11px' };
-
-    if (chart.chart_type === 'pie') {
-      return (
-        <div className="my-2 bg-white rounded-lg p-3">
-          {chart.title && <p className="text-xs text-slate-900 font-medium mb-2">{chart.title}</p>}
-          <ResponsiveContainer width="100%" height={160}>
-            <PieChart>
-              <Pie data={chart.data} cx="50%" cy="50%" innerRadius={30} outerRadius={55} paddingAngle={2} dataKey="value" nameKey="name">
-                {chart.data.map((_: any, i: number) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-              </Pie>
-              <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#e2e8f0' }} formatter={(v: any) => [`£${v}`, '']} />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="flex flex-wrap gap-2 mt-1">
-            {chart.data.map((d: any, i: number) => (
-              <span key={i} className="text-[9px] text-slate-500 flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full inline-block" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
-                {d.name}: £{d.value}
-              </span>
-            ))}
-          </div>
-        </div>
-      );
-    }
-
-    if (chart.chart_type === 'bar') {
-      return (
-        <div className="my-2 bg-white rounded-lg p-3">
-          {chart.title && <p className="text-xs text-slate-900 font-medium mb-2">{chart.title}</p>}
-          <ResponsiveContainer width="100%" height={160}>
-            <BarChart data={chart.data}>
-              <XAxis dataKey="name" tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} width={40} />
-              <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#e2e8f0' }} formatter={(v: any) => [`£${v}`, '']} />
-              <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                {chart.data.map((_: any, i: number) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      );
-    }
-
-    return null;
+    chart = JSON.parse(text);
   } catch {
     return null;
   }
+  if (!chart || typeof chart !== 'object'
+    || !('chart_type' in chart) || (chart.chart_type !== 'pie' && chart.chart_type !== 'bar')
+    || !('data' in chart) || !Array.isArray(chart.data) || !chart.data.every(isChartPoint)) return null;
+  return {
+    chart_type: chart.chart_type,
+    title: 'title' in chart && typeof chart.title === 'string' ? chart.title : undefined,
+    data: chart.data,
+  };
+}
+
+function InlineChart({ chartJson }: { chartJson: string }) {
+  const chart = parseChart(chartJson);
+  if (!chart) return null;
+
+  const tooltipStyle = { background: '#0f172a', border: '1px solid #1e293b', borderRadius: '6px', fontSize: '11px' };
+
+  if (chart.chart_type === 'pie') {
+    return (
+      <div className="my-2 bg-white rounded-lg p-3">
+        {chart.title && <p className="text-xs text-slate-900 font-medium mb-2">{chart.title}</p>}
+        <ResponsiveContainer width="100%" height={160}>
+          <PieChart>
+            <Pie data={chart.data} cx="50%" cy="50%" innerRadius={30} outerRadius={55} paddingAngle={2} dataKey="value" nameKey="name">
+              {chart.data.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+            </Pie>
+            <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#e2e8f0' }} formatter={(v) => [`£${v}`, '']} />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="flex flex-wrap gap-2 mt-1">
+          {chart.data.map((d, i) => (
+            <span key={i} className="text-[9px] text-slate-500 flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full inline-block" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
+              {d.name}: £{d.value}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (chart.chart_type === 'bar') {
+    return (
+      <div className="my-2 bg-white rounded-lg p-3">
+        {chart.title && <p className="text-xs text-slate-900 font-medium mb-2">{chart.title}</p>}
+        <ResponsiveContainer width="100%" height={160}>
+          <BarChart data={chart.data}>
+            <XAxis dataKey="name" tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} width={40} />
+            <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#e2e8f0' }} formatter={(v) => [`£${v}`, '']} />
+            <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+              {chart.data.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  return null;
 }
 
 function renderAssistantMessage(content: string) {
@@ -121,9 +142,6 @@ export default function ChatWidget() {
   const [hidden, setHidden] = useState(false);
   const [showTeaser, setShowTeaser] = useState(false);
   const pathname = usePathname();
-
-  // Pages where the teaser popup should never appear
-  const TEASER_EXCLUDED_PATHS = ['/pricing', '/checkout', '/auth', '/login', '/signup'];
 
   // Teaser is available but does not auto-open. The chat bubble icon is sufficient.
   // Users can still see the teaser if triggered by explicit interaction in the future.

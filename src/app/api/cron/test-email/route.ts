@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { resend, FROM_EMAIL, REPLY_TO } from '@/lib/resend';
 
@@ -26,8 +27,8 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json({ ok: true, id: result.data?.id });
-  } catch (err: any) {
+  } catch (err) {
     console.error('Test email failed:', err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

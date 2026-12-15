@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { resend, FROM_EMAIL, REPLY_TO } from '@/lib/resend';
@@ -36,7 +37,9 @@ async function researchCurrentTariffs(): Promise<TariffData[]> {
     // it did before. No requireGrounding — an ungrounded answer here is
     // unhelpful, not dangerous, and nothing user-facing is written from
     // it without the 5% comparison gate below.
-    const res = await tryResearchWeb<TariffData[]>({
+    const res = await tryResearchWeb<Array<Omit<TariffData, 'annual_cost_estimate' | 'monthly_cost_estimate'> & {
+      annual_cost?: number; monthly_cost?: number;
+    }>>({
       prompt,
       parse: 'json_array',
       maxTokens: 1500,
@@ -48,7 +51,7 @@ async function researchCurrentTariffs(): Promise<TariffData[]> {
     // `JSON.parse` result and threw on a JSON object.
     if (!res || !res.parsed) return [];
 
-    return res.parsed.map((t: any) => ({
+    return res.parsed.map((t) => ({
       provider: t.provider || 'Unknown',
       tariff_name: t.tariff_name || 'Unknown',
       tariff_type: t.tariff_type || 'variable',
@@ -253,8 +256,8 @@ export async function GET(request: NextRequest) {
       });
 
       alertsSent++;
-    } catch (err: any) {
-      console.error(`[energy-tariff] Failed to send alert to ${profile.email}:`, err.message);
+    } catch (err) {
+      console.error(`[energy-tariff] Failed to send alert to ${profile.email}:`, errorMessage(err));
     }
   }
 

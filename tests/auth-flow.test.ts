@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { GET } from '../src/app/auth/callback/route';
 import { returnPath, signupPath, validMobile, validPassword } from '../src/app/auth/flow';
 import { proxy } from '../src/proxy';
@@ -39,6 +39,7 @@ test('proxy preserves attribution on a dashboard redirect and routes password co
   process.env = { ...original, NEXT_PUBLIC_SUPABASE_URL: 'https://test.invalid', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'fixture', NEXT_PUBLIC_WAITLIST_MODE: 'false' };
   t.after(() => { process.env = original; });
   const signup = await proxy(new NextRequest('https://example.test/dashboard/profile?utm_source=test&awc=sample'));
+  assert.ok(signup instanceof NextResponse);
   assert.equal(signup.cookies.get('pb_utm_source')?.value, 'test');
   assert.equal(signup.cookies.get('awc')?.value, 'sample');
   assert.equal(new URL(signup.headers.get('location')!).searchParams.get('redirect'), '/dashboard/profile?utm_source=test&awc=sample');

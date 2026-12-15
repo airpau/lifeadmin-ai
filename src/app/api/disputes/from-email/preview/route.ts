@@ -118,7 +118,7 @@ Return JSON with these keys:
 
 Output JSON only.`;
 
-  let parsed: any;
+  let parsed: Record<string, unknown>;
   try {
     const res = await anthropic.messages.create({
       model: 'claude-haiku-4-5-20251001',
@@ -135,7 +135,7 @@ Output JSON only.`;
     return NextResponse.json({ error: `AI extraction failed: ${err instanceof Error ? err.message : 'unknown'}` }, { status: 500 });
   }
 
-  const issueType = ALLOWED_ISSUE_TYPES.has(parsed.issue_type) ? parsed.issue_type : 'complaint';
+  const issueType = typeof parsed.issue_type === 'string' && ALLOWED_ISSUE_TYPES.has(parsed.issue_type) ? parsed.issue_type : 'complaint';
   return NextResponse.json({
     provider_name: String(parsed.provider_name ?? '').trim() || messages[0].fromName || 'Unknown company',
     account_number: parsed.account_number ? String(parsed.account_number) : null,

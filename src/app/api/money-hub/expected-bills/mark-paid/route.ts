@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -52,8 +53,8 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, bill_key, bill_month, paid });
-  } catch (err: any) {
-    console.error('mark-paid error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('mark-paid error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

@@ -50,8 +50,7 @@ export interface AccessResult {
  * but whose dispute id did not survive Stripe metadata. Redeeming binds it.
  */
 export async function checkEscalationPackAccess(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   userId: string,
   disputeId: string,
   tier: PlanTier,
@@ -106,8 +105,7 @@ export async function checkEscalationPackAccess(
  * webhook must always return 200).
  */
 export async function grantEscalationPackEntitlement(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   args: {
     userId: string;
     disputeId: string | null;
@@ -172,8 +170,7 @@ export async function grantEscalationPackEntitlement(
  * dispute (if it was an unbound credit) and flip it to 'redeemed'.
  */
 export async function redeemEntitlement(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   entitlementId: string,
   disputeId: string,
 ): Promise<void> {
@@ -191,8 +188,7 @@ export async function redeemEntitlement(
 
 /** Refund handling — void an entitlement when Stripe refunds the charge. */
 export async function voidEntitlementForSession(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   match: { checkoutSessionId?: string | null; paymentIntentId?: string | null },
 ): Promise<void> {
   const patch = { status: 'refunded' as const, updated_at: new Date().toISOString() };

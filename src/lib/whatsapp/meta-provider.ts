@@ -186,7 +186,19 @@ export class MetaCloudWhatsAppProvider implements WhatsAppProvider {
     // m.type. We classify into the four InboundMessageKind buckets the
     // webhook knows how to handle. Anything we can't classify becomes
     // 'unsupported' so the user still gets a reply instead of silence.
-    let payload: any;
+    type Reply = { id?: string; title?: string };
+    type Media = { id?: string; mime_type?: string; caption?: string };
+    type Message = {
+      type: string;
+      from: string;
+      id: string;
+      timestamp?: string;
+      text?: { body?: string };
+      interactive?: { button_reply?: Reply; list_reply?: Reply };
+      button?: { text?: string; payload?: string };
+    } & Partial<Record<'image' | 'video' | 'audio' | 'voice' | 'document' | 'sticker', Media>>;
+    type Value = { contacts?: { profile?: { name?: string } }[]; messages?: Message[] };
+    let payload: { entry?: { changes?: { value?: Value }[] }[] };
     try {
       payload = JSON.parse(rawBody);
     } catch {

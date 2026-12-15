@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { createClient } from '@supabase/supabase-js';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
@@ -114,8 +115,7 @@ export default async function DynamicBlogPost({ params }: { params: Promise<{ sl
           Rendered above the content so it's the first thing the reader sees,
           and used as the og:image / twitter:image in the metadata above. */}
       {post.image_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
+        <Image unoptimized width={1280} height={720}
           src={post.image_url}
           alt={post.image_alt || post.title}
           style={{

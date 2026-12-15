@@ -8,9 +8,9 @@
  * is always treated as admin (implicit row).
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import crypto from 'node:crypto';
 import { resend } from '@/lib/resend';
 import { audit, extractClientMeta } from '@/lib/b2b/audit';
 import { authPortal, burnMagicLinkToken } from "@/lib/b2b/session";
@@ -25,20 +25,12 @@ function getAdmin() {
   );
 }
 
-async function verifyToken(supabase: any, token: string, email: string, burn: boolean): Promise<boolean> {
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const { data } = await supabase.from('b2b_portal_tokens').select('id, expires_at, used_at').eq('token_hash', tokenHash).eq('email', email).maybeSingle();
-  if (!data || data.used_at || new Date(data.expires_at) < new Date()) return false;
-  if (burn) await supabase.from('b2b_portal_tokens').update({ used_at: new Date().toISOString() }).eq('id', data.id);
-  return true;
-}
-
 /**
  * Resolve which "owner email" account the signed-in `email` should
  * see — themselves if they own keys, otherwise their first owner
  * relationship via b2b_members. Returns owner_email + role.
  */
-export async function resolveOwner(supabase: any, email: string): Promise<{ owner: string; role: 'admin' | 'viewer' }> {
+export async function resolveOwner(supabase: SupabaseClient, email: string): Promise<{ owner: string; role: 'admin' | 'viewer' }> {
   // Direct ownership: the email has at least one (active or revoked) key on it.
   const { data: ownerKey } = await supabase.from('b2b_api_keys').select('id').eq('owner_email', email).limit(1).maybeSingle();
   if (ownerKey) return { owner: email, role: 'admin' };
@@ -76,7 +68,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  let body: any;
+  let body: Record<string, unknown>;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }

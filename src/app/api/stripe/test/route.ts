@@ -1,3 +1,5 @@
+import type Stripe from 'stripe';
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -7,22 +9,26 @@ const STRIPE_BASE = 'https://api.stripe.com/v1';
 // Create founding member prices on the live Stripe account
 export async function POST(request: NextRequest) {
   const auth = request.headers.get('authorization');
-  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const key = process.env.STRIPE_SECRET_KEY!;
+  const key = process.env.STRIPE_SECRET_KEY;
+  if (!key) return NextResponse.json({ error: 'Stripe not configured' }, { status: 500 });
 
   // First get existing products
   const productsRes = await fetch(`${STRIPE_BASE}/products?limit=20&active=true`, {
     headers: { 'Authorization': `Bearer ${key}` },
   });
   const productsData = await productsRes.json();
-  const products = productsData.data || [];
+  if (!productsRes.ok || !Array.isArray(productsData?.data)) {
+    return NextResponse.json({ error: 'Could not load Stripe products' }, { status: 502 });
+  }
+  const products: Stripe.Product[] = productsData.data;
 
   // Find or create Essential and Pro products
-  let essentialProduct = products.find((p: any) => p.name?.toLowerCase().includes('essential'));
-  let proProduct = products.find((p: any) => p.name?.toLowerCase().includes('pro'));
+  let essentialProduct = products.find((p) => p.name?.toLowerCase().includes('essential'));
+  let proProduct = products.find((p) => p.name?.toLowerCase().includes('pro'));
 
   if (!essentialProduct) {
     const res = await fetch(`${STRIPE_BASE}/products`, {
@@ -30,6 +36,7 @@ export async function POST(request: NextRequest) {
       headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ name: 'Paybacker Essential' }).toString(),
     });
+    if (!res.ok) return NextResponse.json({ error: 'Could not create Essential product' }, { status: 502 });
     essentialProduct = await res.json();
   }
 
@@ -39,7 +46,12 @@ export async function POST(request: NextRequest) {
       headers: { 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ name: 'Paybacker Pro' }).toString(),
     });
+    if (!res.ok) return NextResponse.json({ error: 'Could not create Pro product' }, { status: 502 });
     proProduct = await res.json();
+  }
+
+  if (!essentialProduct?.id || !proProduct?.id) {
+    return NextResponse.json({ error: 'Could not create Stripe products' }, { status: 502 });
   }
 
   // Create the 4 founding member prices
@@ -50,7 +62,7 @@ export async function POST(request: NextRequest) {
     { product: proProduct.id, unit_amount: '9499', currency: 'gbp', interval: 'year', nickname: 'Pro Annual Founding' },
   ];
 
-  const created: any[] = [];
+  const created = [];
   for (const price of pricesToCreate) {
     const res = await fetch(`${STRIPE_BASE}/prices`, {
       method: 'POST',
@@ -72,7 +84,7 @@ export async function POST(request: NextRequest) {
 
 export async function GET(request: NextRequest) {
   const auth = request.headers.get('authorization');
-  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -102,7 +114,7 @@ export async function GET(request: NextRequest) {
       results.stripe_api_error = data.error;
     } else {
       results.prices_found = data.data?.length || 0;
-      results.prices = data.data?.map((p: any) => ({
+      results.prices = data.data?.map((p: Stripe.Price) => ({
         id: p.id,
         amount: p.unit_amount,
         currency: p.currency,
@@ -110,8 +122,8 @@ export async function GET(request: NextRequest) {
       }));
     }
     results.stripe_fetch_status = res.status;
-  } catch (err: any) {
-    results.stripe_fetch_error = err.message;
+  } catch (err) {
+    results.stripe_fetch_error = errorMessage(err);
   }
 
   // Test 2: Check the specific price IDs from TASK.md
@@ -132,8 +144,8 @@ export async function GET(request: NextRequest) {
       priceChecks[priceId] = data.error
         ? { status: 'ERROR', message: data.error.message }
         : { status: 'OK', amount: data.unit_amount, currency: data.currency, active: data.active };
-    } catch (err: any) {
-      priceChecks[priceId] = { status: 'FETCH_ERROR', message: err.message };
+    } catch (err) {
+      priceChecks[priceId] = { status: 'FETCH_ERROR', message: errorMessage(err) };
     }
   }
   results.price_checks = priceChecks;

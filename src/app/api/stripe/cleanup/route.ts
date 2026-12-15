@@ -33,7 +33,7 @@ export async function GET(request: NextRequest) {
   }
 
   const allStatuses = ['active', 'trialing', 'past_due'];
-  const allSubs: any[] = [];
+  const allSubs = [];
 
   for (const status of allStatuses) {
     const subs = await stripeGet(`/subscriptions?customer=${customerId}&status=${status}&limit=100`);
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     customer: customerId,
     total: allSubs.length,
-    subscriptions: allSubs.map((s: any) => ({
+    subscriptions: allSubs.map((s) => ({
       id: s.id,
       status: s.status,
       price: s.items.data[0]?.price.id,
@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
   }
 
   const allStatuses = ['active', 'trialing', 'past_due'];
-  const allSubs: any[] = [];
+  const allSubs = [];
 
   for (const status of allStatuses) {
     const subs = await stripeGet(`/subscriptions?customer=${customerId}&status=${status}&limit=100`);
@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
   }
 
   // Sort by created desc (newest first)
-  allSubs.sort((a: any, b: any) => b.created - a.created);
+  allSubs.sort((a, b) => b.created - a.created);
 
   const cancelled: string[] = [];
   let kept: string | null = null;

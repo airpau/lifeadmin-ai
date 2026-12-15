@@ -64,7 +64,7 @@ export interface ResolvedMoneyHubTransaction {
 export const BANK_DIRECTION_CODES = new Set(['credit', 'debit', 'interest']);
 
 /** True when a value is a bank direction code rather than a real category. */
-export function isBankDirectionCode(value: any): boolean {
+export function isBankDirectionCode(value: unknown): boolean {
   return BANK_DIRECTION_CODES.has(String(value ?? '').toLowerCase().trim());
 }
 
@@ -174,7 +174,7 @@ export function resolveMoneyHubTransaction(
   const amount = parseFloat(String(txn.amount)) || 0;
   const bankCategory = (txn.category || '').toUpperCase().trim();
   const storedCategory = normalizeSpendingCategoryKey(txn.user_category);
-  const effectiveIncomeType = detectIncomeType(txn, amount);
+  const effectiveIncomeType = detectIncomeType(txn);
   const resolvedOverride = normalizeSpendingCategoryKey(overrideCategory);
   const description = [txn.merchant_name, txn.description].filter(Boolean).join(' ');
 
@@ -221,7 +221,7 @@ export function resolveMoneyHubTransaction(
 
     // 4. Fallback income heuristic — catches salary/wage keywords the bank
     //    mislabelled.
-    const fallbackIncomeType = detectFallbackIncomeType(description, bankCategory, amount);
+    const fallbackIncomeType = detectFallbackIncomeType(description, bankCategory);
     if (fallbackIncomeType) {
       return {
         amount,
@@ -332,7 +332,9 @@ export function createMoneyHubResolver(
   };
 }
 
-export function applyInternalTransferHeuristic(txns: any[]) {
+export function applyInternalTransferHeuristic(
+  txns: (MoneyHubTransactionLike & { id: string; account_id?: string | null })[],
+) {
   const matchedAsTransfers = new Set<string>();
 
   // Terms that strongly imply this is an external payment/mortgage, not an internal hop
@@ -349,7 +351,7 @@ export function applyInternalTransferHeuristic(txns: any[]) {
   // tagged it as CREDIT/INTEREST, OR an income_type was already resolved
   // by the categoriser, OR the description carries an external-receipt
   // keyword. Any of these means: do NOT pair-match.
-  const looksLikeIncome = (txn: any): boolean => {
+  const looksLikeIncome = (txn: MoneyHubTransactionLike): boolean => {
     const bankCategory = String(txn.category || '').toUpperCase().trim();
     if (CREDIT_BANK_CATEGORIES.has(bankCategory)) return true;
     const incomeType = normalizeIncomeTypeKey(txn.income_type);
@@ -452,13 +454,13 @@ export function isTransferLikeTransaction(
   );
 }
 
-function detectIncomeType(txn: MoneyHubTransactionLike, amount: number) {
+function detectIncomeType(txn: MoneyHubTransactionLike) {
   const storedIncomeType = normalizeIncomeTypeKey(txn.income_type);
   if (txn.income_type) return storedIncomeType;
-  return detectFallbackIncomeType([txn.merchant_name, txn.description].filter(Boolean).join(' '), txn.category || '', amount);
+  return detectFallbackIncomeType([txn.merchant_name, txn.description].filter(Boolean).join(' '), txn.category || '');
 }
 
-function detectFallbackIncomeType(description: string, bankCategory: string, amount: number) {
+function detectFallbackIncomeType(description: string, bankCategory: string) {
   const d = ` ${description.toLowerCase()} `;
   const bankCategoryUpper = (bankCategory || '').toUpperCase().trim();
 

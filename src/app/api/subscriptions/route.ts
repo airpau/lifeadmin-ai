@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { trackerRow, validSubscriptionDetails } from '@/lib/subscriptions/tracker';
 import { nextBillingDate } from '@/lib/subscriptions/billing';
 import { after, NextRequest, NextResponse } from 'next/server';
@@ -65,12 +66,12 @@ export async function GET() {
     const providerKeys = Array.from(
       new Set(
         deduped
-          .map((sub: any) => providerKey(sub.provider_name || ''))
+          .map((sub) => providerKey(sub.provider_name || ''))
           .filter((k: string) => !!k),
       ),
     );
 
-    let infoByKey: Record<string, any> = {};
+    const infoByKey: Record<string, { url: string | null; email: string | null; phone: string | null }> = {};
     if (providerKeys.length > 0) {
       const { data: infoRows } = await supabase
         .from('provider_cancellation_info')
@@ -81,7 +82,7 @@ export async function GET() {
       }
     }
 
-    const enriched = deduped.map((sub: any) => {
+    const enriched = deduped.map((sub) => {
       const key = providerKey(sub.provider_name || '');
       const info = key ? infoByKey[key] || null : null;
       return {
@@ -92,9 +93,9 @@ export async function GET() {
     });
 
     return NextResponse.json(enriched);
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error fetching subscriptions:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
   }
 }
 
@@ -207,8 +208,8 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json(trackerRow(data), { status: 201 });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error creating subscription:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
   }
 }

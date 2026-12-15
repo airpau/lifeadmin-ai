@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, X } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import { type PlanTier } from '@/lib/tier-rank';
 import { tierDisplayName } from '@/lib/tier-utils';
 

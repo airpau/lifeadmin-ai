@@ -68,3 +68,5 @@ declare global {
     __paybackerOutlookInit?: boolean
   }
 }
+
+export {}

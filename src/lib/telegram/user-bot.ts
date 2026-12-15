@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * Paybacker User Bot — Workflow Engine
  *
@@ -10,6 +11,7 @@
  * 6. REMIND  — follow-up after 14 days if no response
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -23,13 +25,8 @@ import { logAlertInteraction } from '@/lib/alert-interactions';
  * Telegram callback handlers operate on chat_id; the user_id we need
  * for alert_interactions lives in telegram_sessions. Resolve once per
  * callback. Returns null if no active session (logging is skipped).
- *
- * Typed `any` for the client because we receive either the project's
- * service-role client or the supabase-js generic client, and the
- * supabase typings here diverge across the call sites.
  */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function lookupTelegramUserId(supabase: any, chatId: number): Promise<string | null> {
+async function lookupTelegramUserId(supabase: SupabaseClient, chatId: number): Promise<string | null> {
   const { data } = await supabase
     .from('telegram_sessions')
     .select('user_id')
@@ -406,9 +403,9 @@ async function callClaudeWithTools(
             block.input as Record<string, unknown>,
             userId,
           );
-        } catch (err: any) {
+        } catch (err) {
           console.error(`[UserBot] Tool error (${block.name}):`, err);
-          result = { text: `Error executing tool: ${err.message || 'Unknown error'}. Please check your arguments and try again.` };
+          result = { text: `Error executing tool: ${errorMessage(err, '') || 'Unknown error'}. Please check your arguments and try again.` };
         }
 
         if (result.pendingAction) {
@@ -1087,7 +1084,6 @@ Rules:
       let providerName = 'Provider';
       let category = 'other';
       let amount: number | null = null;
-      let subscriptionId: string | null = null;
 
       if (issue.source_id) {
         const { data: sub } = await supabase
@@ -1096,7 +1092,6 @@ Rules:
           .eq('id', issue.source_id)
           .single();
         if (sub) {
-          subscriptionId = sub.id;
           providerName = sub.provider_name;
           category = sub.category ?? 'other';
           amount = Number(sub.amount);
@@ -1422,7 +1417,6 @@ Return JSON: { "subject": "...", "body": "..." }`;
         [profile?.first_name, profile?.last_name].filter(Boolean).join(' ') ??
         'Customer';
       const providerName = dispute?.provider_name ?? supplierMsg.sender_name ?? 'Provider';
-      const today = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
       const addrLine = [profile?.address, profile?.postcode].filter(Boolean).join(', ') || '[Your address]';
       const lastOutboundBody = recentOutbound?.[0]?.content
         ? String(recentOutbound[0].content).slice(0, 1500)
@@ -1758,7 +1752,7 @@ Return JSON: { "subject": "...", "body": "..." }`;
       const text = `📋 *${buildAlertLine(alert)}*\n\n${alert.metadata?.detail as string ?? ''}`.trim();
       await ctx.api.sendMessage(chatId, text, {
         parse_mode: 'Markdown',
-        reply_markup: { inline_keyboard: buildActionButtons(alert.id, alert.alert_type, alert.affiliate_url, alert.amount_change) as any },
+        reply_markup: { inline_keyboard: buildActionButtons(alert.id, alert.alert_type, alert.affiliate_url, alert.amount_change) },
       });
     } catch (err) {
       console.error('[UserBot] palert_expand_ error:', err);
@@ -2440,9 +2434,9 @@ Return JSON: { "subject": "...", "body": "..." }`;
         }
         await sendChunked(ctx, annotated.text);
       }
-    } catch (error: any) {
+    } catch (error) {
       console.error('[UserBot] Error processing message:', error);
-      const isTimeout = error?.message?.includes('TIMEOUT');
+      const isTimeout = errorMessage(error).includes('TIMEOUT');
       const userMsg = isTimeout
         ? 'That request took too long to process — it may have involved a lot of data. Could you try asking for something more specific?'
         : 'Sorry, I ran into an issue. Please try again in a moment.';

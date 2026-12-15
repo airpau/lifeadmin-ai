@@ -101,7 +101,7 @@ export async function GET(request: NextRequest) {
       total: foundingMembersResult.count || 0,
       active: foundingMembersActiveResult.count || 0,
     },
-    recent_signups: (recentSignupsResult.data || []).map((u: any) => ({
+    recent_signups: (recentSignupsResult.data || []).map((u) => ({
       id: u.id,
       email: u.email,
       name: u.full_name,

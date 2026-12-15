@@ -45,7 +45,7 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
   }
 
-  const updateFields: Record<string, any> = { status };
+  const updateFields: Record<string, unknown> = { status };
   if (status === 'dismissed') updateFields.dismissed_at = new Date().toISOString();
   if (status === 'clicked') updateFields.clicked_at = new Date().toISOString();
   if (status === 'actioned') updateFields.actioned_at = new Date().toISOString();

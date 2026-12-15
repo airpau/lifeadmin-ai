@@ -11,17 +11,29 @@
 
 import {
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
-  type RefObject,
 } from 'react';
 
 // ---------------------------------------------------------------------------
 // Shared: `t` ticker gated by viewport (IntersectionObserver + rAF)
 // ---------------------------------------------------------------------------
-function useInViewTicker(period: number) {
+type CursorTarget = { x: number; y: number } | null;
+
+function useInViewTicker(period: number, getTarget?: (t: number) => HTMLElement | null) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [t, setT] = useState<number>(0);
+  const [{ t, target }, setFrame] = useState<{ t: number; target: CursorTarget }>({ t: 0, target: null });
+
+  // Read the DOM once per animation frame, before React renders the new
+  // time and position. A target change must not restart the ticker.
+  const measure = useEffectEvent((stage: HTMLElement, time: number): CursorTarget => {
+    const element = getTarget?.(time);
+    if (!element) return null;
+    const s = stage.getBoundingClientRect();
+    const r = element.getBoundingClientRect();
+    return { x: r.left - s.left + r.width / 2, y: r.top - s.top + r.height / 2 };
+  });
 
   useEffect(() => {
     const node = ref.current;
@@ -31,7 +43,8 @@ function useInViewTicker(period: number) {
     let running = false;
 
     const tick = () => {
-      setT(((Date.now() - start) / 1000) % period);
+      const time = ((Date.now() - start) / 1000) % period;
+      setFrame({ t: time, target: measure(node, time) });
       raf = requestAnimationFrame(tick);
     };
     const stop = () => {
@@ -75,18 +88,7 @@ function useInViewTicker(period: number) {
     };
   }, [period]);
 
-  return { ref, t };
-}
-
-// Resolve a target element's center relative to a stage element.
-function targetCenter(
-  stageRef: RefObject<HTMLElement | null>,
-  ref: RefObject<HTMLElement | null>,
-): { x: number; y: number } | null {
-  if (!ref.current || !stageRef.current) return null;
-  const s = stageRef.current.getBoundingClientRect();
-  const r = ref.current.getBoundingClientRect();
-  return { x: r.left - s.left + r.width / 2, y: r.top - s.top + r.height / 2 };
+  return { ref, t, target };
 }
 
 const CURSOR_SVG = (
@@ -104,16 +106,16 @@ const CURSOR_SVG = (
 // 1 · Disputes
 // ---------------------------------------------------------------------------
 export function DisputesDemo() {
-  const { ref: tickerRef, t } = useInViewTicker(12);
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const draftBtnRef = useRef<HTMLButtonElement | null>(null);
   const linkBtnRef = useRef<HTMLButtonElement | null>(null);
   const threadItemRef = useRef<HTMLDivElement | null>(null);
 
-  const setBothRefs = (node: HTMLDivElement | null) => {
-    stageRef.current = node;
-    tickerRef.current = node;
-  };
+  const { ref, t, target } = useInViewTicker(12, time => {
+    if (time < 2) return draftBtnRef.current;
+    if (time >= 5.5 && time < 6.6) return linkBtnRef.current;
+    if (time >= 7.4 && time < 8.3) return threadItemRef.current;
+    return null;
+  });
 
   const composeOpen = t > 1.9;
   const letterText = [
@@ -149,19 +151,19 @@ export function DisputesDemo() {
     };
 
     if (t < 2.0) {
-      const tgt = targetCenter(stageRef, draftBtnRef);
+      const tgt = target;
       if (t < 1.4) return easeTo(tgt, 0.2, 1.4, { x: 80, y: 80 });
       return tgt ? { ...tgt, o: 1 } : { x: 0, y: 0, o: 0 };
     }
     if (t < 5.5) return { x: 0, y: 0, o: 0 };
     if (t < 6.6) {
-      const tgt = targetCenter(stageRef, linkBtnRef);
+      const tgt = target;
       if (t < 5.9) return easeTo(tgt, 5.5, 5.9, { x: 500, y: 280 });
       return tgt ? { ...tgt, o: 1 } : { x: 0, y: 0, o: 0 };
     }
     if (t < 7.4) return { x: 0, y: 0, o: 0 };
     if (t < 8.3) {
-      const tgt = targetCenter(stageRef, threadItemRef);
+      const tgt = target;
       if (t < 7.8) return easeTo(tgt, 7.4, 7.8, { x: 820, y: 500 });
       return tgt ? { ...tgt, o: 1 } : { x: 0, y: 0, o: 0 };
     }
@@ -181,7 +183,7 @@ export function DisputesDemo() {
   ];
 
   return (
-    <div className="demo-stage" ref={setBothRefs}>
+    <div className="demo-stage" ref={ref}>
       <span className="demo-label">
         Disputes · drafts letter · suggests email thread to watch · 12s loop
       </span>
@@ -1169,13 +1171,10 @@ type SubRow = {
 };
 
 export function SubscriptionsDemo() {
-  const { ref: tickerRef, t } = useInViewTicker(11);
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const pillRef = useRef<HTMLSpanElement | null>(null);
-  const setBothRefs = (node: HTMLDivElement | null) => {
-    stageRef.current = node;
-    tickerRef.current = node;
-  };
+  const { ref, t, target } = useInViewTicker(11, time =>
+    time >= 7.5 && time <= 9.5 ? pillRef.current : null,
+  );
 
   const rows: SubRow[] = [
     { name: 'Mortgage', provider: 'NatWest · 5-yr fixed', price: '£1,142.00', cat: 'Mortgage', i: '🏠', in: 3.0 },
@@ -1193,7 +1192,7 @@ export function SubscriptionsDemo() {
 
   const cursor = (() => {
     if (t < 7.5 || t > 9.5) return { x: 0, y: 0, o: 0 };
-    const tgt = targetCenter(stageRef, pillRef);
+    const tgt = target;
     if (!tgt) return { x: 0, y: 0, o: 0 };
     if (t < 7.9) {
       const k = Math.max(0, Math.min(1, (t - 7.5) / 0.4));
@@ -1206,7 +1205,7 @@ export function SubscriptionsDemo() {
   const showTip = t > 7.9 && t < 9.5;
 
   const tipPos = (() => {
-    const pc = targetCenter(stageRef, pillRef);
+    const pc = target;
     return {
       left: pc ? Math.max(20, pc.x - 240 + 30) : 420,
       top: pc ? pc.y - 80 : 355,
@@ -1214,7 +1213,7 @@ export function SubscriptionsDemo() {
   })();
 
   return (
-    <div className="demo-stage" ref={setBothRefs}>
+    <div className="demo-stage" ref={ref}>
       <span className="demo-label">Subscriptions tracker · every fixed outgoing in one view · 10s loop</span>
 
       <div style={{ position: 'absolute', inset: '48px 44px' }}>
@@ -1343,13 +1342,10 @@ export function SubscriptionsDemo() {
 
 /* ==================== DEMO 7 · DEALS TAB ==================== */
 export function DealsDemo() {
-  const { ref: tickerRef, t } = useInViewTicker(12);
-  const stageRef = useRef<HTMLDivElement | null>(null);
   const guideBtnRef = useRef<HTMLButtonElement | null>(null);
-  const setBothRefs = (node: HTMLDivElement | null) => {
-    stageRef.current = node;
-    tickerRef.current = node;
-  };
+  const { ref, t, target } = useInViewTicker(12, time =>
+    time >= 5 && time <= 7.3 ? guideBtnRef.current : null,
+  );
 
   const deals = [
     { cat: 'Broadband', icon: '📶', from: { n: 'Virgin Media', p: '£56.36' }, to: { n: 'Vodafone Fibre', p: '£17.99' }, save: 460, ends: '14 May', in: 1.6, hl: true },
@@ -1361,7 +1357,7 @@ export function DealsDemo() {
   const showGuide = t > 7.5;
   const cursor = (() => {
     if (t < 5.0 || t > 7.3) return { x: 0, y: 0, o: 0 };
-    const tgt = targetCenter(stageRef, guideBtnRef);
+    const tgt = target;
     if (!tgt) return { x: 0, y: 0, o: 0 };
     if (t < 5.5) {
       const k = Math.max(0, Math.min(1, (t - 5.0) / 0.5));
@@ -1389,7 +1385,7 @@ export function DealsDemo() {
   ];
 
   return (
-    <div className="demo-stage" ref={setBothRefs}>
+    <div className="demo-stage" ref={ref}>
       <span className="demo-label">Deals · links bills to better prices · guidance, not auto-switch · 11s loop</span>
 
       <div style={{ position: 'absolute', inset: '48px 44px', display: 'flex', gap: 14, flexDirection: 'column' }}>

@@ -6,6 +6,7 @@
  * Groups results by sender for efficient Claude analysis.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { ImapFlow } from 'imapflow';
 import { simpleParser, ParsedMail } from 'mailparser';
 
@@ -89,7 +90,7 @@ export async function scanEmailsViaImap(
     port,
     secure: port === 993,
     auth: { user: username, pass: password },
-    logger: false as any, // suppress verbose logging
+    logger: false, // suppress verbose logging
     tls: { rejectUnauthorized: true },
   });
 
@@ -125,7 +126,7 @@ export async function scanEmailsViaImap(
           const uids: number[] = [];
           // Search with date filter and one subject keyword at a time
           for await (const msg of client.fetch(
-            { and: [{ since: sinceDate }, clause] } as any,
+            { since: sinceDate, ...clause },
             {
               uid: true,
               envelope: true,
@@ -162,9 +163,9 @@ export async function scanEmailsViaImap(
             collected++;
             if (collected >= MAX_EMAILS) break;
           }
-        } catch (searchErr: any) {
+        } catch (searchErr) {
           // Some IMAP servers don't support certain search criteria -- skip
-          console.warn(`[imap] Search for "${clause.subject}" failed: ${searchErr.message}`);
+          console.warn(`[imap] Search for "${clause.subject}" failed: ${errorMessage(searchErr)}`);
         }
       }
     } finally {
@@ -200,7 +201,7 @@ export async function testImapConnection(
     port,
     secure: port === 993,
     auth: { user: username, pass: password },
-    logger: false as any,
+    logger: false,
     tls: { rejectUnauthorized: true },
   });
 
@@ -208,8 +209,8 @@ export async function testImapConnection(
     await client.connect();
     await client.logout();
     return { success: true };
-  } catch (err: any) {
-    const message = err.message || 'Connection failed';
+  } catch (err) {
+    const message = errorMessage(err, '') || 'Connection failed';
     if (message.includes('AUTHENTICATIONFAILED') || message.includes('Invalid credentials')) {
       return { success: false, error: 'Invalid email or password. Yahoo, Gmail and iCloud require an App Password — not your normal login password. Generate one in your email provider\'s security settings.' };
     }
@@ -231,7 +232,6 @@ import crypto from 'crypto';
 
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 12;
-const TAG_LENGTH = 16;
 
 function getEncryptionKey(): Buffer {
   const hex = process.env.EMAIL_ENCRYPTION_KEY;

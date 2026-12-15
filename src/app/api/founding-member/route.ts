@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { errorMessage } from '@/lib/error-message';
+import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
 
@@ -48,7 +49,7 @@ export async function GET() {
 }
 
 // POST: Start free trial
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
     // Closed by default — see FOUNDING_MEMBER_ENABLED note above.
     // 410 Gone, not 403, because the offer itself has ended rather than
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
       days: FREE_TRIAL_DAYS,
       expires: expiresAt.toISOString(),
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

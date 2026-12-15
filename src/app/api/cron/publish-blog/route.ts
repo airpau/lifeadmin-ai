@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -248,9 +249,9 @@ ${internalLinkHint}${dealHint}${topicalBlock}${researchBlock}
 Make it genuinely useful for someone searching "${topic.keyword}" on Google. Include real UK law references, specific figures, and practical steps. The post should establish Paybacker as the go-to tool for UK consumer disputes.`,
       }],
     });
-  } catch (err: any) {
-    console.error('[blog] Claude API failed:', err.message);
-    return NextResponse.json({ error: 'Claude API failed', detail: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('[blog] Claude API failed:', errorMessage(err));
+    return NextResponse.json({ error: 'Claude API failed', detail: errorMessage(err) }, { status: 500 });
   }
 
   const textBlock = response.content.find(b => b.type === 'text');
@@ -258,15 +259,15 @@ Make it genuinely useful for someone searching "${topic.keyword}" on Google. Inc
     return NextResponse.json({ error: 'No text response from Claude' }, { status: 500 });
   }
 
-  let parsed: any;
+  let parsed: { title: string; content: string; imagePrompt?: string; metaDescription?: string; excerpt?: string };
   try {
     // Strip markdown code fences if present, then parse JSON
     const cleaned = textBlock.text.replace(/^```(?:json)?\n?/m, '').replace(/\n?```$/m, '').trim();
     const match = cleaned.match(/\{[\s\S]*\}/);
     if (match) parsed = JSON.parse(match[0]);
     else throw new Error('No JSON object found in response');
-  } catch (parseErr: any) {
-    console.error('[blog] JSON parse failed:', parseErr.message);
+  } catch (parseErr) {
+    console.error('[blog] JSON parse failed:', errorMessage(parseErr));
     return NextResponse.json({ error: 'Failed to parse blog post JSON', raw: textBlock.text.substring(0, 500) }, { status: 500 });
   }
 
@@ -352,8 +353,8 @@ Make it genuinely useful for someone searching "${topic.keyword}" on Google. Inc
   </div>
 </div></body></html>`,
     });
-  } catch (emailErr: any) {
-    console.warn('[blog] Founder email failed (non-fatal):', emailErr.message);
+  } catch (emailErr) {
+    console.warn('[blog] Founder email failed (non-fatal):', errorMessage(emailErr));
   }
 
   return NextResponse.json({

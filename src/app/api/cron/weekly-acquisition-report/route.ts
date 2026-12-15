@@ -36,7 +36,7 @@ async function getGoogleAdsSpend(days: number): Promise<number> {
         grant_type: 'refresh_token',
       }),
     });
-    const tokenData: any = await tokenRes.json();
+    const tokenData = await tokenRes.json();
     if (tokenData.error) return 0;
 
     const startDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
@@ -55,7 +55,7 @@ async function getGoogleAdsSpend(days: number): Promise<number> {
         body: JSON.stringify({ query }),
       }
     );
-    const data: any = await res.json();
+    const data = await res.json();
     let totalMicros = 0;
     for (const batch of (Array.isArray(data) ? data : [data])) {
       for (const r of (batch.results || [])) {

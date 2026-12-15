@@ -128,8 +128,7 @@ type BriefDateContext = {
   todayStart: Date;
   tipIndex: number;
 };
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AdminClient = any;
+type AdminClient = ReturnType<typeof getAdmin>;
 async function buildMorningBrief(
   supabase: AdminClient,
   userId: string,
@@ -544,10 +543,6 @@ export async function GET(request: NextRequest) {
   const in7DaysStr = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
     .toISOString()
     .split('T')[0];
-
-  // Current month boundaries
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString();
 
   // Daily rotating tip
   const dayOfYear = Math.floor(

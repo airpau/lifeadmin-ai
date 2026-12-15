@@ -8,7 +8,7 @@
 // Auth: authenticated Supabase session (cookies).
 // Response: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet attachment.
 
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import ExcelJS from 'exceljs'
@@ -92,7 +92,7 @@ function sanitiseSheetName(raw: string): string {
     .slice(0, 31) || 'Account'
 }
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const cookieStore = await cookies()
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

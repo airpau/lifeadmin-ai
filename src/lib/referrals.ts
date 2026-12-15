@@ -1,5 +1,7 @@
+import { errorMessage } from '@/lib/error-message';
 import { createClient } from '@supabase/supabase-js';
-import Stripe from 'stripe';
+import type Stripe from 'stripe';
+import { getStripeClient } from './stripe';
 
 function getAdmin() {
   return createClient(
@@ -10,7 +12,7 @@ function getAdmin() {
 
 function getStripe(): Stripe | null {
   if (!process.env.STRIPE_SECRET_KEY) return null;
-  return new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: '2024-12-18.acacia' as any });
+  return getStripeClient();
 }
 
 /**
@@ -60,8 +62,8 @@ async function applyFreeMonthReward(userId: string, reason: string): Promise<boo
     });
 
     return true;
-  } catch (err: any) {
-    console.error(`[referrals] Stripe reward failed for ${userId}:`, err.message);
+  } catch (err) {
+    console.error(`[referrals] Stripe reward failed for ${userId}:`, errorMessage(err));
     return false;
   }
 }

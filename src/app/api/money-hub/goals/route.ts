@@ -55,7 +55,7 @@ export async function PUT(request: NextRequest) {
   }
 
   const body = await request.json();
-  const update: Record<string, any> = {};
+  const update: Record<string, unknown> = {};
   if (body.current_amount !== undefined) update.current_amount = body.current_amount;
   if (body.target_amount !== undefined) update.target_amount = body.target_amount;
   if (body.goal_name !== undefined) update.goal_name = body.goal_name;

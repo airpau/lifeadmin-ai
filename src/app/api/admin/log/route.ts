@@ -56,7 +56,6 @@ export async function POST(req: Request) {
   });
 
   if (error) {
-    // eslint-disable-next-line no-console
     console.error('[admin/log] business_log insert failed:', error.message);
     return NextResponse.json({ ok: false }, { status: 500 });
   }

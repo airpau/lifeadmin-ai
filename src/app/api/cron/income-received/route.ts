@@ -36,6 +36,7 @@
  * income alerts within ~3 hours of the credit hitting.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { sendNotification } from '@/lib/notifications/dispatch';
@@ -305,8 +306,8 @@ async function runCron() {
         notification_type: 'income_received',
         reference_key: refKey,
       });
-    } catch (e: any) {
-      errors.push(`${tx.id}: ${e?.message ?? 'unknown'}`);
+    } catch (e) {
+      errors.push(`${tx.id}: ${errorMessage(e, 'unknown')}`);
     }
   }
 

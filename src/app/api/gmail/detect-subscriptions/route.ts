@@ -1,10 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { errorMessage } from '@/lib/error-message';
+import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { refreshAccessToken } from '@/lib/gmail';
 import { decryptToken, encryptToken } from '@/lib/email/token-crypto';
 import Anthropic from '@anthropic-ai/sdk';
-import { checkClaudeRateLimit, recordClaudeCall, logClaudeCall } from '@/lib/claude-rate-limit';
+import { checkClaudeRateLimit, recordClaudeCall } from '@/lib/claude-rate-limit';
 import { checkUsageLimit, incrementUsage } from '@/lib/plan-limits';
 import { resolveEmailScanWindow, buildScanWindowNotice } from '@/lib/email-scan-window';
 
@@ -40,7 +41,7 @@ async function fetchMessageIds(query: string, accessToken: string, maxResults = 
   return allIds.slice(0, maxResults);
 }
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -122,8 +123,8 @@ export async function POST(request: NextRequest) {
         );
         if (!res.ok) return null;
         const msg = await res.json();
-        const headers = msg.payload?.headers || [];
-        const get = (name: string) => headers.find((h: any) => h.name.toLowerCase() === name.toLowerCase())?.value || '';
+        const headers: Array<{ name: string; value: string }> = msg.payload?.headers || [];
+        const get = (name: string) => headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || '';
         return { from: get('From'), subject: get('Subject'), date: get('Date'), snippet: (msg.snippet || '').substring(0, 200) };
       })
     );
@@ -188,7 +189,7 @@ Rules:
       await incrementUsage(user.id, 'scan_run');
     }
 
-    let subscriptions: any[] = [];
+    let subscriptions = [];
     const text = message.content[0];
     if (text.type === 'text') {
       let raw = text.text.trim();
@@ -221,8 +222,8 @@ Rules:
       },
       scanWindowNotice: buildScanWindowNotice(scanWindow, subscriptions.length),
     });
-  } catch (err: any) {
-    console.error('Detect subscriptions error:', err.message);
-    return NextResponse.json({ error: err.message, subscriptions: [] }, { status: 500 });
+  } catch (err) {
+    console.error('Detect subscriptions error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err), subscriptions: [] }, { status: 500 });
   }
 }

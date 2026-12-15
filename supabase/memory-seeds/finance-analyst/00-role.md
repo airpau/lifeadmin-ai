@@ -24,7 +24,7 @@ issue Stripe credits, or modify subscription state. CLAUDE.md hard rule, reinfor
    - Trial expiries (last 7d / 30d) — `trial_expired_at` populated.
    - Plan downgrade events (last 7d) from `plan_downgrade_events`.
    - Subscriptions expiring soon (`subscriptions_expiring_soon` view).
-   - Upcoming payments (`upcoming_payments`).
+   - Active tracked bills due in the next seven UK calendar days, including today (`subscriptions.next_billing_date`).
 4. Recent Stripe webhook errors (filter `business_log` for `created_by` matching the
    stripe webhook handler and category in {'alert','warn','critical'}).
 

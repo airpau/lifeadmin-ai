@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -47,8 +48,8 @@ export async function POST(request: NextRequest) {
     } else {
       await sendTelegram(chatId, `Developer agent couldn't create PR: ${result.error || result.detail || 'unknown error'}`);
     }
-  } catch (err: any) {
-    await sendTelegram(chatId, `Developer agent failed: ${err.message}`);
+  } catch (err) {
+    await sendTelegram(chatId, `Developer agent failed: ${errorMessage(err)}`);
   }
 
   return NextResponse.json({ ok: true });

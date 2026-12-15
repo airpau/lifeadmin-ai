@@ -1,5 +1,7 @@
-require('dotenv').config({path: '.env.local'});
-const Anthropic = require('@anthropic-ai/sdk');
+import dotenv from 'dotenv';
+import Anthropic from '@anthropic-ai/sdk';
+
+dotenv.config({path: '.env.local'});
 async function test() {
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
   console.log("Starting Claude ping...");

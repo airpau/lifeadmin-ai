@@ -1,3 +1,5 @@
+import type { ConversationList, Participant, SocialMessage } from '../social-messages';
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient } from '@supabase/supabase-js';
@@ -27,17 +29,17 @@ export async function GET(request: NextRequest) {
   const ptData = await ptRes.json();
   const pageToken = ptData.access_token || systemToken;
 
-  const results: any[] = [];
+  const results = [];
 
   try {
     // Get recent conversations
     const convsRes = await fetch(`${API}/me/conversations?fields=participants,updated_time&platform=messenger&limit=3&access_token=${pageToken}`);
-    const convsData = await convsRes.json();
+    const convsData: ConversationList = await convsRes.json();
 
     // Collect conversations needing a reply before instantiating Anthropic
     type PendingConv = {
-      sender: any;
-      lastMsg: any;
+      sender: Participant;
+      lastMsg: SocialMessage;
       chatHistory: { role: 'user' | 'assistant'; content: string }[];
     };
     const pending: PendingConv[] = [];
@@ -48,12 +50,12 @@ export async function GET(request: NextRequest) {
       if (age > 5 * 60 * 1000) continue;
 
       // Get sender PSID
-      const sender = (conv.participants?.data || []).find((p: any) => p.id !== PAGE_ID);
+      const sender = (conv.participants?.data || []).find((p) => p.id !== PAGE_ID);
       if (!sender) continue;
 
       // Get messages
       const msgsRes = await fetch(`${API}/${conv.id}/messages?fields=message,from,created_time&limit=10&access_token=${pageToken}`);
-      const msgsData = await msgsRes.json();
+      const msgsData: { data?: SocialMessage[] } = await msgsRes.json();
       const messages = (msgsData.data || []).reverse();
       if (messages.length === 0) continue;
 
@@ -63,8 +65,8 @@ export async function GET(request: NextRequest) {
 
       // Build conversation history
       const chatHistory = messages
-        .filter((m: any) => m.message)
-        .map((m: any) => ({
+        .filter((m) => m.message)
+        .map((m) => ({
           role: m.from?.id === PAGE_ID ? 'assistant' as const : 'user' as const,
           content: m.message,
         }));
@@ -125,8 +127,8 @@ ${SOCIAL_RULES}`,
         success: !sendData.error,
       });
     }
-  } catch (err: any) {
-    results.push({ error: err.message });
+  } catch (err) {
+    results.push({ error: errorMessage(err) });
   }
 
   return NextResponse.json({ ok: true, replied: results.length, results });

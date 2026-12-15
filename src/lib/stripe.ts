@@ -7,7 +7,8 @@ export function getStripeClient() {
   }
 
   return new Stripe(process.env.STRIPE_SECRET_KEY, {
-    apiVersion: '2024-12-18.acacia' as any,
+    // The SDK only types its latest version. Keep our API contract pinned.
+    apiVersion: '2024-12-18.acacia' as Stripe.LatestApiVersion,
     typescript: true,
   });
 }
@@ -15,7 +16,7 @@ export function getStripeClient() {
 // Only initialize if STRIPE_SECRET_KEY is available (not during build)
 export const stripe = process.env.STRIPE_SECRET_KEY 
   ? getStripeClient()
-  : null as any;
+  : null;
 
 /**
  * Stripe price IDs, env-overridable.

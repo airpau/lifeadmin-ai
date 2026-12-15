@@ -6,7 +6,7 @@
 // `classifySource`) and the `loadFreshLegalRefs` flow end-to-end with
 // a stub Supabase client. No real network calls.
 
-import { describe, it, before } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 // Mock the supabase module BEFORE importing the gate so the dynamic

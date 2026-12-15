@@ -167,21 +167,21 @@ export async function POST(request: NextRequest) {
         admin.from('tasks').select('title').eq('user_id', user.id).eq('type', 'opportunity'),
         admin.from('email_scan_findings').select('title, email_id').eq('user_id', user.id),
       ]);
-      const existingTaskTitles = new Set((existingTasks || []).map((t: any) => t.title));
-      const existingFindingTitles = new Set((existingFindings || []).map((t: any) => t.title));
-      const existingEmailIds = new Set((existingFindings || []).filter((t: any) => t.email_id).map((t: any) => t.email_id));
+      const existingTaskTitles = new Set((existingTasks || []).map((t) => t.title));
+      const existingFindingTitles = new Set((existingFindings || []).map((t) => t.title));
+      const existingEmailIds = new Set((existingFindings || []).filter((t) => t.email_id).map((t) => t.email_id));
 
       // ---- Categorise into buckets ----
-      const isNew = (o: any) => !existingTaskTitles.has(o.title) && !existingFindingTitles.has(o.title) && (!o.emailId || !existingEmailIds.has(o.emailId));
+      const isNew = (o: Opportunity) => !existingTaskTitles.has(o.title) && !existingFindingTitles.has(o.title) && (!o.emailId || !existingEmailIds.has(o.emailId));
 
-      const bills         = opportunities.filter((o: any) => isNew(o) && o.type === 'bill');
-      const contracts     = opportunities.filter((o: any) => isNew(o) && o.type === 'contract');
-      const disputeResps  = opportunities.filter((o: any) => isNew(o) && o.type === 'dispute_response');
-      const cancels       = opportunities.filter((o: any) => isNew(o) && o.type === 'cancellation_confirmation');
-      const subs          = opportunities.filter((o: any) => isNew(o) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
-      const priceAlerts   = opportunities.filter((o: any) => isNew(o) && o.type === 'price_increase');
-      const standard      = opportunities.filter((o: any) => isNew(o) && !['bill','contract','dispute_response','cancellation_confirmation'].includes(o.type));
-      const allNew        = [...bills, ...contracts, ...disputeResps, ...cancels, ...subs, ...priceAlerts, ...standard.filter((o: any) => !subs.includes(o) && !priceAlerts.includes(o))];
+      const bills         = opportunities.filter((o) => isNew(o) && o.type === 'bill');
+      const contracts     = opportunities.filter((o) => isNew(o) && o.type === 'contract');
+      const disputeResps  = opportunities.filter((o) => isNew(o) && o.type === 'dispute_response');
+      const cancels       = opportunities.filter((o) => isNew(o) && o.type === 'cancellation_confirmation');
+      const subs          = opportunities.filter((o) => isNew(o) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
+      const priceAlerts   = opportunities.filter((o) => isNew(o) && o.type === 'price_increase');
+      const standard      = opportunities.filter((o) => isNew(o) && !['bill','contract','dispute_response','cancellation_confirmation'].includes(o.type));
+      const allNew        = [...bills, ...contracts, ...disputeResps, ...cancels, ...subs, ...priceAlerts, ...standard.filter((o) => !subs.includes(o) && !priceAlerts.includes(o))];
 
       // ---- 1. email_scan_findings — EVERY storable finding ----
       //
@@ -197,7 +197,7 @@ export async function POST(request: NextRequest) {
       // accepts. toFindingRow returns null for anything else so an
       // unmapped type drops a row instead of rejecting the batch.
       const findingRows = allNew
-        .map((o: any) => toFindingRow(o, user.id, sessionId))
+        .map((o) => toFindingRow(o, user.id, sessionId))
         .filter((r): r is Record<string, unknown> => r !== null);
       if (findingRows.length > 0) {
         await admin.from('email_scan_findings').insert(findingRows)
@@ -213,10 +213,10 @@ export async function POST(request: NextRequest) {
           .eq('user_id', user.id)
           .not('status', 'in', '(resolved,dismissed)');
 
-        const disputeMap = new Map((openDisputes || []).map((d: any) => [d.provider_name?.toLowerCase(), d.id]));
+        const disputeMap = new Map((openDisputes || []).map((d) => [d.provider_name?.toLowerCase(), d.id]));
 
         await admin.from('dispute_correspondence').insert(
-          disputeResps.map((o: any) => {
+          disputeResps.map((o) => {
             const disputeId = disputeMap.get(o.provider?.toLowerCase()) || null;
             return {
               user_id: user.id,
@@ -242,10 +242,10 @@ export async function POST(request: NextRequest) {
           .eq('user_id', user.id)
           .eq('status', 'active');
 
-        const subMap = new Map((activeSubs || []).map((s: any) => [s.provider_name?.toLowerCase(), s.id]));
+        const subMap = new Map((activeSubs || []).map((s) => [s.provider_name?.toLowerCase(), s.id]));
 
         await admin.from('cancellation_tracking').insert(
-          cancels.map((o: any) => {
+          cancels.map((o) => {
             const subId = subMap.get(o.provider?.toLowerCase()) || null;
             return {
               user_id: user.id,
@@ -270,10 +270,10 @@ export async function POST(request: NextRequest) {
       }
 
       // Persist suggestions and tracked subscriptions for this inbox.
-      const newOpportunities = [...subs, ...standard.filter((o: any) => !subs.includes(o))];
+      const newOpportunities = [...subs, ...standard.filter((o) => !subs.includes(o))];
       if (newOpportunities.length > 0) {
         await admin.from('tasks').insert(
-          newOpportunities.map((o: any) => ({
+          newOpportunities.map((o) => ({
             user_id: user.id,
             type: 'opportunity',
             title: o.title,
@@ -311,7 +311,7 @@ export async function POST(request: NextRequest) {
           //     would fail.
           const seenKeys = new Set<string>();
           const subsToInsert = subs
-            .map((o: any) => {
+            .map((o) => {
               const providerName = o.provider || 'Unknown';
               return { o, providerName, key: deriveRecurringGroup(providerName) };
             })
@@ -322,7 +322,7 @@ export async function POST(request: NextRequest) {
               seenKeys.add(key);
               return true;
             })
-            .map(({ o, providerName, key }: { o: any; providerName: string; key: string | null }) => ({
+            .map(({ o, providerName, key }: { o: Opportunity; providerName: string; key: string | null }) => ({
               user_id: user.id,
               provider_name: providerName,
               amount: o.amount || o.paymentAmount || 0,
@@ -350,7 +350,7 @@ export async function POST(request: NextRequest) {
       const today2 = new Date().toISOString().split('T')[0];
       if (allNew.length > 0) {
         await admin.from('scanned_receipts').insert(
-          allNew.map((o: any) => ({
+          allNew.map((o) => ({
             user_id: user.id,
             provider_name: o.provider || 'Unknown',
             receipt_type: o.category || o.type || 'other',
@@ -419,7 +419,7 @@ export async function POST(request: NextRequest) {
             providerName: d.provider,
             referenceKey: `scan_dispute_${slugify(d.provider)}_${monthKey}`,
             sourceId:     d.id ?? undefined,
-            metadata:     { source: 'email_scan', correspondenceType: (d as any).correspondenceType },
+            metadata:     { source: 'email_scan', correspondenceType: d.correspondenceType },
           });
         }
 

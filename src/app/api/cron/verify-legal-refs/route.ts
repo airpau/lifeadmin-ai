@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -7,6 +9,33 @@ import { fetchLegalSource } from '@/lib/legal-data/source-fetch';
 import { detectRepealEffects } from '@/lib/legal-data/repeal-effects';
 
 export const maxDuration = 300; // 5 minutes — checking many sources
+
+interface VerificationRef {
+  id: string;
+  law_name: string;
+  section: string | null;
+  summary: string;
+  category: string;
+  source_type: string;
+  source_url: string;
+  content_hash: string | null;
+  verification_status: string | null;
+  confidence_score: number | null;
+  consecutive_url_failures: number | null;
+}
+
+interface VerificationCounts {
+  total: number;
+  checked: number;
+  current: number;
+  needs_review: number;
+  updated: number;
+  queued: number;
+  errors: number;
+  skipped_no_budget: number;
+}
+
+type VerificationIssue = { id: string; law: string; issue: string };
 
 function getAdmin() {
   return createClient(
@@ -70,7 +99,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'No references to verify' });
   }
 
-  const results = {
+  const results: VerificationCounts = {
     total: refs.length,
     checked: 0,
     current: 0,
@@ -84,20 +113,17 @@ export async function GET(request: NextRequest) {
     skipped_no_budget: 0,
   };
 
-  const issues: Array<{ id: string; law: string; issue: string }> = [];
+  const issues: VerificationIssue[] = [];
 
   // Audit rows are accumulated here and inserted in chunks once the sweep is
   // done. Two inserts per ref was ~250 sequential round trips for 124 refs, a
   // large slice of the runtime for rows nobody reads until later. They are
   // flushed unconditionally below — including when the budget cuts the sweep
   // short, because a partial run still has to be auditable.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const auditLogRows: any[] = [];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const verificationRows: any[] = [];
+  const auditLogRows: Record<string, unknown>[] = [];
+  const verificationRows: Record<string, unknown>[] = [];
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async function processRef(ref: any) {
+  async function processRef(ref: VerificationRef) {
     let attemptOk = true;
     let attemptErr: string | null = null;
     // The status the helper actually wrote for this ref (see finalStatus below).
@@ -185,8 +211,7 @@ export async function GET(request: NextRequest) {
         ref_id: ref.id,
         verifier: ref.source_type === 'statute' ? 'haiku-cron-statute' : 'haiku-cron-regulator',
         triggered_by: 'cron',
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        before_status: (ref as any).verification_status ?? null,
+        before_status: ref.verification_status ?? null,
         after_status: finalStatus,
         before_url: ref.source_url ?? null,
         after_url: ref.source_url ?? null,
@@ -247,8 +272,7 @@ export async function GET(request: NextRequest) {
   // completed or was cut short by the budget, and is entirely best-effort: a
   // failed audit insert must never fail the verification run.
   const AUDIT_CHUNK = 50;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  async function flushAudit(table: string, rows: any[]) {
+  async function flushAudit(table: string, rows: Record<string, unknown>[]) {
     for (let i = 0; i < rows.length; i += AUDIT_CHUNK) {
       try {
         const { error: insertErr } = await supabase.from(table).insert(rows.slice(i, i + AUDIT_CHUNK));
@@ -298,11 +322,10 @@ export async function GET(request: NextRequest) {
 // Verify a statute via legislation.gov.uk API
 // ============================================
 async function verifyStatute(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  ref: any,
-  results: any,
-  issues: any[]
+  supabase: SupabaseClient,
+  ref: VerificationRef,
+  results: VerificationCounts,
+  issues: VerificationIssue[]
 ): Promise<string | undefined> {
   // legislation.gov.uk provides data feeds — check for amendment info
   // The /data.xml endpoint returns metadata including amendment dates
@@ -393,7 +416,6 @@ async function verifyStatute(
 
     // Check for amendment markers in the XML
     const hasUnappliedEffects = xml.includes('UnappliedEffects') && xml.includes('<ukm:Effect');
-    const hasRecentAmendment = xml.includes('amended') || xml.includes('substituted') || xml.includes('repealed');
 
     // Is this reference actually repealed?
     //
@@ -516,9 +538,9 @@ async function verifyStatute(
       results.current++;
       return 'current';
     }
-  } catch (fetchErr: any) {
+  } catch (fetchErr) {
     // Network error — don't change status, just log
-    console.error(`[verify-legal] Failed to fetch ${dataUrl}:`, fetchErr.message);
+    console.error(`[verify-legal] Failed to fetch ${dataUrl}:`, errorMessage(fetchErr));
     results.errors++;
     // verification_status untouched on this path, so report the stored value —
     // exactly what the caller's old read-back would have seen.
@@ -530,11 +552,10 @@ async function verifyStatute(
 // Verify a regulator rule via content hash + Claude Haiku
 // ============================================
 async function verifyRegulatorRule(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
-  ref: any,
-  results: any,
-  issues: any[]
+  supabase: SupabaseClient,
+  ref: VerificationRef,
+  results: VerificationCounts,
+  issues: VerificationIssue[]
 ): Promise<string | undefined> {
   // Fetch the current source page
   let pageContent = '';
@@ -598,8 +619,8 @@ async function verifyRegulatorRule(
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 4000);
-  } catch (fetchErr: any) {
-    console.error(`[verify-legal] Failed to fetch ${ref.source_url}:`, fetchErr.message);
+  } catch (fetchErr) {
+    console.error(`[verify-legal] Failed to fetch ${ref.source_url}:`, errorMessage(fetchErr));
     results.errors++;
     // Status untouched — report the stored one.
     return (ref.verification_status as string | undefined) ?? undefined;
@@ -813,8 +834,8 @@ If you cannot determine whether something changed (e.g. page content is unclear)
       results.current++;
       return 'current';
     }
-  } catch (aiErr: any) {
-    console.error(`[verify-legal] Claude Haiku error for ${ref.law_name}:`, aiErr.message);
+  } catch (aiErr) {
+    console.error(`[verify-legal] Claude Haiku error for ${ref.law_name}:`, errorMessage(aiErr));
 
     // Store the new hash even on AI error, so we don't re-trigger next time
     await supabase

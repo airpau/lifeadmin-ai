@@ -9,6 +9,7 @@
  * Rules with confidence 1-2 are used as suggestions when no hardcoded match exists.
  */
 
+import { categoriseTransaction } from '@/lib/merchant-normalise';
 import { createClient } from '@supabase/supabase-js';
 import { merchantRuleMatchesEitherWay } from '@/lib/merchant-rule-match';
 
@@ -218,15 +219,6 @@ export async function applyLearnedRules(
 
   if (!rules || rules.length === 0) return null;
 
-  // Find best match
-  for (const rule of rules) {
-    // Check if rule's normalised name matches our pattern
-    // We compare against the raw_name_normalised field, but since we fetched
-    // without it, we do ILIKE-style matching in code
-    // Actually, let's query properly
-  }
-
-  // Better approach: query with ILIKE for this specific pattern
   const { data: matches } = await admin
     .from('merchant_rules')
     .select('display_name, category, provider_type, is_subscription, is_transfer, income_type, confidence, amount_min, amount_max, raw_name_normalised')
@@ -362,7 +354,6 @@ export async function categoriseWithLearning(
   }
 
   // Fall back to hardcoded categorisation
-  const { categoriseTransaction } = await import('@/lib/merchant-normalise');
   const hardcoded = categoriseTransaction(description, bankCategory);
 
   // If hardcoded returns generic 'other'/'shopping'/'bills', use learned rule even at confidence 1
@@ -381,8 +372,6 @@ export function categoriseWithLearningSync(
   bankCategory: string,
   amount?: number,
 ): string {
-  const { categoriseTransaction } = require('@/lib/merchant-normalise');
-
   const learned = getLearnedRuleFromCache(description, amount);
   if (learned && learned.confidence >= 2) {
     return learned.category;

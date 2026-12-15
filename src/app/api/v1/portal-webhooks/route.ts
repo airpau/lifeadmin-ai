@@ -13,6 +13,7 @@
  * (the customer must save it — never re-displayed).
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
@@ -53,25 +54,6 @@ function getAdmin() {
   );
 }
 
-async function verifyToken(supabase: any, token: string, email: string, burn: boolean): Promise<boolean> {
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const { data } = await supabase
-    .from('b2b_portal_tokens')
-    .select('id, expires_at, used_at')
-    .eq('token_hash', tokenHash)
-    .eq('email', email)
-    .maybeSingle();
-  if (!data || data.used_at || new Date(data.expires_at) < new Date()) return false;
-  if (burn) {
-    await supabase.from('b2b_portal_tokens').update({ used_at: new Date().toISOString() }).eq('id', data.id);
-  }
-  return true;
-}
-
-function signPayload(secret: string, body: string): string {
-  return crypto.createHmac('sha256', secret).update(body).digest('hex');
-}
-
 function generateSecret(): { plaintext: string; hash: string } {
   const plaintext = `whsec_${crypto.randomBytes(24).toString('base64url')}`;
   const hash = crypto.createHash('sha256').update(plaintext).digest('hex');
@@ -92,8 +74,8 @@ export async function GET(request: NextRequest) {
     .order('created_at', { ascending: false });
 
   // Recent deliveries across this customer's webhooks for the last 50.
-  const ids = (hooks ?? []).map((h: any) => h.id);
-  let deliveries: any[] = [];
+  const ids = (hooks ?? []).map((h) => h.id);
+  let deliveries: Record<string, unknown>[] = [];
   if (ids.length > 0) {
     const { data } = await supabase
       .from('b2b_webhook_deliveries')
@@ -112,7 +94,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  let body: any;
+  let body: Record<string, unknown>;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
@@ -127,7 +109,7 @@ export async function POST(request: NextRequest) {
   if (action === 'create') {
     const url: string = String(body?.url || '');
     const description: string = String(body?.description || '');
-    const events: string[] = Array.isArray(body?.events) ? body.events.filter((e: any) => SUPPORTED_EVENTS.includes(e)) : [];
+    const events: string[] = Array.isArray(body?.events) ? body.events.filter((e) => SUPPORTED_EVENTS.includes(e)) : [];
     if (!/^https:\/\/[^\s/]+/.test(url)) {
       return NextResponse.json({ error: 'url must be a https URL' }, { status: 400 });
     }
@@ -154,10 +136,10 @@ export async function POST(request: NextRequest) {
 
   if (action === 'update') {
     const id: string = String(body?.id || '');
-    const patch: Record<string, any> = {};
+    const patch: Record<string, unknown> = {};
     if (typeof body?.url === 'string') patch.url = body.url;
     if (typeof body?.description === 'string') patch.description = body.description || null;
-    if (Array.isArray(body?.events)) patch.events = body.events.filter((e: any) => SUPPORTED_EVENTS.includes(e));
+    if (Array.isArray(body?.events)) patch.events = body.events.filter((e) => SUPPORTED_EVENTS.includes(e));
     if (typeof body?.is_active === 'boolean') patch.is_active = body.is_active;
     patch.updated_at = new Date().toISOString();
 
@@ -212,8 +194,8 @@ export async function POST(request: NextRequest) {
         signal: AbortSignal.timeout(8000),
       });
       status = r.status;
-    } catch (e: any) {
-      err = e?.message || 'request failed';
+    } catch (e) {
+      err = errorMessage(e, '') || 'request failed';
     }
     const latency = Date.now() - t0;
 

@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { headers } from 'next/headers';
@@ -56,8 +57,8 @@ export default async function AdminBillingPage() {
     });
     if (res.ok) summary = await res.json();
     else fetchErr = `Summary fetch failed: ${res.status}`;
-  } catch (e: any) {
-    fetchErr = e?.message || 'Summary fetch failed';
+  } catch (e) {
+    fetchErr = errorMessage(e, 'Summary fetch failed');
   }
 
   if (!summary) {

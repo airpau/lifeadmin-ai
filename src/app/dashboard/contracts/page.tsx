@@ -390,10 +390,6 @@ function UploadModal({ subscriptions, onClose, onUploaded, initialProvider }: {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const resolvedSupplierName = supplierId === 'other'
-    ? customSupplierName
-    : subscriptions.find(s => s.id === supplierId)?.display_name || '';
-
   // Drag and drop handlers
   const handleDrag = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -708,12 +704,17 @@ export default function ContractsPage() {
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
-  const [showUpload, setShowUpload] = useState(false);
+  const [initialProvider] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return params.get('action') === 'track' ? params.get('provider') || '' : '';
+  });
+  const [showUpload, setShowUpload] = useState(Boolean(initialProvider));
   const [subscriptions, setSubscriptions] = useState<SubscriptionOption[]>([]);
   const [filterType, setFilterType] = useState('all');
   const [sortBy, setSortBy] = useState<'end_date' | 'recent'>('end_date');
 
-  const [initialProvider, setInitialProvider] = useState<string>('');
+
 
   const fetchContracts = () => {
     fetch('/api/contracts')
@@ -727,15 +728,6 @@ export default function ContractsPage() {
   };
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const action = params.get('action');
-      const provider = params.get('provider');
-      if (action === 'track' && provider) {
-        setInitialProvider(provider);
-        setShowUpload(true);
-      }
-    }
     fetchContracts();
     // Fetch subscriptions for the upload modal
     fetch('/api/subscriptions')

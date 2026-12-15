@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import {
-  Users, Send, Loader2, X, TrendingUp, Brain,
+  type LucideIcon, Users, Send, Loader2, X, TrendingUp, Brain,
   Megaphone, ClipboardList, Headphones, Bot, Lightbulb, Check, Target, Palette,
   Rocket, Heart, Shield, Eye, Sparkles,
 } from 'lucide-react';
@@ -14,7 +14,7 @@ interface MeetingMessage {
   agentRole?: string;
 }
 
-const roleIcons: Record<string, any> = {
+const roleIcons: Record<string, LucideIcon> = {
   cfo: TrendingUp,
   cto: Brain,
   cao: Users,
@@ -137,7 +137,7 @@ export default function MeetingRoom({ onClose }: MeetingRoomProps) {
       }
 
       if (data.responses) {
-        const agentMessages: MeetingMessage[] = data.responses.map((r: any) => ({
+        const agentMessages: MeetingMessage[] = data.responses.map((r: { agent: string; role: string; response: string }) => ({
           role: 'assistant' as const,
           content: r.response,
           agent: r.agent,

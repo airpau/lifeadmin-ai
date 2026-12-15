@@ -2,7 +2,7 @@
 
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import DashboardLoading from './loading';
 import TrialBanner from '@/components/TrialBanner';
 import ConnectionHealthBanner from '@/components/ConnectionHealthBanner';
@@ -15,7 +15,8 @@ type Tier = PlanTier;
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const supabase = createClient();
+  const [supabase] = useState(createClient);
+  const redirectToLogin = useEffectEvent(() => router.replace('/auth/login'));
   const [authFailed, setAuthFailed] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -33,7 +34,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           setAuthFailed(true);
           return;
         }
-        router.replace('/auth/login');
+        redirectToLogin();
         return;
       }
       setUserEmail(user.email || null);
@@ -206,8 +207,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       }
     };
     void loadUser().catch(() => setAuthFailed(true));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [supabase]);
 
   const handleSignOut = async () => {
     const { error } = await supabase.auth.signOut();

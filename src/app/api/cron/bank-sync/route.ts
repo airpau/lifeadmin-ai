@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
@@ -19,7 +20,6 @@ import { detectRecurring } from '@/lib/detect-recurring';
 import { triggerSheetsExport } from '@/lib/trigger-sheets-export';
 import { dispatchMoneyInAlertsForUser } from '@/lib/alerts/money-in';
 import {
-  TIER_CONFIG,
   GLOBAL_DAILY_API_CEILING,
   getTodayApiCallCount,
   checkAndAlertCeiling,
@@ -298,7 +298,6 @@ export async function GET(request: NextRequest) {
     let syncFromDate: string | null = null;
     let syncToDate: string | null = null;
     let totalReturned = 0; // raw transactions seen across all accounts
-    let totalSkippedAsDuplicate = 0;
 
     // ── Claim the connection ──────────────────────────────────────
     //
@@ -511,12 +510,12 @@ export async function GET(request: NextRequest) {
                 `Next cron run should sync normally.`
               );
             }
-          } catch (err: any) {
-            console.error(`Bank sync: hash backfill failed for ${connection.id}:`, err.message);
+          } catch (err) {
+            console.error(`Bank sync: hash backfill failed for ${connection.id}:`, errorMessage(err));
             await sendTelegramAlert(
               `🚨 *Bank sync hash backfill FAILED*\n\n` +
               `Connection \`${connection.id}\` for user \`${connection.user_id}\`. ` +
-              `Error: ${err.message}\n\n` +
+              `Error: ${errorMessage(err)}\n\n` +
               `This connection will continue to be skipped until hashes are present.`
             );
           }
@@ -605,12 +604,11 @@ export async function GET(request: NextRequest) {
               transactions,
             });
             totalSynced += result.inserted;
-            totalSkippedAsDuplicate += result.skippedAsDuplicate;
             console.log(
               `[bank-sync] conn=${connection.id} account=${accountId} returned=${transactions.length} inserted=${result.inserted} duplicate=${result.skippedAsDuplicate} noHash=${result.skippedNoHash}`,
             );
-          } catch (err: any) {
-            const errorMsg = `account ${accountId}: ${err?.message || err}`;
+          } catch (err) {
+            const errorMsg = `account ${accountId}: ${errorMessage(err, '') || err}`;
             const status = (err as Error & { status?: number })?.status;
             // Build review step 6: on 401/403 ask Yapily what state the
             // consent is actually in (GET /consents/{id}) rather than
@@ -757,9 +755,9 @@ export async function GET(request: NextRequest) {
           if (enrichErr) {
             console.error(`Bank sync: ${fn.name} RPC error for user ${connection.user_id}:`, enrichErr.message);
           }
-        } catch (enrichEx: any) {
+        } catch (enrichEx) {
           // Non-fatal — enrichment failure must never abort the sync
-          console.error(`Bank sync: ${fn.name} threw for user ${connection.user_id}:`, enrichEx.message);
+          console.error(`Bank sync: ${fn.name} threw for user ${connection.user_id}:`, errorMessage(enrichEx));
         }
       }
 
@@ -776,8 +774,8 @@ export async function GET(request: NextRequest) {
             `[bank-sync] money-in alerts: user=${connection.user_id} alerted=${moneyInResult.alerted} skipped=${moneyInResult.skipped}`,
           );
         }
-      } catch (err: any) {
-        console.error(`[bank-sync] money-in dispatch threw for user ${connection.user_id}:`, err?.message);
+      } catch (err) {
+        console.error(`[bank-sync] money-in dispatch threw for user ${connection.user_id}:`, errorMessage(err));
       }
 
       // ── Refresh stored balances, opt-in only ─────────────────────
@@ -831,8 +829,8 @@ export async function GET(request: NextRequest) {
         `Bank sync: conn=${connection.id} provider=${connection.provider} tier=${tier} ` +
         `txs=${totalSynced} recurring=${recurringDetected} api_calls=${connectionApiCalls}`
       );
-    } catch (err: any) {
-      console.error(`Bank sync: fatal error for ${connection.id}:`, err.message);
+    } catch (err) {
+      console.error(`Bank sync: fatal error for ${connection.id}:`, errorMessage(err));
 
       await insertSyncLog(supabase, {
         user_id: connection.user_id,
@@ -840,7 +838,7 @@ export async function GET(request: NextRequest) {
         trigger_type: 'cron',
         status: 'failed',
         api_calls_made: connectionApiCalls,
-        error_message: err.message,
+        error_message: errorMessage(err),
         date_range_from: syncFromDate,
         date_range_to: syncToDate,
         transactions_synced: totalReturned,
@@ -854,7 +852,7 @@ export async function GET(request: NextRequest) {
         transactions: 0,
         recurring: 0,
         api_calls: connectionApiCalls,
-        error: err.message,
+        error: errorMessage(err),
       });
     } finally {
       // ── Release the claim and schedule the next run ──────────────

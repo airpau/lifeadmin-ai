@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * Tiered bank sync configuration.
  * Single source of truth for connection limits, sync schedules, and manual sync rules.
@@ -78,8 +79,7 @@ export const API_CEILING_ALERT_PCT = 0.8; // Send Telegram alert at 80%
  * Used to enforce the global ceiling before running syncs.
  */
 export async function getTodayApiCallCount(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any
+  supabase: SupabaseClient
 ): Promise<number> {
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);

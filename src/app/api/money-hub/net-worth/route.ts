@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
@@ -70,13 +71,13 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ error: 'type must be asset or liability' }, { status: 400 });
 }
 
-async function getUpdatedTotals(supabase: any, userId: string) {
+async function getUpdatedTotals(supabase: SupabaseClient, userId: string) {
   const [assets, liabilities] = await Promise.all([
     supabase.from('money_hub_assets').select('*').eq('user_id', userId),
     supabase.from('money_hub_liabilities').select('*').eq('user_id', userId),
   ]);
-  const totalAssets = (assets.data || []).reduce((s: number, a: any) => s + (parseFloat(String(a.estimated_value)) || 0), 0);
-  const totalLiabilities = (liabilities.data || []).reduce((s: number, l: any) => s + (parseFloat(String(l.outstanding_balance)) || 0), 0);
+  const totalAssets = (assets.data || []).reduce((s: number, a) => s + (parseFloat(String(a.estimated_value)) || 0), 0);
+  const totalLiabilities = (liabilities.data || []).reduce((s: number, l) => s + (parseFloat(String(l.outstanding_balance)) || 0), 0);
   return {
     updatedTotals: {
       assets: parseFloat(totalAssets.toFixed(2)),

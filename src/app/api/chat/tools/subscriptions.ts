@@ -212,7 +212,7 @@ const updateSubscription: ChatTool = {
     const admin = getAdmin();
 
     // Build update payload with only provided fields
-    const updates: Record<string, any> = {};
+    const updates: Record<string, unknown> = {};
     if (args.category !== undefined) updates.category = args.category;
     if (args.amount !== undefined) updates.amount = args.amount;
     if (args.billing_cycle !== undefined) updates.billing_cycle = args.billing_cycle;

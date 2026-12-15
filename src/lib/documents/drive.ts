@@ -36,8 +36,7 @@ import { refreshAccessToken } from '@/lib/gmail';
 import { DOC_TYPE_LABELS, DOC_TYPE_SINGULAR, MAX_DOCUMENT_BYTES, type DocType } from '@/lib/documents/types';
 import { extensionForMime, sanitizeFilename } from '@/lib/documents/attachments';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 export const DRIVE_FILE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const DRIVE = 'https://www.googleapis.com/drive/v3';

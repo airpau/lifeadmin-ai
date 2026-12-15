@@ -81,7 +81,7 @@ export function buildAlertLine(a: {
 
 // ─── Inline button rows for each alert type ────────────────────────────────────
 
-type TgButton = { text: string; callback_data?: string; url?: string };
+type TgButton = { text: string; callback_data: string } | { text: string; url: string };
 
 export function buildActionButtons(
   alertId: string,

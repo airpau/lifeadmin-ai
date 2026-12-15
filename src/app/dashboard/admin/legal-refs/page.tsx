@@ -2,11 +2,12 @@
 
 export const dynamic = 'force-dynamic';
 
-import { Fragment, useEffect, useState } from 'react';
+import { errorMessage } from '@/lib/error-message';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import {
   Shield, CheckCircle, AlertTriangle, Clock, RefreshCw, ExternalLink,
-  Loader2, ChevronLeft, ArrowLeft, Search, Filter, ChevronDown, ChevronRight,
+  Loader2, ArrowLeft, Search, ChevronDown, ChevronRight,
   Check, Play,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -184,8 +185,6 @@ export default function LegalRefsAdminPage() {
   const [dbTotal, setDbTotal] = useState<number | null>(null);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [pendingCandCount, setPendingCandCount] = useState(0);
-  const [discovering, setDiscovering] = useState(false);
-  const [discoverResult, setDiscoverResult] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState<string | null>(null);
@@ -202,7 +201,7 @@ export default function LegalRefsAdminPage() {
   const [verifyAllResult, setVerifyAllResult] = useState<string | null>(null);
   const [blockEffect, setBlockEffect] = useState<Record<string, { b2c: number; b2b: number; total: number }>>({});
   const REVIEW_PAGE_SIZE = 50;
-  const supabase = createClient();
+  const [supabase] = useState(createClient);
 
   // Compliance-ops toolbar state — wired in feat/compliance-ops-from-dashboard
   // so the founder can run every compliance op from this page (no terminal
@@ -259,22 +258,7 @@ export default function LegalRefsAdminPage() {
 
   const urlDeadCount = refs.filter((r) => r.verification_status === 'url_dead').length;
 
-  useEffect(() => {
-    const load = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user || user.email !== ADMIN_EMAIL) {
-        setAuthorized(false);
-        setLoading(false);
-        return;
-      }
-      setAuthorized(true);
-      await Promise.all([fetchRefs(), fetchCandidates(), fetchActionPanelCounts(), fetchPendingCorrections()]);
-    };
-    load();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const fetchRefs = async () => {
+  const fetchRefs = useCallback(async () => {
     // Page rows in batches of 1000 — PostgREST default range cap is 1000 and
     // the founder reported the count widget showed 78 / 112. We need every
     // row regardless of status to surface the true table size.
@@ -287,7 +271,6 @@ export default function LegalRefsAdminPage() {
       .from('legal_references')
       .select('*', { count: 'exact', head: true });
     setDbTotal(typeof count === 'number' ? count : null);
-    // eslint-disable-next-line no-constant-condition
     while (true) {
       const { data, error } = await supabase
         .from('legal_references')
@@ -303,7 +286,7 @@ export default function LegalRefsAdminPage() {
     setRefs(all);
     // PR γ — fetch block-effect counts (how many letters / disputes cite each ref).
     try {
-      const ids = all.map((r: any) => r.id).filter(Boolean);
+      const ids = all.map((r) => r.id).filter(Boolean);
       if (ids.length > 0) {
         const res = await fetch(`/api/admin/legal-refs/audit?block_effect=${ids.join(',')}`, { credentials: 'include' });
         if (res.ok) {
@@ -313,9 +296,9 @@ export default function LegalRefsAdminPage() {
       }
     } catch {}
     setLoading(false);
-  };
+  }, [supabase]);
 
-  const fetchActionPanelCounts = async () => {
+  const fetchActionPanelCounts = useCallback(async () => {
     // Pending corrections — count only.
     try {
       const { count } = await supabase
@@ -354,14 +337,14 @@ export default function LegalRefsAdminPage() {
     } catch {
       // non-fatal
     }
-  };
+  }, [supabase]);
 
   // Page-level pending-corrections fetch. We index by ref_id so the
   // review-queue and attention-panel rows can render their proposal
   // inline. Same endpoint that PendingCorrectionsSection uses, so the two
   // views always show the same data — they just present it differently
   // (per-ref inline vs. flat queue).
-  const fetchPendingCorrections = async () => {
+  const fetchPendingCorrections = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/legal-ref-corrections?status=pending', {
         credentials: 'include',
@@ -382,9 +365,9 @@ export default function LegalRefsAdminPage() {
       // non-fatal — the count widget falls back to the supabase query in
       // fetchActionPanelCounts
     }
-  };
+  }, []);
 
-  const fetchCandidates = async () => {
+  const fetchCandidates = useCallback(async () => {
     const { data: pendingData } = await supabase
       .from('legal_ref_candidates')
       .select('*')
@@ -394,7 +377,21 @@ export default function LegalRefsAdminPage() {
     const list = (pendingData as Candidate[] | null) ?? [];
     setCandidates(list);
     setPendingCandCount(list.length);
-  };
+  }, [supabase]);
+
+  useEffect(() => {
+    const load = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user || user.email !== ADMIN_EMAIL) {
+        setAuthorized(false);
+        setLoading(false);
+        return;
+      }
+      setAuthorized(true);
+      await Promise.all([fetchRefs(), fetchCandidates(), fetchActionPanelCounts(), fetchPendingCorrections()]);
+    };
+    load();
+  }, [supabase, fetchRefs, fetchActionPanelCounts, fetchPendingCorrections, fetchCandidates]);
 
   const decideCandidate = async (
     id: string,
@@ -416,27 +413,6 @@ export default function LegalRefsAdminPage() {
     }
   };
 
-  const triggerDiscovery = async (leg: 'recent' | 'category') => {
-    setDiscovering(true);
-    setDiscoverResult(null);
-    try {
-      const res = await fetch(`/api/cron/discover-legal-refs?leg=${leg}`, { credentials: 'include' });
-      const data = await res.json();
-      if (data.ok) {
-        setDiscoverResult(
-          `Done. ${data.candidates_found ?? 0} found, ${data.candidates_added ?? 0} new, ${data.candidates_skipped_duplicate ?? 0} duplicates.${data.notes ? ' ' + data.notes : ''}`,
-        );
-        await fetchCandidates();
-      } else {
-        setDiscoverResult(`Error: ${data.error || 'Unknown error'}`);
-      }
-    } catch (err) {
-      setDiscoverResult(`Failed: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setDiscovering(false);
-    }
-  };
-
   const runVerification = async () => {
     setVerifying(true);
     setVerifyResult(null);
@@ -451,8 +427,8 @@ export default function LegalRefsAdminPage() {
       } else {
         setVerifyResult(`Error: ${data.error || 'Unknown error'}`);
       }
-    } catch (err: any) {
-      setVerifyResult(`Failed: ${err.message}`);
+    } catch (err) {
+      setVerifyResult(`Failed: ${errorMessage(err)}`);
     } finally {
       setVerifying(false);
     }
@@ -508,14 +484,12 @@ export default function LegalRefsAdminPage() {
         let done = 0;
         for (let i = 0; i < ids.length; i += 25) {
           const chunk = ids.slice(i, i + 25);
-          // eslint-disable-next-line no-await-in-loop
           const res = await fetch('/api/admin/legal-refs/verify', {
             method: 'POST',
             credentials: 'include',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ ids: chunk }),
           });
-          // eslint-disable-next-line no-await-in-loop
           const data = await res.json();
           const results: Array<{ id: string; status: string; current_url: string | null; notes: string; error?: string }> = data?.results || [];
           setAiResults(prev => {
@@ -541,10 +515,10 @@ export default function LegalRefsAdminPage() {
           setBatchProgress({ done, total: ids.length });
         }
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error('verifyWithAi failed', err);
       ids.forEach(id => {
-        setAiResults(prev => ({ ...prev, [id]: { status: 'error', notes: err?.message || 'Request failed', ok: false } }));
+        setAiResults(prev => ({ ...prev, [id]: { status: 'error', notes: errorMessage(err, 'Request failed'), ok: false } }));
       });
     } finally {
       setAiVerifyingIds(prev => {
@@ -1512,13 +1486,6 @@ export default function LegalRefsAdminPage() {
           {verifyResult}
         </div>
       )}
-      {discoverResult && (
-        <div className={`mb-4 px-4 py-3 rounded-xl text-sm font-medium border ${
-          discoverResult.startsWith('Done') ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700' : 'bg-red-500/10 border-red-500/20 text-red-400'
-        }`}>
-          {discoverResult}
-        </div>
-      )}
 
       {/* Discovery candidates queue */}
       {pendingCandCount > 0 && (
@@ -1988,8 +1955,8 @@ export default function LegalRefsAdminPage() {
                           } else {
                             setVerifyAllResult(`Error: ${data.error || 'Unknown error'}`);
                           }
-                        } catch (err: any) {
-                          setVerifyAllResult(`Failed: ${err?.message || 'Request failed'}`);
+                        } catch (err) {
+                          setVerifyAllResult(`Failed: ${errorMessage(err, 'Request failed')}`);
                         } finally {
                           setVerifyAllRunning(false);
                         }

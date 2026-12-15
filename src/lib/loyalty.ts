@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { createClient } from '@supabase/supabase-js';
 
 function getAdmin() {
@@ -231,7 +232,7 @@ async function checkAndAwardBadges(
   for (const badge of BADGES) {
     if (existingIds.has(badge.id)) continue;
     if (badge.check(context)) {
-      const { error: badgeErr } = await supabase.from('user_badges').upsert({
+      await supabase.from('user_badges').upsert({
         user_id: userId,
         badge_id: badge.id,
         badge_name: badge.name,
@@ -667,9 +668,9 @@ export async function redeemPoints(
     await sendRedemptionEmail(userId, profile, option.label, 'Your discount has been applied and will appear on your next invoice. No action needed.');
 
     return { success: true, message: `${option.label} applied to your account!` };
-  } catch (err: any) {
-    console.error('[loyalty] Stripe redemption failed:', err.message);
-    return { success: false, error: `Redemption failed: ${err.message}` };
+  } catch (err) {
+    console.error('[loyalty] Stripe redemption failed:', errorMessage(err));
+    return { success: false, error: `Redemption failed: ${errorMessage(err)}` };
   }
 }
 
@@ -727,8 +728,8 @@ export async function applyGoldTierReward(userId: string): Promise<void> {
     });
 
     console.log(`[loyalty] Gold tier reward applied for ${userId}`);
-  } catch (err: any) {
-    console.error('[loyalty] Gold tier reward failed:', err.message);
+  } catch (err) {
+    console.error('[loyalty] Gold tier reward failed:', errorMessage(err));
   }
 }
 

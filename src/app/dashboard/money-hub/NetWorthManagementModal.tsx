@@ -1,8 +1,9 @@
+import type { HubSnapshot } from './types';
 import { useState, useEffect } from 'react';
 import { X, Plus, Trash2, PiggyBank, Building2, CreditCard } from 'lucide-react';
 import { fmtNum } from '@/lib/format';
 
-export default function NetWorthManagementModal({ isOpen, onClose, data, onUpdated }: { isOpen: boolean, onClose: () => void, data: any, onUpdated: () => void }) {
+export default function NetWorthManagementModal({ isOpen, onClose, data, onUpdated }: { isOpen: boolean, onClose: () => void, data: HubSnapshot, onUpdated: () => void }) {
   const [activeTab, setActiveTab] = useState<'assets' | 'liabilities'>('assets');
   const [loading, setLoading] = useState(false);
   
@@ -97,7 +98,7 @@ export default function NetWorthManagementModal({ isOpen, onClose, data, onUpdat
                 <button onClick={handleAddAsset} disabled={loading || !assetForm.name || !assetForm.value} className="w-full bg-green-500 hover:bg-green-600 disabled:opacity-50 text-slate-900 font-semibold py-2 rounded-lg text-sm flex justify-center items-center gap-2"><Plus className="h-4 w-4" /> Add Asset</button>
               </div>
               <div>
-                {assetsList.length === 0 ? <p className="text-slate-500 text-sm">No assets added yet.</p> : assetsList.map((a: any) => (
+                {assetsList.length === 0 ? <p className="text-slate-500 text-sm">No assets added yet.</p> : assetsList.map((a) => (
                   <div key={a.id} className="flex justify-between items-center py-3 border-b border-slate-200 last:border-0">
                     <div><p className="text-slate-900 text-sm">{a.asset_name}</p><p className="text-xs text-slate-500 capitalize">{a.asset_type}</p></div>
                     <div className="flex items-center gap-4"><p className="text-green-400 font-semibold">£{fmtNum(a.estimated_value)}</p><button onClick={() => handleDelete(a.id, 'asset')} disabled={loading} className="text-slate-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></button></div>
@@ -119,7 +120,7 @@ export default function NetWorthManagementModal({ isOpen, onClose, data, onUpdat
                 <button onClick={handleAddLiability} disabled={loading || !liabilityForm.name || !liabilityForm.balance} className="w-full bg-red-500 hover:bg-red-600 disabled:opacity-50 text-slate-900 font-semibold py-2 rounded-lg text-sm flex justify-center items-center gap-2"><Plus className="h-4 w-4" /> Add Liability</button>
               </div>
               <div>
-                {liabilitiesList.length === 0 ? <p className="text-slate-500 text-sm">No liabilities added yet.</p> : liabilitiesList.map((l: any) => (
+                {liabilitiesList.length === 0 ? <p className="text-slate-500 text-sm">No liabilities added yet.</p> : liabilitiesList.map((l) => (
                   <div key={l.id} className="flex justify-between items-center py-3 border-b border-slate-200 last:border-0">
                     <div><p className="text-slate-900 text-sm">{l.liability_name}</p><p className="text-xs text-slate-500 capitalize">{l.liability_type}</p></div>
                     <div className="flex items-center gap-4"><p className="text-red-400 font-semibold">£{fmtNum(l.outstanding_balance)}</p><button onClick={() => handleDelete(l.id, 'liability')} disabled={loading} className="text-slate-500 hover:text-red-400"><Trash2 className="h-4 w-4" /></button></div>

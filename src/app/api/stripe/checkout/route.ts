@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { priceIdToTier, priceIdToCycle } from '@/lib/stripe';
@@ -24,15 +25,6 @@ async function stripePost(path: string, params: Record<string, string>) {
 async function stripeGet(path: string) {
   const key = process.env.STRIPE_SECRET_KEY!;
   const res = await fetch(`${STRIPE_BASE}${path}`, {
-    headers: { 'Authorization': `Bearer ${key}` },
-  });
-  return res.json();
-}
-
-async function stripeDelete(path: string) {
-  const key = process.env.STRIPE_SECRET_KEY!;
-  const res = await fetch(`${STRIPE_BASE}${path}`, {
-    method: 'DELETE',
     headers: { 'Authorization': `Bearer ${key}` },
   });
   return res.json();
@@ -280,8 +272,8 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ sessionId: session.id, url: session.url });
-  } catch (error: any) {
-    console.error('Checkout error:', error.message);
-    return NextResponse.json({ error: error.message || 'Failed to create checkout session' }, { status: 500 });
+  } catch (error) {
+    console.error('Checkout error:', errorMessage(error));
+    return NextResponse.json({ error: errorMessage(error, '') || 'Failed to create checkout session' }, { status: 500 });
   }
 }

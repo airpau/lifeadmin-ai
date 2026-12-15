@@ -1,3 +1,4 @@
+import Image from 'next/image';
 import { isCurrentPost } from '@/lib/blog-availability';
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -202,15 +203,10 @@ export default async function BlogIndexPage() {
                 } as CSSProperties}
               >
                 {featured.imageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <Image unoptimized fill
                     src={featured.imageUrl}
                     alt={featured.imageAlt || featured.title}
                     style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: '100%',
-                      height: '100%',
                       objectFit: 'cover',
                     } as CSSProperties}
                   />
@@ -320,15 +316,10 @@ export default async function BlogIndexPage() {
                       } as CSSProperties}
                     >
                       {p.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
+                        <Image unoptimized fill
                           src={p.imageUrl}
                           alt={p.imageAlt || p.title}
                           style={{
-                            position: 'absolute',
-                            inset: 0,
-                            width: '100%',
-                            height: '100%',
                             objectFit: 'cover',
                           } as CSSProperties}
                         />

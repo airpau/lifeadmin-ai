@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -37,7 +38,7 @@ export async function GET(request: NextRequest) {
   const results = { mentions_replied: 0, tweets_liked: 0, tweets_replied: 0, leads_captured: 0 };
 
   // 1. Fetch mentions (no Anthropic needed yet)
-  let mentions: any[] = [];
+  let mentions: Array<{ id: string; author_id: string; text: string }> = [];
   let sinceId: string | undefined;
   try {
     const { data: lastMention } = await supabase
@@ -51,12 +52,12 @@ export async function GET(request: NextRequest) {
 
     sinceId = lastMention?.content || undefined;
     mentions = await getMentions(sinceId);
-  } catch (err: any) {
-    console.error('[twitter-engagement] Mentions fetch error:', err.message);
+  } catch (err) {
+    console.error('[twitter-engagement] Mentions fetch error:', errorMessage(err));
   }
 
   // 2. Find relevant tweets, handle likes and lead capture (no Anthropic needed)
-  const questionTweets: any[] = [];
+  const questionTweets = [];
   try {
     const query = SEARCH_QUERIES[Math.floor(Math.random() * SEARCH_QUERIES.length)];
     const searchResults = await searchTweets(query, 5);
@@ -76,8 +77,8 @@ export async function GET(request: NextRequest) {
       const isQuestion = tweet.text.includes('?') || /how do i|can i|help|anyone know|any advice/i.test(tweet.text);
       if (isQuestion) questionTweets.push(tweet);
     }
-  } catch (err: any) {
-    console.error('[twitter-engagement] Search error:', err.message);
+  } catch (err) {
+    console.error('[twitter-engagement] Search error:', errorMessage(err));
   }
 
   // Early exit if there's nothing requiring AI
@@ -119,8 +120,8 @@ export async function GET(request: NextRequest) {
         created_by: 'system',
       });
     }
-  } catch (err: any) {
-    console.error('[twitter-engagement] Mentions error:', err.message);
+  } catch (err) {
+    console.error('[twitter-engagement] Mentions error:', errorMessage(err));
   }
 
   // 4. Reply to question tweets
@@ -139,8 +140,8 @@ export async function GET(request: NextRequest) {
         if (result) results.tweets_replied++;
       }
     }
-  } catch (err: any) {
-    console.error('[twitter-engagement] Search reply error:', err.message);
+  } catch (err) {
+    console.error('[twitter-engagement] Search reply error:', errorMessage(err));
   }
 
   return NextResponse.json({ success: true, ...results });

@@ -12,6 +12,7 @@
  * for £0 customers.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { createClient } from '@supabase/supabase-js';
@@ -119,7 +120,7 @@ export async function POST(request: NextRequest) {
   }
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
-  let body: any;
+  let body: Record<string, unknown>;
   try {
     body = await request.json();
   } catch {
@@ -127,15 +128,18 @@ export async function POST(request: NextRequest) {
   }
 
   const { tier, email, name, company } = body ?? {};
-  const envKey = TIER_PRICE_ENV[tier];
-  if (!envKey) {
+  if (typeof tier !== 'string' || !Object.hasOwn(TIER_PRICE_ENV, tier)) {
     return NextResponse.json({ error: '`tier` must be growth or enterprise' }, { status: 400 });
+  }
+  const envKey = TIER_PRICE_ENV[tier];
+  if ((name != null && typeof name !== 'string') || (company != null && typeof company !== 'string')) {
+    return NextResponse.json({ error: 'Expected text for name and company' }, { status: 400 });
   }
   const priceId = process.env[envKey];
   if (!priceId) {
     return NextResponse.json({ error: `${envKey} env var not set` }, { status: 500 });
   }
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return NextResponse.json({ error: 'A valid `email` is required' }, { status: 400 });
   }
 
@@ -175,8 +179,8 @@ export async function POST(request: NextRequest) {
     }).catch((e) => console.error('[v1/checkout] captureLead failed', e?.message));
 
     return NextResponse.json({ url: session.url, id: session.id });
-  } catch (e: any) {
-    console.error('[v1/checkout] stripe error:', e?.message);
-    return NextResponse.json({ error: e?.message || 'Stripe error' }, { status: 500 });
+  } catch (e) {
+    console.error('[v1/checkout] stripe error:', errorMessage(e));
+    return NextResponse.json({ error: errorMessage(e, '') || 'Stripe error' }, { status: 500 });
   }
 }

@@ -1,6 +1,6 @@
 # Paybacker handover · 15 December 2026
 
-Paul requested a broad product and design review, then prioritised removing bank connections, Yapily and Money Hub. He chose a tested pull request for his own release. Work is on `codex/paybacker-review-december`, based on `cf2b4870`. Production services, stored articles, credentials and customer data were left unchanged.
+Paul requested a broad product and design review, then prioritised removing bank connections, Yapily and Money Hub. He chose a tested pull request for his own release and requested a follow-up on all 937 outstanding lint errors. [PR #634](https://github.com/airpau/lifeadmin-ai/pull/634) contains both rounds. Work is on `codex/paybacker-review-december`, based on `cf2b4870`. Production services, stored articles, credentials and customer data were left unchanged.
 
 ## What changed
 
@@ -9,12 +9,20 @@ Paul requested a broad product and design review, then prioritised removing bank
 - Redesigned the homepage and mobile navigation, added an interactive sample bill and improved the case checker, dashboard, form errors, keyboard controls and password recovery. Draft complaint details stay in the current tab for up to 30 minutes. No account reference is copied to signup.
 - Fixed renewal arithmetic, channel-specific digest limits, legacy plan lookup, legislation XML extraction, archive credential filtering and the concurrent request counter. Updated the standalone agent server and the local MCP package.
 
+## Lint and reliability follow-up
+
+- Cleared all 937 source errors and 246 warnings, plus the findings in the other packages and scripts. Updated React effects, API input checks, Supabase and billing types, model output parsing and error handling. Replaced the remaining source lint suppressions. No lint rule was weakened. Only generated package `dist` folders were added to the ignore list. The original inactive homepage TSX is preserved verbatim in `docs/legacy-homepage-reference.md`.
+- Restored three dormant compliance suites using local fixtures. The inline statute check now uses the existing legislation reader. Failed lookups and mismatched sections leave the reference stale. Content changes go to review. The B2B test verifies metering and a free replay.
+- Fixed IMAP search criteria, stopped Stripe setup on product lookup failures, and made both finance tools count tracked bills due over seven UK calendar days. This avoids the retired payments table. The older `apply_migration.ts` script is a local preview only.
+- The browser extension builds and its UI was exercised with fixtures. Keep it out of the release. It still needs a registered OAuth client and the missing `/api/auth/extension` and `/api/extension/*` backends.
+
 ## Verification
 
-- `npm ci`, `npm run typecheck` and a production Next build. `LIVE_LEGISLATION=1 npm test` passed all 648 tests including the public UK legislation check. Standard `npm test` leaves the network check off.
-- `PLAYWRIGHT_CHANNEL=chrome npm run test:browser -- --workers=1` builds and starts the app with local fixtures. Ports 3567 and 54329 must be free. The test build contains dummy configuration. Rebuild in the release environment. All 17 tests passed. They exercise public routes, discovery files, dashboard gates, authentication, manual bills, case drafts and mobile accessibility.
-- The agent server and MCP package each passed `npm ci` and `npm run build` from their own directories. The new migration was exercised twice on disposable PostgreSQL 17. Eight concurrent clients produced 200 increments without loss.
-- Source ESLint still reports 937 errors and 246 warnings, down from 1,017 and 276. The browser and unit test directories lint cleanly. Hosted Supabase was inspected read-only. Real customer logins, mailbox authorisation, payments, outbound notifications and the full set of production integrations remain unverified.
+- Root `npm run lint -- --no-inline-config` passed with zero errors and zero warnings. `npm run lint` now fails on warnings. `npm run typecheck` covers the application and separate test configuration. Both passed.
+- `LIVE_LEGISLATION=1 npm test` passed 659 tests with zero skipped, including the public UK legislation XML check. Standard `npm test` leaves that check off. The tests for historical bank code use mocks.
+- `PLAYWRIGHT_CHANNEL=chrome npm run test:browser -- --workers=1` built the production app and passed 17 tests with local fixtures. The sweep covers 188 public routes and feeds, 127 protected or retired routes, authentication, manual bills, case drafts and mobile accessibility. Ports 3567 and 54329 must be free. The test build contains dummy configuration. Rebuild in the release environment.
+- `npm run build` passed independently in `agent-server`, `extension`, `mcp-server` and `packages/paybacker-mcp`. Install dependencies with `npm ci` in the root and in each package before reproducing these checks.
+- Applied the new migration twice on disposable PostgreSQL 17. Eight concurrent clients recorded 200 increments with no loss. Verified role restrictions. Hosted Supabase was inspected read-only. Real customer logins, mailbox authorisation, payments, outbound notifications and production integration checks remain outstanding.
 
 ## Release sequence for Paul
 

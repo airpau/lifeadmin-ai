@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { OAuthRefreshError } from '@/lib/email/oauth-refresh-error';
 import { fetchWithRetry, mapWithConcurrency } from '@/lib/email/fetch-retry';
 import { graphBodyToText } from '@/lib/email/body-text';
@@ -182,54 +183,6 @@ async function fetchMessagesBySearch(
   return allMessages.slice(0, maxResults);
 }
 
-/**
- * Alternative: fetch messages using $filter (OData) for sender-based queries.
- * $filter can't be combined with $search, so we use it separately.
- */
-async function fetchMessagesByFilter(
-  accessToken: string,
-  filter: string,
-  maxResults = 100
-): Promise<GraphMessage[]> {
-  const allMessages: GraphMessage[] = [];
-  // Server-side date bound.
-  //
-  // This was a hardcoded 730 days, so Outlook downloaded two years of
-  // messages from Graph for every user and the tier cap was then applied
-  // client-side after the fetch. No token cost, but a lot of pointless
-  // bandwidth and latency on a path where nothing beyond the cap was
-  // ever going to be looked at. Now bounded to the real window.
-  const cutoff = new Date(Date.now() - OUTLOOK_FETCH_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const dateFilter = `receivedDateTime ge ${cutoff}`;
-  const fullFilter = `${dateFilter} and (${filter})`;
-
-  let url: string | null =
-    `https://graph.microsoft.com/v1.0/me/messages?` +
-    new URLSearchParams({
-      $filter: fullFilter,
-      $select: 'id,subject,from,receivedDateTime,bodyPreview,body',
-      $top: String(Math.min(50, maxResults)),
-      $orderby: 'receivedDateTime desc',
-    }).toString();
-
-  while (url && allMessages.length < maxResults) {
-    const res: Response = await fetchWithRetry(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    }, { label: 'graph filter' });
-    if (!res.ok) {
-      const errText = await res.text();
-      console.error(`[outlook] Graph filter failed (${res.status}): ${errText.substring(0, 300)}`);
-      break;
-    }
-    const data: { value?: GraphMessage[]; '@odata.nextLink'?: string } = await res.json();
-    const msgs: GraphMessage[] = data.value || [];
-    allMessages.push(...msgs);
-    url = data['@odata.nextLink'] || null;
-  }
-
-  return allMessages.slice(0, maxResults);
-}
-
 /** Extract plain text body from a Graph message, stripping HTML. */
 function extractBody(msg: GraphMessage): string {
   // Shared converter: drops head/style/script, decodes named and numeric
@@ -312,10 +265,6 @@ const KQL_GOVERNMENT =
  * keeps existing paid behaviour byte-for-byte identical.
  */
 const FULL_SWEEP_DAYS = 90;
-
-/** Server-side Graph fetch bound. Matches the deepest window any tier
- *  gets; see FULL_EMAIL_SCAN_DAYS in src/lib/email-scan-window.ts. */
-const OUTLOOK_FETCH_DAYS = 90;
 
 export async function scanOutlookForOpportunities(
   accessToken: string,
@@ -598,8 +547,8 @@ urgency values:
         console.error(`[outlook] No JSON array found. Response: ${raw.substring(0, 300)}`);
       }
     }
-  } catch (claudeErr: any) {
-    console.error(`[outlook] Claude API error: ${claudeErr.message}`);
+  } catch (claudeErr) {
+    console.error(`[outlook] Claude API error: ${errorMessage(claudeErr)}`);
   }
 
   // £ body-fallback pass (mirrors Gmail). Outlook bodies are already inlined
@@ -635,15 +584,15 @@ export function extractPriceFromBody(body: string): number | null {
 async function runOutlookPriceFallback(
   opportunities: Opportunity[],
   emails: EmailData[],
-  anthropic: any,
+  anthropic: import('@anthropic-ai/sdk').default,
 ): Promise<void> {
   const targets = opportunities.filter(
-    (o: any) => (o.paymentAmount === null || o.paymentAmount === undefined) && (o.confidence ?? 0) >= 70 && o.emailId,
+    (o) => (o.paymentAmount === null || o.paymentAmount === undefined) && (o.confidence ?? 0) >= 70 && o.emailId,
   );
   if (!targets.length) return;
   const emailById = new Map(emails.map((e) => [e.id, e]));
 
-  for (const opp of targets.slice(0, 20) as any[]) {
+  for (const opp of targets.slice(0, 20)) {
     const cached = emailById.get(opp.emailId);
     const body = cached?.body || '';
     if (!body) continue;
@@ -676,8 +625,8 @@ async function runOutlookPriceFallback(
           if (parsed.frequency && !opp.paymentFrequency) opp.paymentFrequency = parsed.frequency;
         }
       }
-    } catch (err: any) {
-      console.warn('[outlook] body-fallback haiku failed:', err?.message || err);
+    } catch (err) {
+      console.warn('[outlook] body-fallback haiku failed:', errorMessage(err, '') || err);
     }
   }
 }

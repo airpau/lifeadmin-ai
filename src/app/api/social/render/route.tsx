@@ -1,5 +1,11 @@
+import { createElement, type CSSProperties } from 'react';
 import { ImageResponse } from 'next/og';
 import { NextRequest, NextResponse } from 'next/server';
+
+// ImageResponse renders a static canvas from embedded image data.
+function embeddedImage(src: string, alt: string, style: CSSProperties) {
+  return createElement('img', { src, alt, style });
+}
 
 /**
  * Composes the daily social image for Facebook and Instagram.
@@ -127,12 +133,7 @@ export async function GET(req: NextRequest) {
           overflow: 'hidden',
         }}
       >
-        {photoSrc ? (
-          <img
-            src={photoSrc}
-            style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover' }}
-          />
-        ) : (
+        {photoSrc ? embeddedImage(photoSrc, '', { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', objectFit: 'cover' }) : (
           <div
             style={{
               position: 'absolute',
@@ -245,9 +246,7 @@ export async function GET(req: NextRequest) {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center' }}>
-            {logoSrc ? (
-              <img src={logoSrc} width={56} height={56} style={{ width: 56, height: 56, borderRadius: 14, marginRight: 16 }} />
-            ) : null}
+            {logoSrc ? embeddedImage(logoSrc, 'Paybacker', { width: 56, height: 56, borderRadius: 14, marginRight: 16 }) : null}
             <div style={{ display: 'flex', fontSize: 34, fontWeight: 800, letterSpacing: -0.5 }}>
               <span style={{ color: '#FFFFFF' }}>Pay</span>
               <span style={{ color: MINT }}>backer</span>

@@ -6,6 +6,7 @@
  * key owner. Founder gets a roll-up via Telegram.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { authorizeAdminOrCron } from '@/lib/admin-auth';
@@ -100,8 +101,8 @@ export async function GET(request: NextRequest) {
           </div>`,
       });
       sent++;
-    } catch (e: any) {
-      console.error('[b2b-weekly-digest] send failed for', owner, e?.message);
+    } catch (e) {
+      console.error('[b2b-weekly-digest] send failed for', owner, errorMessage(e));
     }
   }
 

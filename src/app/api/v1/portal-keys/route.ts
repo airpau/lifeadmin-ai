@@ -11,9 +11,9 @@
  * way.
  */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import crypto from 'node:crypto';
 import { generateKey } from '@/lib/b2b/auth';
 import { audit, extractClientMeta } from '@/lib/b2b/audit';
 import { authPortal, burnMagicLinkToken } from "@/lib/b2b/session";
@@ -28,27 +28,7 @@ function getAdmin() {
   );
 }
 
-async function verifyToken(supabase: any, token: string, email: string, burn: boolean): Promise<boolean> {
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const { data } = await supabase
-    .from('b2b_portal_tokens')
-    .select('id, expires_at, used_at')
-    .eq('token_hash', tokenHash)
-    .eq('email', email)
-    .maybeSingle();
-  if (!data) return false;
-  if (data.used_at) return false;
-  if (new Date(data.expires_at) < new Date()) return false;
-  if (burn) {
-    await supabase
-      .from('b2b_portal_tokens')
-      .update({ used_at: new Date().toISOString() })
-      .eq('id', data.id);
-  }
-  return true;
-}
-
-async function loadKeys(supabase: any, email: string) {
+async function loadKeys(supabase: SupabaseClient, email: string) {
   const { data: keys } = await supabase
     .from('b2b_api_keys')
     .select('id, name, key_prefix, tier, monthly_limit, last_used_at, revoked_at, created_at, allowed_ips, weekly_digest_opt_in')
@@ -67,7 +47,7 @@ async function loadKeys(supabase: any, email: string) {
     .from('b2b_api_keys')
     .select('id')
     .eq('owner_email', email);
-  const allKeyIds = (allOwnerKeys ?? []).map((k: any) => k.id as string);
+  const allKeyIds = (allOwnerKeys ?? []).map((k) => k.id as string);
   let ownerMonthlyUsed = 0;
   if (allKeyIds.length > 0) {
     const { count } = await supabase
@@ -77,10 +57,10 @@ async function loadKeys(supabase: any, email: string) {
       .gte('created_at', monthStart.toISOString());
     ownerMonthlyUsed = count ?? 0;
   }
-  return (keys ?? []).map((k: any) => ({ ...k, monthly_used: ownerMonthlyUsed }));
+  return (keys ?? []).map((k) => ({ ...k, monthly_used: ownerMonthlyUsed }));
 }
 
-async function loadAudit(supabase: any, email: string, limit = 25) {
+async function loadAudit(supabase: SupabaseClient, email: string, limit = 25) {
   const { data } = await supabase
     .from('b2b_audit_log')
     .select('id, action, actor, key_id, ip_address, user_agent, metadata, created_at')
@@ -90,7 +70,7 @@ async function loadAudit(supabase: any, email: string, limit = 25) {
   return data ?? [];
 }
 
-async function loadRecentUsage(supabase: any, keyIds: string[], limit = 50) {
+async function loadRecentUsage(supabase: SupabaseClient, keyIds: string[], limit = 50) {
   if (keyIds.length === 0) return [];
   const { data } = await supabase
     .from('b2b_api_usage')
@@ -101,7 +81,7 @@ async function loadRecentUsage(supabase: any, keyIds: string[], limit = 50) {
   return data ?? [];
 }
 
-async function loadUsageDaily(supabase: any, keyIds: string[]) {
+async function loadUsageDaily(supabase: SupabaseClient, keyIds: string[]) {
   if (keyIds.length === 0) return [];
   const since = new Date(Date.now() - 30 * 86400_000).toISOString();
   const { data } = await supabase
@@ -138,18 +118,18 @@ export async function GET(request: NextRequest) {
   // Resolve which owner_email account this signed-in email should see.
   // Members see their owner's account; owners see their own.
   const { resolveOwner } = await import('../portal-members/route');
-  const { owner, role } = await resolveOwner(supabase as any, email);
+  const { owner } = await resolveOwner(supabase, email);
 
   const keys = await loadKeys(supabase, owner);
   const allKeys = await loadAllKeys(supabase, owner);
-  const recentUsage = await loadRecentUsage(supabase, allKeys.map((k: any) => k.id));
-  const usageDaily = await loadUsageDaily(supabase, allKeys.map((k: any) => k.id));
+  const recentUsage = await loadRecentUsage(supabase, allKeys.map((k) => k.id));
+  const usageDaily = await loadUsageDaily(supabase, allKeys.map((k) => k.id));
   const auditLog = await loadAudit(supabase, email);
 
   // Calls this month on now-revoked keys — surfaces in the UI so a
   // user who just re-issued doesn't think their old usage vanished.
   const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
-  const revokedKeyIds: string[] = (allKeys as any[]).filter((k: any) => k.revoked_at).map((k: any) => k.id);
+  const revokedKeyIds: string[] = allKeys.filter((k) => k.revoked_at).map((k) => k.id);
   let revokedKeyUsageThisMonth = 0;
   if (revokedKeyIds.length > 0) {
     const { count } = await supabase
@@ -170,7 +150,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-async function loadAllKeys(supabase: any, email: string) {
+async function loadAllKeys(supabase: SupabaseClient, email: string) {
   const { data } = await supabase
     .from('b2b_api_keys')
     .select('id, name, key_prefix, tier, monthly_limit, last_used_at, revoked_at, created_at')
@@ -180,7 +160,7 @@ async function loadAllKeys(supabase: any, email: string) {
 }
 
 export async function POST(request: NextRequest) {
-  let body: any;
+  let body: Record<string, unknown>;
   try {
     body = await request.json();
   } catch {
@@ -188,7 +168,7 @@ export async function POST(request: NextRequest) {
   }
   const action = body?.action;
   const id = body?.id;
-  if (!action || !id) {
+  if (!action || typeof id !== 'string' || !id) {
     return NextResponse.json({ error: 'action + id required' }, { status: 400 });
   }
   const auth = await authPortal(request, body, null);
@@ -200,7 +180,7 @@ export async function POST(request: NextRequest) {
   // Mutations must respect the member→owner mapping so admins on a
   // teammate-invited account can revoke / reissue keys they can see.
   const { resolveOwner } = await import('../portal-members/route');
-  const { owner, role } = await resolveOwner(supabase as any, email);
+  const { owner, role } = await resolveOwner(supabase, email);
   if (role !== 'admin') {
     return NextResponse.json({ error: 'Admin role required to mutate keys.' }, { status: 403 });
   }

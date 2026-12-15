@@ -1,10 +1,11 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { generateSocialImage, buildBrandedPrompt } from '@/lib/generate-image';
 
 export async function POST(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
   }
 
   let imagePrompt: string;
-  let supabase: ReturnType<typeof createClient> | null = null;
+  let supabase: SupabaseClient | null = null;
 
   if (post_id) {
     supabase = createClient(
@@ -34,8 +35,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 });
     }
 
-    const rawPrompt = (post as Record<string, unknown>).image_prompt as string | null;
-    if (!rawPrompt) {
+    const rawPrompt = post.image_prompt;
+    if (typeof rawPrompt !== 'string' || !rawPrompt) {
       return NextResponse.json({ error: 'Post has no image_prompt' }, { status: 400 });
     }
 
@@ -51,14 +52,13 @@ export async function POST(request: NextRequest) {
     const result = await generateSocialImage(imagePrompt);
     imageBase64 = result.imageBase64;
     mimeType = result.mimeType;
-  } catch (err: any) {
-    console.error('Image generation failed:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 502 });
+  } catch (err) {
+    console.error('Image generation failed:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 502 });
   }
 
   if (post_id && supabase) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error: updateError } = await (supabase as any)
+    const { error: updateError } = await supabase
       .from('social_posts')
       .update({
         image_data: imageBase64,

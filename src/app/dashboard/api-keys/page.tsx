@@ -8,13 +8,14 @@
  * with full detail. Filters on Recent calls. CSV export on Usage + Audit.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { errorMessage } from '@/lib/error-message';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 
 interface Key { id: string; name: string; key_prefix: string; tier: string; monthly_limit: number; monthly_used: number; last_used_at: string | null; revoked_at: string | null; created_at: string; allowed_ips?: string[] | null; weekly_digest_opt_in?: boolean; }
 interface UsageRow { key_id: string; endpoint: string; status_code: number; latency_ms: number | null; scenario_kind: string | null; error_code: string | null; created_at: string; }
-interface AuditRow { id: number; action: string; actor: string; key_id: string | null; ip_address: string | null; user_agent: string | null; metadata: Record<string, any>; created_at: string; }
+interface AuditRow { id: number; action: string; actor: string; key_id: string | null; ip_address: string | null; user_agent: string | null; metadata: Record<string, unknown>; created_at: string; }
 interface DailyUsage { day: string; ok: number; err: number; }
 interface PortalData { keys: Key[]; all_keys: Key[]; recent_usage: UsageRow[]; usage_daily: DailyUsage[]; audit_log: AuditRow[]; revoked_key_usage_this_month?: number; }
 interface Webhook { id: string; url: string; description: string | null; events: string[]; is_active: boolean; last_delivery_at: string | null; last_delivery_status: number | null; consecutive_failures: number; created_at: string; }
@@ -24,6 +25,11 @@ interface WebhookData { webhooks: Webhook[]; recent_deliveries: Delivery[]; supp
 interface Member { id: string; member_email: string; role: 'admin' | 'viewer'; invited_at: string; accepted_at: string | null; invited_by: string | null; }
 interface MembersData { owner: string; your_email: string; your_role: 'admin' | 'viewer'; members: Member[]; }
 interface StatusPayload { status: string; last_24h: { uptime_pct: number; p50_latency_ms: number; p95_latency_ms: number; total_calls: number; error_rate_pct: number }; }
+
+type DrawerItem =
+  | { kind: 'usage'; row: UsageRow }
+  | { kind: 'audit'; row: AuditRow }
+  | { kind: 'delivery'; row: Delivery };
 
 type Tab = 'keys' | 'usage' | 'activity' | 'webhooks' | 'members' | 'explorer' | 'audit' | 'account';
 
@@ -36,10 +42,6 @@ export default function ApiKeysPortalPage() {
   const [hasSession, setHasSession] = useState(false);
   const [tab, setTab] = useState<Tab>('keys');
 
-  const [requestEmail, setRequestEmail] = useState('');
-  const [requestSent, setRequestSent] = useState(false);
-  const [requesting, setRequesting] = useState(false);
-
   const [data, setData] = useState<PortalData | null>(null);
   const [webhookData, setWebhookData] = useState<WebhookData | null>(null);
   const [membersData, setMembersData] = useState<MembersData | null>(null);
@@ -48,7 +50,7 @@ export default function ApiKeysPortalPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reissued, setReissued] = useState<{ id: string; plaintext: string } | null>(null);
-  const [drawer, setDrawer] = useState<{ kind: 'usage' | 'audit' | 'delivery'; row: any } | null>(null);
+  const [drawer, setDrawer] = useState<DrawerItem | null>(null);
 
   async function load() {
     setLoading(true);
@@ -80,8 +82,8 @@ export default function ApiKeysPortalPage() {
           setNeedsPassword(!pwJ.has_password);
         }
       } catch {}
-    } catch (e: any) {
-      setError(e?.message || 'Failed');
+    } catch (e) {
+      setError(errorMessage(e, 'Failed'));
     } finally { setLoading(false); }
   }
   // First mount: if we have a magic-link token, exchange it for a
@@ -89,39 +91,28 @@ export default function ApiKeysPortalPage() {
   // and reload data without them. Otherwise just attempt to load —
   // if the cookie is valid, we're already signed in; if not, the
   // sign-in form renders.
-  useEffect(() => {
-    (async () => {
-      if (token && email) {
-        try {
-          const r = await fetch('/api/v1/portal-session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, email }) });
-          if (r.ok) {
-            history.replaceState({}, '', '/dashboard/api-keys');
-            setHasSession(true);
-          }
-        } catch {}
-      } else {
-        // Probe — try loading; load() will set error if not signed in.
-        setHasSession(true);
-      }
-      load();
-    })();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const openPortal = useEffectEvent(async () => {
+    if (token && email) {
+      try {
+        const r = await fetch('/api/v1/portal-session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, email }) });
+        if (r.ok) {
+          history.replaceState({}, '', '/dashboard/api-keys');
+          setHasSession(true);
+        }
+      } catch {}
+    } else {
+      // Probe — try loading; load() will set error if not signed in.
+      setHasSession(true);
+    }
+    await load();
+  });
+  useEffect(() => { void openPortal(); }, []);
 
   async function signOut() {
     await fetch('/api/v1/portal-session', { method: 'DELETE' });
     setTokenState(null); setEmailState(null); setHasSession(false);
     setData(null); setWebhookData(null); setMembersData(null);
     history.replaceState({}, '', '/dashboard/api-keys');
-  }
-
-  async function requestLink(e: React.FormEvent) {
-    e.preventDefault();
-    setRequesting(true);
-    try {
-      await fetch('/api/v1/portal-login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: requestEmail }) });
-      setRequestSent(true);
-    } finally { setRequesting(false); }
   }
 
   async function reissue(id: string) {
@@ -372,7 +363,7 @@ function MembersTab({ data, token, email, onChange }: { data: MembersData | null
           <p style={{ color: '#475569', fontSize: 13, margin: 0 }}>They&rsquo;ll receive an email and can sign in to this portal with their work email. Viewers can read; admins can manage keys, webhooks, members.</p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input type="email" required value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} placeholder="teammate@company.com" style={{ ...inputStyle, flex: 1, minWidth: 220 }} />
-            <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value as any)} style={selectStyle}>
+            <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value === 'admin' ? 'admin' : 'viewer')} style={selectStyle}>
               <option value="viewer">Viewer</option>
               <option value="admin">Admin</option>
             </select>
@@ -419,7 +410,7 @@ function ExplorerTab({ keys }: { keys: Key[] }) {
   const [scenario, setScenario] = useState('Ryanair cancelled my flight LGW-DUB six hours before departure with no replacement, refusing compensation. The flight was 1500km.');
   const [amount, setAmount] = useState('350');
   const [running, setRunning] = useState(false);
-  const [response, setResponse] = useState<any | null>(null);
+  const [response, setResponse] = useState<Record<string, unknown> | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [latency, setLatency] = useState<number | null>(null);
   const [statusCode, setStatusCode] = useState<number | null>(null);
@@ -437,8 +428,8 @@ function ExplorerTab({ keys }: { keys: Key[] }) {
       setLatency(Date.now() - t0);
       const j = await r.json();
       setResponse(j);
-    } catch (e: any) {
-      setErrorMsg(e?.message || 'Network error');
+    } catch (e) {
+      setErrorMsg(errorMessage(e, 'Network error'));
     } finally { setRunning(false); }
   }
 
@@ -533,7 +524,7 @@ function ActivityTab({ usage, keys, onOpen }: { usage: UsageRow[]; keys: Key[]; 
   return (
     <div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as any)} style={selectStyle}>
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value === 'ok' || e.target.value === 'err' ? e.target.value : 'all')} style={selectStyle}>
           <option value="all">All statuses</option>
           <option value="ok">2xx only</option>
           <option value="err">4xx / 5xx only</option>
@@ -799,7 +790,7 @@ function AccountTab({ email, keys }: { email: string; keys: Key[] }) {
 
 // ─── Drawer (drill-down) ──────────────────────────────────────────────────
 
-function Drawer({ drawer, keys, onClose }: { drawer: { kind: 'usage' | 'audit' | 'delivery'; row: any }; keys: Key[]; onClose: () => void }) {
+function Drawer({ drawer, keys, onClose }: { drawer: DrawerItem; keys: Key[]; onClose: () => void }) {
   const k = (id: string) => keys.find((x) => x.id === id)?.key_prefix ?? id?.slice?.(0, 8) ?? '—';
   return (
     <div style={drawerOverlay} onClick={onClose}>
@@ -848,7 +839,7 @@ function Drawer({ drawer, keys, onClose }: { drawer: { kind: 'usage' | 'audit' |
   );
 }
 
-function Field({ rows }: { rows: Array<[string, any]> }) {
+function Field({ rows }: { rows: Array<[string, unknown]> }) {
   return (
     <dl style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: '8px 16px', margin: 0 }}>
       {rows.map(([k, v]) => (

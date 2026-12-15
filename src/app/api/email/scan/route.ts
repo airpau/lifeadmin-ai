@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { toFindingRow } from '@/lib/email/scan-persistence';
 import { NextRequest, NextResponse } from 'next/server';
 
@@ -127,8 +128,8 @@ export async function POST(req: NextRequest) {
     let password: string;
     try {
       password = decryptPassword(conn.imap_password_encrypted);
-    } catch (err: any) {
-      console.error('[email/scan] Decryption error:', err.message);
+    } catch (err) {
+      console.error('[email/scan] Decryption error:', errorMessage(err));
       return NextResponse.json({ error: 'Failed to decrypt credentials' }, { status: 500 });
     }
 
@@ -326,17 +327,17 @@ IMPORTANT:
         .eq('user_id', user.id)
         .eq('type', 'opportunity');
 
-      const existingTitles = new Set((existing || []).map((t: any) => t.title));
+      const existingTitles = new Set((existing || []).map((t) => t.title));
 
       // Separate opportunities by type
-      const newSubs = opportunities.filter((o: any) => !existingTitles.has(o.title) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
-      const newAlerts = opportunities.filter((o: any) => !existingTitles.has(o.title) && (o.type !== 'subscription' && o.type !== 'forgotten_subscription'));
+      const newSubs = opportunities.filter((o) => !existingTitles.has(o.title) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
+      const newAlerts = opportunities.filter((o) => !existingTitles.has(o.title) && (o.type !== 'subscription' && o.type !== 'forgotten_subscription'));
       const newOpportunities = [...newSubs, ...newAlerts];
 
       if (newOpportunities.length > 0) {
         // Log to tasks (audit trail for scanner)
         await admin.from('tasks').insert(
-          newOpportunities.map((o: any) => ({
+          newOpportunities.map((o) => ({
             user_id: user.id,
             type: 'opportunity',
             title: o.title,
@@ -350,7 +351,7 @@ IMPORTANT:
         // Populate Subscriptions
         if (newSubs.length > 0) {
           await admin.from('subscriptions').insert(
-            newSubs.map((o: any) => ({
+            newSubs.map((o) => ({
               user_id: user.id,
               provider_name: o.provider || 'Unknown',
               amount: o.amount || o.paymentAmount || 0,
@@ -378,7 +379,7 @@ IMPORTANT:
       // Also save to scanned_receipts for the Scanner UI
       const receiptDate = new Date().toISOString().split('T')[0];
       await admin.from('scanned_receipts').insert(
-        newOpportunities.map((o: any) => ({
+        newOpportunities.map((o) => ({
           user_id: user.id,
           provider_name: o.provider || 'Unknown',
           receipt_type: o.category || o.type || 'other',
@@ -414,10 +415,10 @@ IMPORTANT:
       },
       scanWindowNotice: buildScanWindowNotice(scanWindow, opportunities.length),
     });
-  } catch (err: any) {
-    console.error('[email/scan] Error:', err.message);
+  } catch (err) {
+    console.error('[email/scan] Error:', errorMessage(err));
     return NextResponse.json({
-      error: err.message || 'Scan failed',
+      error: errorMessage(err, '') || 'Scan failed',
       opportunities: [],
       emailsFound: 0,
       emailsScanned: 0,

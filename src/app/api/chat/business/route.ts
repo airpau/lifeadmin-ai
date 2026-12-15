@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -195,13 +196,13 @@ export async function POST(request: NextRequest) {
       }).then(({ error }) => {
         if (error) console.error('[chat/business] cost log failed:', error.message);
       });
-    } catch (logErr: any) {
-      console.error('[chat/business] cost log threw (non-fatal):', logErr?.message);
+    } catch (logErr) {
+      console.error('[chat/business] cost log threw (non-fatal):', errorMessage(logErr));
     }
 
     return NextResponse.json({ reply });
-  } catch (err: any) {
-    console.error('[chat/business] error:', err?.message);
+  } catch (err) {
+    console.error('[chat/business] error:', errorMessage(err));
     return NextResponse.json({
       reply: 'Sorry, I am having trouble right now. Please email business@paybacker.co.uk and we will reply within 24 hours.',
     });

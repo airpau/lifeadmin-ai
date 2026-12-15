@@ -106,8 +106,7 @@ export interface HouseholdMemberRow {
  * the correct direction.
  */
 export async function resolveHouseholdTier(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   userId: string,
 ): Promise<PlanTier> {
   try {
@@ -138,8 +137,7 @@ export async function resolveHouseholdTier(
 
 /** The household this user OWNS, if any. */
 export async function getOwnedHousehold(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   ownerUserId: string,
 ): Promise<HouseholdPlanRow | null> {
   const { data } = await supabase
@@ -153,8 +151,7 @@ export async function getOwnedHousehold(
 
 /** Seats currently consumed (owner + invited + active, excluding removed). */
 export async function countOccupiedSeats(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   householdId: string,
 ): Promise<number> {
   const { count } = await supabase
@@ -173,8 +170,7 @@ export async function countOccupiedSeats(
  * the same session.
  */
 export async function ensureHouseholdPlan(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   args: {
     ownerUserId: string;
     ownerEmail: string;
@@ -232,8 +228,7 @@ export async function ensureHouseholdPlan(
  * profile disagrees with their entitlement.
  */
 export async function cancelHouseholdPlan(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   match: { stripeSubscriptionId?: string | null; stripeCustomerId?: string | null },
 ): Promise<void> {
   const patch = {

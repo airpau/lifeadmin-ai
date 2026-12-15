@@ -1,3 +1,4 @@
-const { createClient } = require('@supabase/supabase-js');
-// test syntax to see if node crashes...
-console.log("No syntax error in building string");
+import assert from 'node:assert/strict';
+import { createClient } from '@supabase/supabase-js';
+
+assert.equal(typeof createClient, 'function');

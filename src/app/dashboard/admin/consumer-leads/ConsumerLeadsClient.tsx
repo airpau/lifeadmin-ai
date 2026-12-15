@@ -86,27 +86,39 @@ export default function ConsumerLeadsClient() {
   const [drillIn, setDrillIn] = useState<{ lead: Lead; email_log: EmailLog[] } | null>(null);
   const [savingNotes, setSavingNotes] = useState(false);
 
-  const fetchAll = useCallback(async () => {
-    setLoading(true);
+  const fetchAll = useCallback(async (signal?: AbortSignal) => {
     const params = new URLSearchParams();
     if (stageFilter !== 'all') params.set('stage', stageFilter);
     if (sourceFilter !== 'all') params.set('source', sourceFilter);
-    const res = await fetch(`/api/admin/consumer-leads?${params}`, { credentials: 'include' });
-    if (res.ok) {
+    try {
+      const res = await fetch(`/api/admin/consumer-leads?${params}`, { credentials: 'include', signal });
+      if (!res.ok) return;
       const data = await res.json();
-      setLeads(data.leads ?? []);
-      setMetrics(data.metrics ?? null);
+      if (!signal?.aborted) {
+        setLeads(data.leads ?? []);
+        setMetrics(data.metrics ?? null);
+      }
+    } catch (error) {
+      if (!signal?.aborted) console.error('Could not load leads', error);
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
-    setLoading(false);
   }, [stageFilter, sourceFilter]);
 
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchAll(controller.signal);
+    return () => controller.abort();
+  }, [fetchAll]);
 
   useEffect(() => {
-    if (!selectedId) { setDrillIn(null); return; }
-    fetch(`/api/admin/consumer-leads/${selectedId}`, { credentials: 'include' })
-      .then((r) => r.ok ? r.json() : null)
-      .then((data) => { if (data) setDrillIn(data); });
+    if (!selectedId) return;
+    const controller = new AbortController();
+    fetch(`/api/admin/consumer-leads/${selectedId}`, { credentials: 'include', signal: controller.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => { if (data && !controller.signal.aborted) setDrillIn(data); })
+      .catch(error => { if (!controller.signal.aborted) console.error('Could not load lead', error); });
+    return () => controller.abort();
   }, [selectedId]);
 
   const performAction = async (action: string, extra?: Record<string, unknown>) => {
@@ -118,6 +130,7 @@ export default function ConsumerLeadsClient() {
       body: JSON.stringify({ action, ...extra }),
     });
     if (res.ok) {
+      setLoading(true);
       await fetchAll();
       // refresh drill
       const d = await fetch(`/api/admin/consumer-leads/${selectedId}`, { credentials: 'include' });
@@ -174,7 +187,7 @@ export default function ConsumerLeadsClient() {
       <div className="flex flex-wrap gap-3 mb-4">
         <select
           value={stageFilter}
-          onChange={(e) => setStageFilter(e.target.value)}
+          onChange={(e) => { setLoading(true); setStageFilter(e.target.value); }}
           className="px-3 py-2 border border-slate-200 rounded-lg text-sm"
         >
           <option value="all">All stages</option>
@@ -182,14 +195,14 @@ export default function ConsumerLeadsClient() {
         </select>
         <select
           value={sourceFilter}
-          onChange={(e) => setSourceFilter(e.target.value)}
+          onChange={(e) => { setLoading(true); setSourceFilter(e.target.value); }}
           className="px-3 py-2 border border-slate-200 rounded-lg text-sm"
         >
           <option value="all">All sources</option>
           {SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
         <button
-          onClick={fetchAll}
+          onClick={() => { setLoading(true); void fetchAll(); }}
           className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-sm rounded-lg"
         >
           Refresh
@@ -220,7 +233,7 @@ export default function ConsumerLeadsClient() {
             ) : leads.map((l) => (
               <tr
                 key={l.id}
-                onClick={() => setSelectedId(l.id)}
+                onClick={() => { setDrillIn(null); setSelectedId(l.id); }}
                 className="border-t border-slate-100 hover:bg-slate-50 cursor-pointer"
               >
                 <td className="px-4 py-3 text-slate-900 font-medium">{l.email}{l.name ? <span className="text-slate-400 ml-1">({l.name})</span> : null}</td>
@@ -251,7 +264,7 @@ export default function ConsumerLeadsClient() {
       </div>
 
       {/* Drill-in drawer */}
-      {selectedId && drillIn && (
+      {selectedId && drillIn && drillIn.lead.id === selectedId && (
         <div className="fixed inset-0 bg-black/40 z-50" onClick={() => setSelectedId(null)}>
           <aside
             onClick={(e) => e.stopPropagation()}

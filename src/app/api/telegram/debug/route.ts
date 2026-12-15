@@ -1,9 +1,10 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
 export const runtime = 'nodejs';
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL || '',
@@ -23,7 +24,7 @@ export async function GET(request: Request) {
         anthropicModelMatch: process.env.ANTHROPIC_MODEL,
         logs
     });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message });
+  } catch (error) {
+    return NextResponse.json({ error: errorMessage(error) });
   }
 }

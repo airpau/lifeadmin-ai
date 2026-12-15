@@ -9,8 +9,7 @@ import type { DocumentEntitlements, PackBuildQuota } from '@/lib/documents/plan'
 import { isPackType, type PackType } from '@/lib/documents/packs/types';
 import type { PackPreview } from '@/lib/documents/packs/load';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 export const PACK_COLUMNS =
   'id, pack_type, title, params, status, document_ids, missing, checklist, storage_path, size_bytes, file_count, error, generated_at, build_started_at, counted_build_at, counted_builds, counted_build_hash, created_at, updated_at';

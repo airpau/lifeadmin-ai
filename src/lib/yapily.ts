@@ -288,15 +288,14 @@ let _institutionsCache: { value: YapilyInstitution[]; loadedAt: number } | null 
 
 /** Service-role client, created lazily so importing this module in a
  *  context without Supabase env vars doesn't throw. */
-function institutionsCacheClient() {
+async function institutionsCacheClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) return null;
-  // Dynamic require keeps @supabase/supabase-js out of any bundle that
+  // Dynamic import keeps @supabase/supabase-js out of any bundle that
   // imports this module purely for its pure helpers (error classifiers,
   // the unit tests).
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createClient } = require('@supabase/supabase-js') as typeof import('@supabase/supabase-js');
+  const { createClient } = await import('@supabase/supabase-js');
   return createClient(url, key, { auth: { persistSession: false } });
 }
 
@@ -307,7 +306,7 @@ interface InstitutionsCacheRow {
 }
 
 async function readInstitutionsCache(): Promise<{ value: YapilyInstitution[]; ageMs: number } | null> {
-  const supabase = institutionsCacheClient();
+  const supabase = await institutionsCacheClient();
   if (!supabase) return null;
   try {
     const { data, error } = await supabase
@@ -347,7 +346,7 @@ async function readInstitutionsCache(): Promise<{ value: YapilyInstitution[]; ag
 }
 
 async function writeInstitutionsCache(value: YapilyInstitution[]): Promise<void> {
-  const supabase = institutionsCacheClient();
+  const supabase = await institutionsCacheClient();
   if (!supabase) return;
   try {
     const now = new Date().toISOString();

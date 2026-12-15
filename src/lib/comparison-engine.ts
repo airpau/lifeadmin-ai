@@ -71,7 +71,7 @@ async function fetchDealsFromDb(dealCategory: string): Promise<DealData[]> {
 
   if (error || !data) return [];
 
-  return data.map((row: any) => {
+  return data.map(row => {
     const headlinePrice = row.price_promotional != null && row.price_promotional > 0
       ? parseFloat(String(row.price_promotional))
       : parseFloat(String(row.price_monthly || 0));
@@ -98,7 +98,7 @@ function dealTrackingUrl(d: DealData): string {
   return d.providerUrl || '';
 }
 
-interface ComparisonResult {
+export interface ComparisonResult {
   dealProvider: string;
   dealName: string;
   dealUrl: string;

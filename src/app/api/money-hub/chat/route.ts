@@ -127,8 +127,8 @@ Use REAL data from the user's financial context. Only include a widget when expl
 These notes help you give better advice in future conversations.`;
 
   const messages = [
-    ...(history || []).map((h: any) => ({
-      role: h.role as 'user' | 'assistant',
+    ...(history || []).map((h: { role: 'assistant' | 'user'; content: string }) => ({
+      role: h.role,
       content: h.content,
     })),
     { role: 'user' as const, content: message },

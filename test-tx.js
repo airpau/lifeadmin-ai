@@ -1,5 +1,7 @@
-require('dotenv').config({path: '.env'});
-const { createClient } = require('@supabase/supabase-js');
+import dotenv from 'dotenv';
+import { createClient } from '@supabase/supabase-js';
+
+dotenv.config({path: '.env'});
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -15,6 +17,7 @@ async function run() {
     .select('id, amount, timestamp, description')
     .eq('user_id', user.id);
     
+  if (error) throw error;
   console.log("Total txs:", txs?.length);
   
   const { data: sum } = await supabase.rpc('get_monthly_spending_total', { 

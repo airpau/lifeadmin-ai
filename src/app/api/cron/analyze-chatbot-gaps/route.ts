@@ -125,7 +125,9 @@ ${questionList}`,
     }],
   });
 
-  let themes: any[] = [];
+  let themes: Array<{
+    count: number; example_questions: string[]; recommendation: string; theme: string; type: string;
+  }> = [];
   const content = aiResponse.content[0];
   if (content.type === 'text') {
     const raw = content.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');

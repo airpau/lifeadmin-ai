@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
 
   if (body.action === 'update_widget') {
     // Get current active layout or create from default
-    let { data: current } = await supabase
+    const { data: current } = await supabase
       .from('dashboard_layouts')
       .select('*')
       .eq('user_id', user.id)
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
 
     // Apply the change
     const { widgetId, changes } = body;
-    const idx = widgets.findIndex((w: any) => w.widget === widgetId);
+    const idx = widgets.findIndex((w: { widget: string }) => w.widget === widgetId);
     if (idx >= 0) {
       widgets[idx] = { ...widgets[idx], ...changes };
     }

@@ -1,3 +1,5 @@
+import type Stripe from 'stripe';
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
@@ -14,7 +16,7 @@ const STRIPE_BASE = 'https://api.stripe.com/v1';
 // is now the single source of truth (env-overridable current prices plus
 // the archived legacy IDs) and returns null for anything it doesn't know.
 
-async function stripeGet(path: string): Promise<any> {
+async function stripeGet(path: string): Promise<Stripe.ApiList<Stripe.Subscription> | null> {
   if (!process.env.STRIPE_SECRET_KEY) return null;
   try {
     const res = await fetch(`${STRIPE_BASE}${path}`, {
@@ -39,7 +41,6 @@ async function stripeGet(path: string): Promise<any> {
  */
 async function resolveTierAtExpiry(
   stripeCustomerId: string | null,
-  fallbackSubId: string | null,
 ): Promise<{ tier: PlanTier | null; subscriptionId: string | null; status: string }> {
   // Valid `subscription_status` values are constrained by the
   // 20260101 initial-schema CHECK: trialing | active | canceled |
@@ -264,8 +265,8 @@ export async function GET(request: NextRequest) {
         });
 
         results.push({ email: user.email, action: `${daysOut}-day reminder sent` });
-      } catch (err: any) {
-        console.error(`[founding] Failed to email ${user.email}:`, err.message);
+      } catch (err) {
+        console.error(`[founding] Failed to email ${user.email}:`, errorMessage(err));
         results.push({ email: user.email, action: `${daysOut}-day reminder FAILED` });
       }
     }
@@ -291,7 +292,6 @@ export async function GET(request: NextRequest) {
     // every subsequent path sees the correct state.
     const resolved = await resolveTierAtExpiry(
       user.stripe_customer_id ?? null,
-      user.stripe_subscription_id ?? null,
     );
 
     const update: Record<string, unknown> = {
@@ -347,8 +347,8 @@ export async function GET(request: NextRequest) {
         html: buildExpiredEmail(user.full_name?.split(' ')[0] || ''),
       });
       results.push({ email: user.email, action: 'downgraded to free + email sent' });
-    } catch (err: any) {
-      console.error(`[founding] Expiry email failed for ${user.email}:`, err.message);
+    } catch (err) {
+      console.error(`[founding] Expiry email failed for ${user.email}:`, errorMessage(err));
       results.push({ email: user.email, action: 'downgraded to free, email FAILED' });
     }
   }

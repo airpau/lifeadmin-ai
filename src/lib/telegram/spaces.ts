@@ -77,12 +77,13 @@ export async function loadBotSpace(
  * Apply the bot's active space to a PostgREST bank_transactions query.
  * No-op when the scope is unrestricted.
  *
- * Typed as `any` to dodge TS2589 — PostgREST builder types compose
- * deeply enough that a generic `Q extends {...}` constraint forces the
- * compiler past its instantiation limit. Callers handle their own
- * return types downstream.
+ * Restrict the shape to the two operations used here so we keep the
+ * caller's inferred row type through either branch.
  */
-export function applyTxSpaceFilter(query: any, scope: BotSpaceScope): any {
+export function applyTxSpaceFilter<Q extends {
+  in(column: string, values: string[]): Q;
+  or(filter: string): Q;
+}>(query: Q, scope: BotSpaceScope): Q {
   const f = scope.txFilter;
   if (!f) return query;
   if (f.accountPairs.length === 0) {

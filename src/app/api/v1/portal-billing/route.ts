@@ -9,9 +9,9 @@
  * pointing them at the upgrade page.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import crypto from 'node:crypto';
 import Stripe from 'stripe';
 import { authPortal, burnMagicLinkToken } from "@/lib/b2b/session";
 
@@ -25,15 +25,8 @@ function getAdmin() {
   );
 }
 
-async function verifyToken(supabase: any, token: string, email: string): Promise<boolean> {
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const { data } = await supabase.from('b2b_portal_tokens').select('id, expires_at, used_at').eq('token_hash', tokenHash).eq('email', email).maybeSingle();
-  if (!data || data.used_at || new Date(data.expires_at) < new Date()) return false;
-  return true;
-}
-
 export async function POST(request: NextRequest) {
-  let body: any;
+  let body: Record<string, unknown>;
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
   const auth = await authPortal(request, body, null);
   if (auth?.via === "magic") await burnMagicLinkToken(body);
@@ -42,7 +35,7 @@ export async function POST(request: NextRequest) {
   const supabase = getAdmin();
 
   const { resolveOwner } = await import('../portal-members/route');
-  const { owner } = await resolveOwner(supabase as any, email);
+  const { owner } = await resolveOwner(supabase, email);
 
   const { data: keyWithCustomer } = await supabase
     .from('b2b_api_keys')
@@ -67,7 +60,7 @@ export async function POST(request: NextRequest) {
       return_url: 'https://paybacker.co.uk/dashboard/api-keys',
     });
     return NextResponse.json({ url: session.url });
-  } catch (e: any) {
-    return NextResponse.json({ error: e?.message || 'Stripe error' }, { status: 500 });
+  } catch (e) {
+    return NextResponse.json({ error: errorMessage(e, '') || 'Stripe error' }, { status: 500 });
   }
 }

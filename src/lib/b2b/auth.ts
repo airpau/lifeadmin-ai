@@ -14,6 +14,7 @@
  * (key_id, created_at DESC).
  */
 
+import { errorMessage } from '@/lib/error-message';
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
@@ -121,7 +122,7 @@ export async function authenticate(authHeader: string | null, clientIp?: string 
     .from('b2b_api_keys')
     .select('id')
     .eq('owner_email', keyRow.owner_email);
-  const ownerKeyIds = (ownerKeys ?? []).map((k: any) => k.id as string);
+  const ownerKeyIds = (ownerKeys ?? []).map(k => k.id as string);
   const { count } = await supabase
     .from('b2b_api_usage')
     .select('id', { count: 'exact', head: true })
@@ -175,7 +176,7 @@ export async function logUsage(
       scenario_kind: extra.scenario_kind ?? null,
       error_code: extra.error_code ?? null,
     });
-  } catch (e: any) {
-    console.error('[b2b/auth] logUsage failed', e?.message);
+  } catch (e) {
+    console.error('[b2b/auth] logUsage failed', errorMessage(e));
   }
 }

@@ -7,7 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   CreditCard, Repeat, ArrowUpRight, ChevronLeft, Loader2,
-  AlertCircle, Calendar, Zap, Tag, X as XIcon, ChevronDown, Check, Edit3, Trash2,
+  AlertCircle, Calendar, Zap, Tag, X as XIcon, ChevronDown, Check,
 } from 'lucide-react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 
@@ -412,9 +412,9 @@ export default function PaymentsPage() {
   useEffect(() => {
     fetch('/api/subscriptions')
       .then(r => r.json())
-      .then((data: any) => {
+      .then((data: Payment[] | { subscriptions?: Payment[] }) => {
         const subs: Payment[] = Array.isArray(data) ? data : data.subscriptions || [];
-        const active = subs.filter((s: any) => s.status === 'active');
+        const active = subs.filter((s) => s.status === 'active');
 
         // Deduplicate by normalised provider name + billing cycle + amount band.
         // Including the amount band preserves two genuinely separate subscriptions
@@ -469,7 +469,6 @@ export default function PaymentsPage() {
 
   const appSubs = payments.filter(p => APP_SUB_CATEGORIES.has(p.category));
   const directDebits = payments.filter(p => DD_CATEGORIES.has(p.category));
-  const otherPayments = payments.filter(p => !APP_SUB_CATEGORIES.has(p.category) && !DD_CATEGORIES.has(p.category));
 
   const totalMonthly = payments.reduce((sum, p) => sum + monthlyEquiv(Math.abs(p.amount || 0), p.billing_cycle), 0);
 
@@ -563,7 +562,7 @@ export default function PaymentsPage() {
                   <Tooltip
                     contentStyle={{ background: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px', fontSize: '12px' }}
                     itemStyle={{ color: '#e2e8f0' }}
-                    formatter={(value: any) => [`£${value}/mo`, '']}
+                    formatter={(value) => [`£${value}/mo`, '']}
                   />
                 </PieChart>
               </ResponsiveContainer>

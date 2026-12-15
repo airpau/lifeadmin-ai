@@ -32,7 +32,17 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ ok: true });
 }
 
-async function processWebhook(body: any) {
+interface MetaWebhook {
+  entry?: Array<{
+    changes?: Array<{
+      field: string;
+      value?: { item?: string; comment_id?: string; message?: string; sender_id?: string; id?: string; text?: string };
+    }>;
+    messaging?: Array<{ message?: { text?: string }; sender: { id: string }; recipient?: { id: string } }>;
+  }>;
+}
+
+async function processWebhook(body: MetaWebhook) {
   const systemToken = process.env.META_ACCESS_TOKEN;
   if (!systemToken) return;
 
@@ -52,7 +62,7 @@ async function processWebhook(body: any) {
         const senderId = change.value.sender_id;
 
         // Skip our own comments
-        if (senderId === PAGE_ID) continue;
+        if (!commentId || !message || senderId === PAGE_ID) continue;
 
         // Generate reply
         const reply = await generateReply(anthropic, 'facebook_comment', message);

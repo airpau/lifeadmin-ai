@@ -143,7 +143,6 @@ export async function GET() {
   ];
   for (const [name, res] of queryResults) {
     if (res.error) {
-      // eslint-disable-next-line no-console
       console.error(`[admin/analytics] ${name} query failed:`, res.error);
     }
   }

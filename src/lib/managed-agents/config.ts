@@ -313,10 +313,10 @@ function cronMatches(
 ): boolean {
   // Simplified matcher: only checks minute + hour fields (we don't use dom/mon/dow yet).
   const [m, h] = expr.split(/\s+/);
-  return matchField(m, now.minute, 0, 59) && matchField(h, now.hour, 0, 23);
+  return matchField(m, now.minute, 0) && matchField(h, now.hour, 0);
 }
 
-function matchField(field: string, value: number, min: number, max: number): boolean {
+function matchField(field: string, value: number, min: number): boolean {
   if (field === '*') return true;
   if (field.startsWith('*/')) {
     const step = parseInt(field.slice(2), 10);

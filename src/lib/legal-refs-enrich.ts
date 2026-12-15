@@ -226,11 +226,15 @@ async function perplexitySummary(prompt: string): Promise<string | null> {
  *     waiting for the next cron run)
  */
 export async function enrichRow(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   table: EnrichmentTable,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  row: any,
+  row: { id: string } & Partial<Record<
+    | 'source_url' | 'proposed_url' | 'proposed_source_url' | 'after_url' | 'url'
+    | 'before_title' | 'canonical_title' | 'after_title' | 'proposed_title'
+    | 'before_url' | 'before_source_url' | 'canonical_url'
+    | 'before_value' | 'before_law_name' | 'after_value' | 'proposed_law_name',
+    string | null
+  >>,
 ): Promise<{ ok: boolean; risk?: RiskScore; error?: string }> {
   const sourceUrl: string | null =
     row.source_url ||
@@ -312,8 +316,7 @@ export async function enrichRow(
  * site so a transient enrichment failure never breaks the parent insert.
  */
 export async function enrichSingleCorrection(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   correctionId: string,
 ): Promise<{ ok: boolean; risk?: RiskScore; error?: string }> {
   try {

@@ -7,8 +7,7 @@ import { createClient as createAdminClient, SupabaseClient } from '@supabase/sup
  * Swallows errors (table may not exist) and logs them.
  */
 async function safeDelete(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  admin: SupabaseClient<any, any, any>,
+  admin: SupabaseClient,
   table: string,
   column: string,
   value: string,

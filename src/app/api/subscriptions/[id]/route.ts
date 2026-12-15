@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { trackerRow, validSubscriptionDetails } from '@/lib/subscriptions/tracker';
 import { cancellationSavings, subscriptionTotals } from '@/lib/subscriptions/billing';
 import { NextRequest, NextResponse } from 'next/server';
@@ -183,9 +184,9 @@ export async function PATCH(
     }
 
     return NextResponse.json(trackerRow(data));
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error updating subscription:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
   }
 }
 
@@ -234,8 +235,8 @@ export async function DELETE(
     });
 
     return NextResponse.json({ success: true, ...totals });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Error deleting subscription:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
   }
 }

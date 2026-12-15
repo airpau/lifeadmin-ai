@@ -30,6 +30,7 @@
  *   $0.40 per 1000 transactional emails on the Pro plan.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { createClient } from '@supabase/supabase-js';
 
 const USD_TO_GBP = 0.79;
@@ -68,8 +69,8 @@ async function insertRow(row: {
     if (error) {
       console.warn('[cost-ledger] insert failed:', error.message);
     }
-  } catch (err: any) {
-    console.warn('[cost-ledger] insert threw:', err?.message || String(err));
+  } catch (err) {
+    console.warn('[cost-ledger] insert threw:', errorMessage(err, '') || String(err));
   }
 }
 

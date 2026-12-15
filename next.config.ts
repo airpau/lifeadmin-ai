@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Keep file watching and module resolution inside this repository even
+  // when a parent directory has its own lockfile.
+  turbopack: { root: __dirname },
   // Redirect paybacker.ai → paybacker.co.uk
   async redirects() {
     return [

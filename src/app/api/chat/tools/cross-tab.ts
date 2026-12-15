@@ -66,7 +66,10 @@ const findDeals: ChatTool = {
     }
 
     // Check for latest energy tariffs if category is energy
-    let latestTariffs: any[] = [];
+    let latestTariffs: Array<{
+      provider: string; tariff_name: string; tariff_type: string;
+      annual_cost_estimate: number | null; monthly_cost_estimate: number | null;
+    }> = [];
     if (args.category === 'energy') {
       const { data } = await admin
         .from('energy_tariffs')
@@ -76,7 +79,7 @@ const findDeals: ChatTool = {
       latestTariffs = data || [];
     }
 
-    const result: any = {
+    const result: Record<string, unknown> = {
       category: args.category,
       deals_page: `https://paybacker.co.uk/deals/${args.category}`,
     };
@@ -111,7 +114,7 @@ const findDeals: ChatTool = {
           ? parseFloat(String(currentSub.amount))
           : parseFloat(String(currentSub.amount)) * 12;
         const cheapest = latestTariffs
-          .filter(t => t.annual_cost_estimate)
+          .filter((t): t is typeof t & { annual_cost_estimate: number } => !!t.annual_cost_estimate)
           .sort((a, b) => a.annual_cost_estimate - b.annual_cost_estimate)[0];
         if (cheapest && cheapest.annual_cost_estimate < currentAnnual) {
           result.potential_saving = `£${Math.round(currentAnnual - cheapest.annual_cost_estimate)}/year`;
@@ -205,7 +208,7 @@ const generateComplaintWithContext: ChatTool = {
       .eq('id', userId)
       .single();
 
-    const context: any = {
+    const context: Record<string, unknown> = {
       provider: args.provider_name,
       issue: args.issue,
       desired_outcome: args.desired_outcome || 'full refund',

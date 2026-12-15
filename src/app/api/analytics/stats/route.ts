@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -51,14 +52,17 @@ export async function GET(request: NextRequest) {
         total_persons: persons.count || 0,
       },
       event_breakdown: eventCounts,
-      recent_events: (events.results || []).slice(0, 20).map((e: any) => ({
+      recent_events: (events.results || []).slice(0, 20).map((e: {
+        event: string; distinct_id?: string; timestamp?: string;
+        properties?: { $current_url?: string; $pathname?: string };
+      }) => ({
         event: e.event,
         distinct_id: e.distinct_id?.substring(0, 12) + '...',
         timestamp: e.timestamp?.substring(0, 19),
         url: e.properties?.$current_url || e.properties?.$pathname || null,
       })),
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

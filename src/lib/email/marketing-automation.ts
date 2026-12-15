@@ -249,7 +249,7 @@ function renderWeeklyUpdate(content: WeeklyUpdateContent, name: string): {
  * consistency and readable contrast across every recipient, while keeping
  * the per-user personalisation that made the previous version useful.
  */
-export async function sendIntelligentUpdate(user: any, userContext: string) {
+export async function sendIntelligentUpdate(user: { email: string; full_name?: string | null }, userContext: string) {
   const name = user.full_name?.split(' ')[0] || 'there';
   const today = new Date().toLocaleDateString('en-GB', {
     day: 'numeric',

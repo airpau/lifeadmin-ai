@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -296,6 +298,16 @@ function buildEffectsRawContent(effects: StatuteEffect[], maxChars = 8000): stri
  * 5. High-confidence → auto-apply; medium/low → queue for review
  * 6. Sends Telegram summary to founder
  */
+interface UpdateSummary {
+  statutesChecked: number;
+  regulatorsChecked: number;
+  newLegislationFound: number;
+  changesDetected: number;
+  autoApplied: number;
+  queued: number;
+  errors: number;
+}
+
 export async function GET(request: NextRequest) {
   const auth = await authorizeAdminOrCron(request);
   if (!auth.ok) {
@@ -311,7 +323,7 @@ export async function GET(request: NextRequest) {
 
   const refs: LegalRef[] = allRefs || [];
 
-  const summary = {
+  const summary: UpdateSummary = {
     statutesChecked: 0,
     regulatorsChecked: 0,
     newLegislationFound: 0,
@@ -514,12 +526,10 @@ export async function GET(request: NextRequest) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function processStatuteChange(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
+  supabase: SupabaseClient,
   change: Change,
   affectedRefs: LegalRef[],
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  summary: any,
+  summary: UpdateSummary,
   detectedChanges: Array<{ law: string; change: string; confidence: string; action: string }>
 ) {
   try {
@@ -691,13 +701,12 @@ Return ONLY valid JSON:
 }
 
 async function processRegulatorPage(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
+  supabase: SupabaseClient,
   regulatorName: string,
   sourceUrl: string,
   pageContent: string,
   affectedRefs: LegalRef[],
-  summary: any,
+  summary: UpdateSummary,
   detectedChanges: Array<{ law: string; change: string; confidence: string; action: string }>
 ) {
   try {
@@ -828,11 +837,10 @@ If you cannot identify specific material changes to any stored reference, set fo
 }
 
 async function scanNewLegislation(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: any,
+  supabase: SupabaseClient,
   entries: Array<{ title: string; link: string; summary: string }>,
   existingRefs: LegalRef[],
-  summary: any,
+  summary: UpdateSummary,
   detectedChanges: Array<{ law: string; change: string; confidence: string; action: string }>
 ): Promise<number> {
   try {
@@ -930,7 +938,7 @@ async function fetchPageText(url: string): Promise<string | null> {
 }
 
 function buildTelegramMessage(
-  summary: any,
+  summary: UpdateSummary,
   changes: Array<{ law: string; change: string; confidence: string; action: string }>
 ): string {
   const lines = [
@@ -1030,8 +1038,8 @@ async function sendFounderEmailDigest(
       subject: `📚 Legal digest · ${summary.changesDetected} changes${summary.errors > 0 ? ` · ${summary.errors} errors` : ''}`,
       html,
     });
-  } catch (e: any) {
-    console.error('[legal-updates] founder email failed:', e?.message);
+  } catch (e) {
+    console.error('[legal-updates] founder email failed:', errorMessage(e));
   }
 }
 

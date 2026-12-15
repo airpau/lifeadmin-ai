@@ -67,26 +67,28 @@ interface RotatingCaptionsLoaderProps {
  *   <RotatingCaptionsLoader active={scanning} variant="inline" />
  *   <RotatingCaptionsLoader active={generating} variant="card" heading="Drafting your letter" />
  */
-export default function RotatingCaptionsLoader({
-  active,
+export default function RotatingCaptionsLoader({ active, ...props }: RotatingCaptionsLoaderProps) {
+  if (!active) return null;
+  const captions = props.captions?.length ? props.captions : DEFAULT_LOADER_CAPTIONS;
+  return <ActiveCaptions key={`${captions.length}:${props.intervalMs ?? 3500}`} {...props} captions={captions} />;
+}
+
+function ActiveCaptions({
   captions = DEFAULT_LOADER_CAPTIONS,
   intervalMs = 3500,
   variant = 'inline',
   heading,
   className,
-}: RotatingCaptionsLoaderProps) {
+}: Omit<RotatingCaptionsLoaderProps, 'active'>) {
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
-    if (!active) return;
-    setIndex(0);
     const id = setInterval(() => {
       setIndex((prev) => (prev + 1) % captions.length);
     }, intervalMs);
     return () => clearInterval(id);
-  }, [active, captions.length, intervalMs]);
+  }, [captions.length, intervalMs]);
 
-  if (!active) return null;
   const current = captions[index % captions.length];
 
   if (variant === 'card') {

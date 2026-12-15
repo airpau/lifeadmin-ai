@@ -92,7 +92,7 @@ export default function NotFound() {
                 lineHeight: 1.25,
               }}
             >
-              We can't find that page.
+              We can&apos;t find that page.
             </h1>
             <p
               style={{

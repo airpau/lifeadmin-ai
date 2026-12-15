@@ -15,6 +15,7 @@
  * (sidebar, NotificationBell, banner stack) wraps it for free.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { useEffect, useState } from 'react';
 import AdminBackLink from '@/components/admin/AdminBackLink';
 
@@ -84,8 +85,8 @@ export default function AdminB2BPage() {
       setSignups(w.signups ?? []);
       setKeys(k.keys ?? []);
       setError(null);
-    } catch (e: any) {
-      setError(e?.message ?? 'Failed to load');
+    } catch (e) {
+      setError(errorMessage(e, 'Failed to load'));
     } finally {
       setLoading(false);
     }
@@ -123,8 +124,8 @@ export default function AdminB2BPage() {
       setMintName('');
       setMintEmail('');
       await refresh();
-    } catch (e: any) {
-      setError(e?.message ?? 'Mint failed');
+    } catch (e) {
+      setError(errorMessage(e, 'Mint failed'));
     } finally {
       setMinting(false);
     }

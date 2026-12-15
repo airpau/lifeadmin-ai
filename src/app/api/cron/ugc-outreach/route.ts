@@ -16,6 +16,9 @@
  * Template source: docs/marketing/templates/cron-ugc-outreach.md
  */
 
+import { messageText } from '../message-text';
+import { errorMessage } from '@/lib/error-message';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -63,14 +66,14 @@ export async function GET(req: NextRequest) {
       minEngagementRate: 0.04,
       limit: 25,
     });
-  } catch (scrapeErr: any) {
-    await logRun(supabase, 'scrape_failed', { error: scrapeErr?.message });
-    return NextResponse.json({ error: 'scrape_failed', message: scrapeErr?.message }, { status: 500 });
+  } catch (scrapeErr) {
+    await logRun(supabase, 'scrape_failed', { error: errorMessage(scrapeErr) });
+    return NextResponse.json({ error: 'scrape_failed', message: errorMessage(scrapeErr) }, { status: 500 });
   }
 
   // Filter out creators we've already contacted.
   const { data: existingRows } = await supabase.from('ugc_creators').select('handle');
-  const existingHandles = new Set((existingRows ?? []).map((r: any) => r.handle));
+  const existingHandles = new Set((existingRows ?? []).map((r) => r.handle));
   const fresh = creators.filter((c) => !existingHandles.has(c.handle));
 
   // Rank by fit score (engagement × relevance of their recent videos).
@@ -84,7 +87,7 @@ export async function GET(req: NextRequest) {
     .sort((a, b) => b.fitScore - a.fitScore)
     .slice(0, 10);
 
-  const drafts: any[] = [];
+  const drafts = [];
   const failures: Array<{ handle: string; message: string }> = [];
 
   for (const creator of scored) {
@@ -116,8 +119,8 @@ export async function GET(req: NextRequest) {
         continue;
       }
       drafts.push(data);
-    } catch (err: any) {
-      failures.push({ handle: creator.handle, message: err?.message ?? 'unknown' });
+    } catch (err) {
+      failures.push({ handle: creator.handle, message: errorMessage(err, 'unknown') });
     }
   }
 
@@ -169,10 +172,10 @@ Return the raw message text only. Start "Hi @${creator.handle} —" and sign off
     ],
   });
 
-  return (res.content[0] as any).text.trim();
+  return messageText(res).trim();
 }
 
-async function logRun(supabase: any, status: string, output: Record<string, unknown>) {
+async function logRun(supabase: SupabaseClient, status: string, output: Record<string, unknown>) {
   await supabase.from('agent_runs').insert({
     agent_name: 'cron-ugc-outreach',
     status,

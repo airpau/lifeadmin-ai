@@ -66,7 +66,7 @@ export async function GET() {
     .gte('created_at', monthStart.toISOString());
   const usageByKey = new Map<string, number>();
   for (const row of usage ?? []) {
-    const k = (row as any).key_id as string;
+    const k = row.key_id;
     usageByKey.set(k, (usageByKey.get(k) ?? 0) + 1);
   }
   const enriched = (keys ?? []).map((k) => ({
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.res;
 
-  let body: any;
+  let body: Record<string, unknown>;
   try {
     body = await request.json();
   } catch {
@@ -93,7 +93,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: '`name` is required' }, { status: 400 });
   }
   const t = tier ?? 'starter';
-  if (!TIER_LIMITS[t]) {
+  if (typeof t !== 'string' || !Object.hasOwn(TIER_LIMITS, t)) {
     return NextResponse.json({ error: `\`tier\` must be one of ${Object.keys(TIER_LIMITS).join(', ')}` }, { status: 400 });
   }
 
@@ -127,7 +127,7 @@ export async function PATCH(request: NextRequest) {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.res;
 
-  let body: any;
+  let body: Record<string, unknown>;
   try {
     body = await request.json();
   } catch {

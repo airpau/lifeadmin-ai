@@ -97,3 +97,5 @@ declare global {
     __paybackerGmailInit?: boolean
   }
 }
+
+export {}

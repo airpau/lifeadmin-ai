@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { mentionsRetiredFeature } from '@/lib/retired-features';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
@@ -645,18 +646,18 @@ export async function GET(request: NextRequest) {
       escalated: ticketsEscalated,
     });
 
-  } catch (err: any) {
+  } catch (err) {
     console.error(`[${AGENT_ID}] Fatal error:`, err);
 
     try {
       await supabase.from('business_log').insert({
         category: 'blocker',
         title: 'Support Agent Error',
-        content: `Riley encountered an error: ${err.message}`,
+        content: `Riley encountered an error: ${errorMessage(err)}`,
         created_by: AGENT_ID,
       });
     } catch {}
 
-    return NextResponse.json({ error: 'Internal server error', details: err.message }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error', details: errorMessage(err) }, { status: 500 });
   }
 }

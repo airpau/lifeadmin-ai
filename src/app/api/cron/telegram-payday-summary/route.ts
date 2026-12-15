@@ -62,7 +62,6 @@ export async function GET(request: NextRequest) {
   const now = new Date();
   const year = now.getFullYear();
   const month = now.getMonth() + 1;
-  const todayStr = now.toISOString().split('T')[0];
 
   // Look for income transactions in last 2 days
   const twoDaysAgo = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000).toISOString();
@@ -247,10 +246,10 @@ export async function GET(request: NextRequest) {
         return bestMatch;
       };
 
-      const unpaidBills = bills.filter((bill: any) => {
-        const expectedAmount = parseFloat(bill.expected_amount) || 0;
+      const unpaidBills = bills.filter((bill: { provider_name: string; expected_amount: number }) => {
+        const expectedAmount = parseFloat(String(bill.expected_amount)) || 0;
         const normBillKey = (bill.provider_name ?? '').toLowerCase().replace(/[^a-z0-9\\s]/g, '').trim();
-        for (const [key, mp] of manualPayments) {
+        for (const key of manualPayments.keys()) {
           if (normBillKey.includes(key) || key.includes(normBillKey.substring(0, Math.min(normBillKey.length, 8)))) {
             return false; // Paid manually
           }
@@ -278,7 +277,7 @@ export async function GET(request: NextRequest) {
       let matchedDealsCount = 0;
 
       if (activeSubs && activeSubs.length > 0) {
-        const subIds = activeSubs.map((s: any) => s.id);
+        const subIds = activeSubs.map((s) => s.id);
         const { data: comps } = await supabase
           .from('subscription_comparisons')
           .select('subscription_id, annual_saving, current_price')

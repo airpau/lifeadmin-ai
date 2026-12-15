@@ -15,9 +15,9 @@
  *   { success, synced, totalNewMessages, repliesDetected, disputes: [...] }
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { syncLinkedThread } from '@/lib/dispute-sync/sync-runner';
 
@@ -28,7 +28,7 @@ function admin() {
   );
 }
 
-async function getUserId(request: NextRequest): Promise<string | null> {
+async function getUserId(): Promise<string | null> {
   // Session cookie auth — Telegram bot calls syncLinkedThread() directly,
   // so this route never needs an out-of-band identity claim. Removed the
   // prior `Bearer user_<uuid>` fallback: it accepted any UUID without
@@ -41,8 +41,8 @@ async function getUserId(request: NextRequest): Promise<string | null> {
     {
       cookies: {
         get(name: string) { return cookieStore.get(name)?.value; },
-        set(_name: string, _value: string, _options: CookieOptions) {},
-        remove(_name: string, _options: CookieOptions) {},
+        set() {},
+        remove() {},
       },
     },
   );
@@ -51,8 +51,8 @@ async function getUserId(request: NextRequest): Promise<string | null> {
   return user?.id ?? null;
 }
 
-export async function POST(request: NextRequest) {
-  const userId = await getUserId(request);
+export async function POST() {
+  const userId = await getUserId();
   if (!userId) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

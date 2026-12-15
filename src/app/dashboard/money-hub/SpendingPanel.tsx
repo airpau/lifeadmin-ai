@@ -1,7 +1,8 @@
 'use client';
 
+import type { HubSnapshot } from './types';
 import { fmtNum } from '@/lib/format';
-import { Lock, FileText, BarChart3 } from 'lucide-react';
+import { Lock, BarChart3 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ChevronDown, ChevronUp, Search } from 'lucide-react';
@@ -84,7 +85,7 @@ function getCatMeta(key: string) {
   return { label: titleCaseCategory(key), icon: '📋', color: '#475569' };
 }
 
-export default function SpendingPanel({ data, isPro, refreshData, selectedMonth }: { data: any, isPro: boolean, refreshData: () => void, selectedMonth: string }) {
+export default function SpendingPanel({ data, isPro, refreshData, selectedMonth }: { data: HubSnapshot, isPro: boolean, refreshData: () => void, selectedMonth: string }) {
   const [drillCategory, setDrillCategory] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
@@ -92,7 +93,7 @@ export default function SpendingPanel({ data, isPro, refreshData, selectedMonth 
 
   const categories = data.spending.categories || [];
   const topMerchants = data.spending.topMerchants || [];
-  const totalSpent = data.spending?.totalSpent || categories.reduce((s: number, c: any) => s + c.total, 0);
+  const totalSpent = data.spending?.totalSpent || categories.reduce((s: number, c) => s + c.total, 0);
 
   return (
     <div className="card p-5 flex flex-col h-full">
@@ -133,7 +134,7 @@ export default function SpendingPanel({ data, isPro, refreshData, selectedMonth 
           {categories.length === 0 ? (
             <p className="text-sm text-slate-500">No categorised spend yet.</p>
           ) : (
-            (showAll ? categories : categories.slice(0, 8)).map((c: any) => {
+            (showAll ? categories : categories.slice(0, 8)).map((c) => {
               const meta = getCatMeta(c.category);
               const pct = totalSpent > 0 ? (c.total / totalSpent) * 100 : 0;
               // Refunds can net a category to zero or below; never draw a
@@ -187,7 +188,7 @@ export default function SpendingPanel({ data, isPro, refreshData, selectedMonth 
           ) : topMerchants.length === 0 ? (
             <p className="text-sm text-slate-500">No merchant data yet.</p>
           ) : (
-            topMerchants.slice(0, 5).map((m: any) => (
+            topMerchants.slice(0, 5).map((m) => (
               <div key={m.merchant} className="mb-2">
                 <div className="flex justify-between gap-2 text-sm mb-1">
                   <span className="text-slate-700 capitalize min-w-0 break-words">{m.merchant}</span>

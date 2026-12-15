@@ -158,8 +158,8 @@ describe('parseAtomFeed', () => {
 describe('fetchStatuteByUri — mocked fetch', () => {
   const realFetch = globalThis.fetch;
   before(() => {
-    globalThis.fetch = (async (input: any) => {
-      const url = typeof input === 'string' ? input : input?.url ?? '';
+    globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
+      const url = typeof input === 'string' ? input : 'url' in input ? input.url : '';
       if (url.endsWith('/data.xml')) {
         return new Response(FIXTURE_XML, {
           status: 200,
@@ -190,12 +190,10 @@ describe('fetchStatuteByUri — mocked fetch', () => {
 
   it('uses the supplied cache to dedupe repeat fetches', async () => {
     let calls = 0;
-    const counting: typeof fetch = (async (...args: Parameters<typeof fetch>) => {
+    const counting: typeof fetch = async () => {
       calls += 1;
-      return realFetch
-        ? new Response(FIXTURE_XML, { status: 200 })
-        : new Response(FIXTURE_XML, { status: 200 });
-    }) as typeof fetch;
+      return new Response(FIXTURE_XML, { status: 200 });
+    };
     globalThis.fetch = counting;
     const cache = new Map();
     const a = await fetchStatuteByUri(

@@ -48,7 +48,6 @@ function admin() {
 }
 
 const SETTLEMENT_LAG_DAYS = 3;
-const CHARGE_WINDOW_DAYS = 14;
 const MAX_PER_RUN = 200;
 
 function normalise(s: string | null | undefined): string {

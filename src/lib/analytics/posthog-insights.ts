@@ -83,11 +83,21 @@ type Creds = NonNullable<ReturnType<typeof getReadCreds>>;
 // Low-level query helpers
 // ---------------------------------------------------------------------------
 
+interface Insight {
+  result?: {
+    name?: string;
+    count?: number;
+    aggregated_value?: number;
+    data?: number[];
+    breakdown_value?: string;
+  }[];
+}
+
 async function postInsight(
   creds: Creds,
   kind: 'trend' | 'funnel',
   body: Record<string, unknown>,
-): Promise<any | null> {
+): Promise<Insight | null> {
   try {
     const res = await fetch(
       `${creds.host}/api/projects/${creds.projectId}/insights/${kind}/`,
@@ -115,7 +125,7 @@ async function postInsight(
 }
 
 /** Pull a scalar total out of a trend insight `result[0]`. */
-function trendScalar(json: any): number {
+function trendScalar(json: Insight | null): number {
   const series = json?.result?.[0];
   if (!series) return 0;
   if (typeof series.aggregated_value === 'number') return series.aggregated_value;
@@ -126,10 +136,10 @@ function trendScalar(json: any): number {
   return 0;
 }
 
-function parseFunnel(json: any, labels: string[]): FunnelStats | null {
+function parseFunnel(json: Insight | null, labels: string[]): FunnelStats | null {
   const result = json?.result;
   if (!Array.isArray(result) || result.length === 0) return null;
-  const steps = result.map((r: any, i: number) => ({
+  const steps = result.map((r, i) => ({
     name: r?.name || labels[i] || `Step ${i + 1}`,
     count: Number(r?.count ?? 0),
   }));
@@ -239,7 +249,7 @@ async function fetchTopPages(
   const result = json?.result;
   if (!Array.isArray(result)) return [];
   return result
-    .map((s: any) => ({
+    .map(s => ({
       url: String(s?.breakdown_value ?? '(unknown)'),
       views:
         typeof s?.aggregated_value === 'number'

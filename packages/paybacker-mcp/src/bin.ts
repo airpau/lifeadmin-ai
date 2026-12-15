@@ -71,7 +71,7 @@ async function readConfig(path: string): Promise<Record<string, unknown>> {
   try {
     const raw = await readFile(path, 'utf8');
     return raw.trim() ? JSON.parse(raw) : {};
-  } catch (e) {
+  } catch {
     throw new Error(`Existing config at ${path} is not valid JSON. Please fix it manually.`);
   }
 }

@@ -1,3 +1,4 @@
+import { errorMessage } from './lib/errors';
 import { agentRegistry } from './agents/registry';
 import { runAgent } from './agents/run-agent';
 import { checkOverdueGoals } from './learning/goals';
@@ -41,27 +42,6 @@ function getSupabase() {
 }
 
 /**
- * Check if an agent has pending work (new tasks, unprocessed feedback, etc.)
- * If they do, they should run even if their minimum interval hasn't elapsed
- */
-async function hasPendingWork(role: string): Promise<boolean> {
-  const sb = getSupabase();
-
-  const [tasks, feedback] = await Promise.all([
-    sb.from('agent_tasks')
-      .select('id', { count: 'exact', head: true })
-      .eq('assigned_to', role)
-      .in('status', ['pending', 'in_progress']),
-    sb.from('agent_feedback_events')
-      .select('id', { count: 'exact', head: true })
-      .eq('agent_role', role)
-      .eq('processed', false),
-  ]);
-
-  return (tasks.count || 0) > 0 || (feedback.count || 0) > 0;
-}
-
-/**
  * Check if any agent has created a task for another agent since the last check
  */
 async function checkForNewTasks(): Promise<string[]> {
@@ -94,8 +74,8 @@ async function executeAgent(role: string) {
     } else {
       console.error(`[Loop] ${role} failed: ${result.error}`);
     }
-  } catch (err: any) {
-    console.error(`[Loop] ${role} threw error:`, err.message);
+  } catch (err) {
+    console.error(`[Loop] ${role} threw error:`, errorMessage(err));
   } finally {
     runningAgents.delete(role);
     urgentQueue.delete(role);
@@ -116,7 +96,6 @@ export function triggerAgentNow(role: string) {
  * Main continuous loop - runs forever, cycling through agents
  */
 async function mainLoop() {
-  const startTime = Date.now();
   console.log('[Loop] Starting continuous agent loop...');
 
   while (true) {
@@ -181,8 +160,8 @@ async function maintenanceLoop() {
     try {
       console.log('[Maintenance] Checking overdue goals...');
       await checkOverdueGoals();
-    } catch (err: any) {
-      console.error('[Maintenance] Goals check failed:', err.message);
+    } catch (err) {
+      console.error('[Maintenance] Goals check failed:', errorMessage(err));
     }
   }
 }
@@ -196,8 +175,8 @@ async function cleanupLoop() {
     try {
       console.log('[Maintenance] Cleaning expired memories...');
       await cleanupExpiredMemories();
-    } catch (err: any) {
-      console.error('[Maintenance] Cleanup failed:', err.message);
+    } catch (err) {
+      console.error('[Maintenance] Cleanup failed:', errorMessage(err));
     }
   }
 }

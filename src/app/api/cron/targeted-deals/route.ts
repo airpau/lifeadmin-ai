@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { updateUserOpportunityScore } from '@/lib/opportunity-scoring';
@@ -148,9 +149,9 @@ export async function GET(request: NextRequest) {
           ?? 'Category offers turned off in notification preferences';
         results.push({ email: user.email, score: score.total, tier: score.tier, sent: false, reason });
       }
-    } catch (err: any) {
-      console.error(`Targeted deal error for ${user.email}:`, err.message);
-      results.push({ email: user.email, score: 0, tier: 'low', sent: false, reason: err.message });
+    } catch (err) {
+      console.error(`Targeted deal error for ${user.email}:`, errorMessage(err));
+      results.push({ email: user.email, score: 0, tier: 'low', sent: false, reason: errorMessage(err) });
     }
   }
 

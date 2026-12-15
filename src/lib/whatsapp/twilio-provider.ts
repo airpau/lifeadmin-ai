@@ -70,7 +70,6 @@ function sanitiseTemplateVar(raw: string): string {
   return raw
     .replace(/[\r\n]+/g, ' ')
     .replace(/\t+/g, ' ')
-    // eslint-disable-next-line no-control-regex
     .replace(/[\x00-\x08\x0B-\x1F\x7F]/g, '')
     .replace(/[ ]{2,}/g, ' ')
     .trim()

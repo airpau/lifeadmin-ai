@@ -84,10 +84,10 @@ export default function WaitlistForm() {
       capture('for_business_submit_success', {
         volume: form.expected_volume,
       });
-    } catch (err: any) {
-      setError(err?.message || 'Submission failed. Please try again.');
+    } catch (err) {
+      setError((err instanceof Error && err.message) || 'Submission failed. Please try again.');
       capture('for_business_submit_error', {
-        message: err?.message ?? 'unknown',
+        message: err instanceof Error ? err.message : 'unknown',
       });
     } finally {
       setSubmitting(false);

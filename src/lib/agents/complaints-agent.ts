@@ -1,5 +1,4 @@
 import Anthropic from '@anthropic-ai/sdk';
-import { AI_LETTER_DISCLAIMER } from '@/lib/legal-disclaimer';
 import { checkCitations, type CitationCheckResult } from './citation-guarantee';
 import { stripLetterFormatting } from './letter-formatting';
 export { stripLetterFormatting, stripMarkdownEmphasis, stripSenderAddressBlock, reorderHeaderToTop } from './letter-formatting';
@@ -420,7 +419,7 @@ Return a JSON object only — no prose, no markdown fences. Keys: letter, legalR
  * escape control characters that fall inside a string literal, then
  * retry. Cheap, deterministic, no extra dependency.
  */
-function parseLenientJson(raw: string): any {
+function parseLenientJson(raw: string): Pick<ComplaintOutput, 'letter'> & Partial<ComplaintOutput> {
   try {
     return JSON.parse(raw);
   } catch (firstErr) {

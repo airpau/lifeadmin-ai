@@ -32,8 +32,7 @@ import type {
   TimelineEntry,
 } from '@/lib/documents/packs/types';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 const PACK_DOC_COLUMNS = `${DOCUMENT_LIST_COLUMNS}, storage_path`;
 const PACK_DOC_COLUMNS_STAGE2 = `${DOCUMENT_LIST_COLUMNS_STAGE2}, storage_path`;

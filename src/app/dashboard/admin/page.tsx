@@ -59,7 +59,8 @@ interface AdminDeal {
 }
 
 interface MemberDetail {
-  profile: any;
+  profile: Pick<Member, 'full_name' | 'email' | 'created_at' | 'last_sign_in_at' | 'subscription_tier'
+    | 'founding_member' | 'founding_member_expires'> & { stripe_customer_id?: string | null };
   stats: Record<string, number>;
   subscriptions: Array<{ provider: string; amount: number; category: string; cycle: string; source: string; status: string }>;
   tasks: Array<{ id: string; type: string; title: string; status: string; created_at: string }>;
@@ -70,7 +71,6 @@ export default function AdminPage() {
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [selectedMember, setSelectedMember] = useState<MemberDetail | null>(null);
-  const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [meetingOpen, setMeetingOpen] = useState(false);
   const [tab, setTab] = useState<'overview' | 'members' | 'tickets' | 'leads' | 'ai_team'>('overview');
@@ -133,10 +133,10 @@ export default function AdminPage() {
   }, [supabase]);
 
   const loadMembers = async () => {
-    const res = await fetch('/api/admin/members', { credentials: 'include', cache: 'no-store' }).then(r => r.json());
+    const res: { members?: Member[] } = await fetch('/api/admin/members', { credentials: 'include', cache: 'no-store' }).then(r => r.json());
 
     if (res.members) {
-      setMembers(res.members.map((m: any) => ({
+      setMembers(res.members.map((m) => ({
         ...m,
         full_name: m.full_name || '',
         subscription_tier: m.subscription_tier || 'free',
@@ -154,7 +154,6 @@ export default function AdminPage() {
   };
 
   const loadMemberDetail = async (memberId: string) => {
-    setSelectedMemberId(memberId);
 
     const res = await fetch(`/api/admin/members?id=${memberId}`, { credentials: 'include', cache: 'no-store' }).then(r => r.json());
 
@@ -171,9 +170,11 @@ export default function AdminPage() {
       supabase.from('agent_runs').select('id, agent_type, model_name, status, created_at, input_tokens, output_tokens, estimated_cost').eq('user_id', memberId).order('created_at', { ascending: false }).limit(50),
     ]);
 
-    const subsList = subs.data || [];
-    const monthlySpend = subsList.reduce((sum, s: any) => {
-      const amt = parseFloat(s.amount) || 0;
+    const subsList: Array<{
+      provider_name: string; amount: number; category: string; billing_cycle: string; source: string; status: string;
+    }> = subs.data || [];
+    const monthlySpend = subsList.reduce((sum, s) => {
+      const amt = parseFloat(String(s.amount)) || 0;
       if (s.billing_cycle === 'yearly') return sum + amt / 12;
       if (s.billing_cycle === 'quarterly') return sum + amt / 3;
       return sum + amt;
@@ -181,9 +182,9 @@ export default function AdminPage() {
 
     const runsList = runs.data || [];
     // Use actual tracked cost if available, fall back to estimates
-    const actualCost = runsList.reduce((sum: number, r: any) => sum + (parseFloat(r.estimated_cost) || 0), 0);
-    const haikuCost = actualCost > 0 ? 0 : runsList.filter((r: any) => r.model_name?.includes('haiku')).length * 0.003;
-    const sonnetCost = actualCost > 0 ? 0 : runsList.filter((r: any) => r.model_name?.includes('sonnet')).length * 0.02;
+    const actualCost = runsList.reduce((sum: number, r) => sum + (parseFloat(r.estimated_cost) || 0), 0);
+    const haikuCost = actualCost > 0 ? 0 : runsList.filter((r) => r.model_name?.includes('haiku')).length * 0.003;
+    const sonnetCost = actualCost > 0 ? 0 : runsList.filter((r) => r.model_name?.includes('sonnet')).length * 0.02;
     const totalCost = actualCost > 0 ? actualCost : (haikuCost + sonnetCost);
 
     setSelectedMember({
@@ -191,12 +192,12 @@ export default function AdminPage() {
       stats: {
         total_subscriptions: subsList.length,
         monthly_spend: parseFloat(monthlySpend.toFixed(2)),
-        total_complaints: (tasks.data || []).filter((t: any) => t.type === 'complaint_letter').length,
-        total_cancellation_emails: (tasks.data || []).filter((t: any) => t.type === 'cancellation_email').length,
+        total_complaints: (tasks.data || []).filter((t) => t.type === 'complaint_letter').length,
+        total_cancellation_emails: (tasks.data || []).filter((t) => t.type === 'cancellation_email').length,
         total_agent_runs: runsList.length,
         estimated_api_cost: parseFloat(totalCost.toFixed(4)),
       },
-      subscriptions: subsList.map((s: any) => ({
+      subscriptions: subsList.map((s) => ({
         provider: s.provider_name,
         amount: s.amount,
         category: s.category,
@@ -693,7 +694,7 @@ export default function AdminPage() {
           <div className="card">
             <h3 className="text-slate-900 font-semibold mb-3">Task History ({selectedMember.tasks.length})</h3>
             <div className="space-y-1 max-h-60 overflow-y-auto">
-              {selectedMember.tasks.map((t: any) => (
+              {selectedMember.tasks.map((t) => (
                 <div key={t.id} className="flex items-center justify-between bg-slate-50/50 rounded-lg px-4 py-2 border border-slate-200/50 text-sm">
                   <div>
                     <span className="text-slate-900">{t.title}</span>

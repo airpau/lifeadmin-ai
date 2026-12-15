@@ -1,3 +1,4 @@
+import { errorMessage } from '../lib/errors';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
 import { config } from '../config';
@@ -79,8 +80,8 @@ Return ONLY a valid JSON object with the following schema:
         
         console.log(`[Meta-Agent] Inserted prompt improvement proposal for ${role}`);
       }
-    } catch (e: any) {
-      console.error(`[Meta-Agent] Error optimizing prompt for ${role}:`, e.message);
+    } catch (e) {
+      console.error(`[Meta-Agent] Error optimizing prompt for ${role}:`, errorMessage(e));
     }
   }
 }

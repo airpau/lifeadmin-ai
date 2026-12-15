@@ -89,9 +89,9 @@ Focus on the weakest metrics. If everything looks good, return an empty array.`,
   });
 
   const content = message.content[0];
-  let proposals: any[] = [];
+  let proposals = [];
   if (content.type === 'text') {
-    let raw = content.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    const raw = content.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     const match = raw.match(/\[[\s\S]*\]/);
     if (match) proposals = JSON.parse(match[0]);
   }

@@ -16,7 +16,7 @@ interface TicketData {
   status: string;
   assigned_to: string | null;
   source: string;
-  metadata: any;
+  metadata: Record<string, unknown> | null;
   message_count: number;
   created_at: string;
   updated_at: string;
@@ -51,26 +51,34 @@ export default function TicketList() {
   const [tickets, setTickets] = useState<TicketData[]>([]);
   const [selectedTicket, setSelectedTicket] = useState<TicketData | null>(null);
   const [messages, setMessages] = useState<TicketMessage[]>([]);
-  const [loading, setLoading] = useState(true);
   const [replyText, setReplyText] = useState('');
   const [sending, setSending] = useState(false);
   // Default to 'all' so the founder sees the full ticket history
   // (resolved + active) rather than an empty tab when the active
   // queue is short. Active-only is one click away in the dropdown.
-  const [filterStatus, setFilterStatus] = useState('');
-  const [filterPriority, setFilterPriority] = useState('');
+  const [filters, setFilters] = useState({ status: '', priority: '' });
+  const [loadedFilters, setLoadedFilters] = useState<typeof filters | null>(null);
+  const loading = filters !== loadedFilters;
+  const reloadTickets = () => setFilters({ ...filters });
 
-  const loadTickets = async () => {
-    setLoading(true);
+  useEffect(() => {
+    const controller = new AbortController();
     const params = new URLSearchParams();
-    if (filterStatus) params.set('status', filterStatus);
-    if (filterPriority) params.set('priority', filterPriority);
-
-    const res = await fetch(`/api/support/tickets?${params}`, { credentials: 'include' }).then(r => r.json());
-
-    if (res.tickets) setTickets(res.tickets);
-    setLoading(false);
-  };
+    if (filters.status) params.set('status', filters.status);
+    if (filters.priority) params.set('priority', filters.priority);
+    void fetch(`/api/support/tickets?${params}`, { credentials: 'include', signal: controller.signal })
+      .then(response => response.json())
+      .then(({ tickets }: { tickets?: TicketData[] }) => {
+        if (!controller.signal.aborted && tickets) setTickets(tickets);
+      })
+      .catch(error => {
+        if (!controller.signal.aborted) console.error('Could not load support tickets', error);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadedFilters(filters);
+      });
+    return () => controller.abort();
+  }, [filters]);
 
   const loadTicketDetail = async (ticket: TicketData) => {
     setSelectedTicket(ticket);
@@ -113,8 +121,6 @@ export default function TicketList() {
     if (res.ticket) setSelectedTicket(res.ticket);
   };
 
-  useEffect(() => { loadTickets(); }, [filterStatus, filterPriority]);
-
   // Stats
   const openCount = tickets.filter(t => ['open', 'in_progress', 'awaiting_reply'].includes(t.status)).length;
   const urgentCount = tickets.filter(t => t.priority === 'urgent' && ['open', 'in_progress', 'awaiting_reply'].includes(t.status)).length;
@@ -123,7 +129,7 @@ export default function TicketList() {
   if (selectedTicket) {
     return (
       <div>
-        <button onClick={() => { setSelectedTicket(null); loadTickets(); }} className="flex items-center gap-2 text-slate-500 hover:text-slate-900 mb-4 text-sm">
+        <button onClick={() => { setSelectedTicket(null); reloadTickets(); }} className="flex items-center gap-2 text-slate-500 hover:text-slate-900 mb-4 text-sm">
           <ArrowLeft className="h-4 w-4" /> Back to tickets
         </button>
 
@@ -259,8 +265,8 @@ export default function TicketList() {
       <div className="flex items-center gap-3 mb-4">
         <Filter className="h-4 w-4 text-slate-500" />
         <select
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
+          value={filters.status}
+          onChange={(e) => setFilters({ ...filters, status: e.target.value })}
           className="bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-900"
         >
           <option value="">All tickets</option>
@@ -272,8 +278,8 @@ export default function TicketList() {
           <option value="closed">Closed</option>
         </select>
         <select
-          value={filterPriority}
-          onChange={(e) => setFilterPriority(e.target.value)}
+          value={filters.priority}
+          onChange={(e) => setFilters({ ...filters, priority: e.target.value })}
           className="bg-slate-100 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-900"
         >
           <option value="">All priorities</option>
@@ -281,7 +287,7 @@ export default function TicketList() {
             <option key={p} value={p}>{p}</option>
           ))}
         </select>
-        <button onClick={loadTickets} className="text-slate-500 hover:text-slate-900">
+        <button onClick={reloadTickets} className="text-slate-500 hover:text-slate-900">
           <RefreshCw className="h-4 w-4" />
         </button>
       </div>

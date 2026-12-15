@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { templates, sendEmail, sendIntelligentUpdate } from '@/lib/email/marketing-automation';
@@ -189,8 +190,8 @@ export async function GET(request: NextRequest) {
       }
     });
 
-  } catch (err: any) {
+  } catch (err) {
     console.error('Marketing automation error:', err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

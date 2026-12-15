@@ -106,9 +106,7 @@ async function main(): Promise<void> {
 
   for (const row of rows) {
     // Sequential to avoid hammering remote hosts.
-    // eslint-disable-next-line no-await-in-loop
     const def = await probe(row.source_url, null);
-    // eslint-disable-next-line no-await-in-loop
     const ua = await probe(row.source_url, BROWSER_UA);
 
     let action: Verdict['action'] = 'keep_dead';
@@ -143,7 +141,6 @@ async function main(): Promise<void> {
 
     // Polite throttle — the dead URLs are a mix of regulators that
     // sometimes rate-limit aggressive scanning.
-    // eslint-disable-next-line no-await-in-loop
     await new Promise((r) => setTimeout(r, 400));
   }
 
@@ -175,7 +172,6 @@ async function main(): Promise<void> {
   let queued = 0;
   for (const v of recoverable) {
     const proposed_source_url = v.final_url_browser_ua ?? v.source_url;
-    // eslint-disable-next-line no-await-in-loop
     const { error: insErr } = await supabase.from('legal_ref_corrections').insert({
       ref_id: v.id,
       proposer: 'recover-url-dead-script',

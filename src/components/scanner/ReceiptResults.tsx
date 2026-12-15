@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -44,7 +45,7 @@ export default function ReceiptResults({ receipt, onAction }: ReceiptResultsProp
   const [provider, setProvider] = useState(receipt.provider_name || '');
   const [amount, setAmount] = useState(receipt.amount?.toString() || '');
   const [date, setDate] = useState(receipt.receipt_date || '');
-  const [receiptType, setReceiptType] = useState(receipt.receipt_type || 'receipt');
+  const receiptType = receipt.receipt_type || 'receipt';
 
   const lineItems = (receipt.extracted_data?.line_items as LineItem[]) || [];
   const referenceNumber = (receipt.extracted_data?.reference_number as string) || null;
@@ -86,8 +87,7 @@ export default function ReceiptResults({ receipt, onAction }: ReceiptResultsProp
           {receipt.image_url ? (
             <a href={receipt.image_url} target="_blank" rel="noopener noreferrer" className="block">
               <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 relative group">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
+                <Image unoptimized fill
                   src={receipt.image_url}
                   alt="Receipt"
                   className="w-full h-full object-cover"

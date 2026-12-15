@@ -29,6 +29,38 @@ import ScanWindowNotice, { type ScanWindowNoticeData } from '@/components/scanne
 import { isAtLeastPro, TIER_PRICE_GBP } from '@/lib/tier-rank';
 import { normalizeTier, tierDisplayName } from '@/lib/tier-utils';
 
+type PriceAlert = React.ComponentProps<typeof PriceIncreaseCard>['alert'] & {
+  dispute_classification?: 'disputable' | 'track_only' | 'unknown';
+  category?: string | null;
+};
+
+interface PendingTask {
+  id: string;
+  created_at: string;
+  provider_name: string | null;
+  type: string;
+  title: string;
+  description: string | null;
+  disputed_amount: number | null;
+  _groupCount: number;
+  _groupTotal: number;
+  _groupIds: string[];
+}
+
+type InboxFinding = ScanOpportunity & {
+  type: string; title: string; description: string; suggestedAction: string;
+};
+
+interface ConversionWindow extends Window {
+  AWIN?: { Tracking?: {
+    Sale?: {
+      amount: string; orderRef: string; parts: string; voucher: string;
+      currency: string; channel: string; customerAcquisition: string;
+    };
+    saleSubmit?: () => void;
+  } };
+}
+
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [partialData, setPartialData] = useState(false);
@@ -47,7 +79,7 @@ export default function DashboardPage() {
   // to 'pro' for the trial window. Used for the WhatsApp Pocket Agent
   // gate so trial Pros (who pass `canUseWhatsApp`) actually see the CTA.
   const [effectiveTier, setEffectiveTier] = useState('free');
-  const [pendingTasks, setPendingTasks] = useState<any[]>([]);
+  const [pendingTasks, setPendingTasks] = useState<PendingTask[]>([]);
   // Pocket Agent connection state — null until loaded so the card
   // doesn't flash. Card hides if either telegram or whatsapp is
   // already connected, otherwise shows two CTAs (WhatsApp Pro-only).
@@ -59,7 +91,7 @@ export default function DashboardPage() {
   const [taskFilter, setTaskFilter] = useState('all');
   const [trialDaysLeft, setTrialDaysLeft] = useState<number | null>(null);
   const [trialExpired, setTrialExpired] = useState(false);
-  const [priceAlerts, setPriceAlerts] = useState<any[]>([]);
+  const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>([]);
   const [showAllTasks, setShowAllTasks] = useState(false);
   const [comparisonDeals, setComparisonDeals] = useState<Array<{ subscriptionName: string; currentPrice: number; dealProvider: string; dealPrice: number; annualSaving: number; dealUrl: string; category: string }>>([]);
   const [emailConnected, setEmailConnected] = useState(false);
@@ -68,7 +100,7 @@ export default function DashboardPage() {
   const [showAllFindings, setShowAllFindings] = useState(false);
   const [emailScanning, setEmailScanning] = useState(false);
   const [emailScanResults, setEmailScanResults] = useState<number | null>(null);
-  const [emailOpportunities, setEmailOpportunities] = useState<any[]>([]);
+  const [emailOpportunities, setEmailOpportunities] = useState<InboxFinding[]>([]);
   // Inline completion banner for the Scan-now button. Founders reported
   // "spins and items don't update — is it working?" when the count was
   // unchanged (30 → 30). The spinner stopping is too quiet a signal.
@@ -165,8 +197,8 @@ export default function DashboardPage() {
   useEffect(() => {
     if (searchParams.get('signup') === '1') {
       // Meta Pixel Lead event
-      if (typeof (window as any).fbq === 'function') {
-        (window as any).fbq('track', 'Lead');
+      if (typeof window.fbq === 'function') {
+        window.fbq('track', 'Lead');
       }
       const ref = sessionStorage.getItem('awin_ref') || '';
       const awc = sessionStorage.getItem('awin_awc') || '';
@@ -179,7 +211,7 @@ export default function DashboardPage() {
       const fire = () => {
         if (fired) return;
         fired = true;
-        const w = window as any;
+        const w: ConversionWindow = window;
         w.AWIN = w.AWIN || {};
         w.AWIN.Tracking = w.AWIN.Tracking || {};
         w.AWIN.Tracking.Sale = {
@@ -194,7 +226,7 @@ export default function DashboardPage() {
         }
       };
       const poll = () => {
-        const w = window as any;
+        const w: ConversionWindow = window;
         if (typeof w.AWIN?.Tracking?.saleSubmit === 'function' || attempts >= 40) { fire(); }
         else { attempts++; setTimeout(poll, 250); }
       };
@@ -239,15 +271,15 @@ export default function DashboardPage() {
             const orderRef = data.subscriptionId ? `sub-${data.subscriptionId}` : (savedCheckout?.orderRef || `conversion-${tier}-${Date.now()}`);
 
             // Meta Pixel Purchase event
-            if (typeof (window as any).fbq === 'function') {
-              (window as any).fbq('track', 'Purchase', {
+            if (typeof window.fbq === 'function') {
+              window.fbq('track', 'Purchase', {
                 value: parseFloat(amount),
                 currency: 'GBP',
               });
             }
 
             // Push to dataLayer for GTM/Awin
-            const w = window as any;
+            const w: ConversionWindow = window;
             w.dataLayer = w.dataLayer || [];
             w.dataLayer.push({ event: 'OrderReference', value: orderRef });
             w.dataLayer.push({ event: 'TotalOrderValue', value: amount });
@@ -413,7 +445,7 @@ export default function DashboardPage() {
 
         const scanFindings = findings.data;
         if (scanFindings && scanFindings.length > 0) {
-          const mapped = scanFindings.map((f: any) => {
+          const mapped = scanFindings.map((f) => {
             const meta = f.metadata || {};
             return {
               id: f.id,
@@ -444,7 +476,7 @@ export default function DashboardPage() {
             .order('created_at', { ascending: false })
             .limit(30);
           if (savedOpps && savedOpps.length > 0) {
-            const mapped = savedOpps.filter(t => !mentionsRetiredFeature([t.title, t.description].join(' '))).map((t: any) => {
+            const mapped = savedOpps.filter(t => !mentionsRetiredFeature([t.title, t.description].join(' '))).map((t) => {
               const parsed = (() => { try { return JSON.parse(t.description || '{}'); } catch { return {}; } })();
               return {
                 id: t.id,
@@ -485,26 +517,26 @@ export default function DashboardPage() {
         // the date passes. Surface the count separately so the user
         // knows how many are hidden.
         const nowMs = Date.now();
-        const allRaw = (userTasks.data || []).filter((t: any) =>
+        const allRaw = (userTasks.data || []).filter((t) =>
           !((t.provider_name || '').toLowerCase().includes('paybacker')) && !mentionsRetiredFeature([t.title, t.description].join(' '))
         );
-        const snoozedCount = allRaw.filter((t: any) =>
+        const snoozedCount = allRaw.filter((t) =>
           t.snooze_until && new Date(t.snooze_until).getTime() > nowMs
         ).length;
         setSnoozedTaskCount(snoozedCount);
-        const cleanTasks = allRaw.filter((t: any) =>
+        const cleanTasks = allRaw.filter((t) =>
           !t.snooze_until || new Date(t.snooze_until).getTime() <= nowMs
         );
-        const taskGroups = new Map<string, any>();
+        const taskGroups = new Map<string, PendingTask>();
         for (const t of cleanTasks) {
           const key = `${(t.provider_name || '').toLowerCase()}::${(t.type || '').toLowerCase()}`;
           const cur = taskGroups.get(key);
           if (!cur) {
-            taskGroups.set(key, { ...t, _groupIds: [t.id], _groupCount: 1, _groupTotal: parseFloat(t.disputed_amount) || 0 });
+            taskGroups.set(key, { ...t, _groupIds: [t.id], _groupCount: 1, _groupTotal: Number(t.disputed_amount) || 0 });
           } else {
             cur._groupIds.push(t.id);
             cur._groupCount += 1;
-            cur._groupTotal += parseFloat(t.disputed_amount) || 0;
+            cur._groupTotal += Number(t.disputed_amount) || 0;
           }
         }
         setPendingTasks(Array.from(taskGroups.values()).sort((a, b) =>
@@ -587,12 +619,12 @@ export default function DashboardPage() {
       // opportunity list is built — but the depth notice only exists in
       // the response, so we parse for that. `scanWindowNotice` is null on
       // paid tiers, so this is a no-op for anyone who is paying.
-      const scanBodies = await Promise.all(
+      const scanBodies: Array<{ scanWindowNotice?: ScanWindowNoticeData } | null> = await Promise.all(
         results.map((r) => (r && r.ok ? r.json().catch(() => null) : Promise.resolve(null)))
       );
       const cappedNotice = scanBodies
-        .map((b: any) => b?.scanWindowNotice)
-        .find((n: any) => n && typeof n.headline === 'string') as ScanWindowNoticeData | undefined;
+        .map((b) => b?.scanWindowNotice)
+        .find((n) => n && typeof n.headline === 'string') as ScanWindowNoticeData | undefined;
 
       // Always refresh state from the canonical tables, regardless of
       // per-endpoint success. Fixes the "scan-now button doesn't seem
@@ -640,7 +672,7 @@ export default function DashboardPage() {
           .limit(50),
       ]);
 
-      const mapped = (scanFindings ?? []).map((f: any) => {
+      const mapped = (scanFindings ?? []).map((f) => {
         const meta = f.metadata || {};
         return {
           id: f.id,
@@ -667,26 +699,26 @@ export default function DashboardPage() {
       // filter, same provider+type grouping.
       if (refreshedTasks) {
         const nowMs = Date.now();
-        const allRaw = refreshedTasks.filter((t: any) =>
+        const allRaw = refreshedTasks.filter((t) =>
           !((t.provider_name || '').toLowerCase().includes('paybacker')) && !mentionsRetiredFeature([t.title, t.description].join(' '))
         );
-        const snoozedCount = allRaw.filter((t: any) =>
+        const snoozedCount = allRaw.filter((t) =>
           t.snooze_until && new Date(t.snooze_until).getTime() > nowMs
         ).length;
         setSnoozedTaskCount(snoozedCount);
-        const cleanTasks = allRaw.filter((t: any) =>
+        const cleanTasks = allRaw.filter((t) =>
           !t.snooze_until || new Date(t.snooze_until).getTime() <= nowMs
         );
-        const taskGroups = new Map<string, any>();
+        const taskGroups = new Map<string, PendingTask>();
         for (const t of cleanTasks) {
           const key = `${(t.provider_name || '').toLowerCase()}::${(t.type || '').toLowerCase()}`;
           const cur = taskGroups.get(key);
           if (!cur) {
-            taskGroups.set(key, { ...t, _groupIds: [t.id], _groupCount: 1, _groupTotal: parseFloat(t.disputed_amount) || 0 });
+            taskGroups.set(key, { ...t, _groupIds: [t.id], _groupCount: 1, _groupTotal: Number(t.disputed_amount) || 0 });
           } else {
             cur._groupIds.push(t.id);
             cur._groupCount += 1;
-            cur._groupTotal += parseFloat(t.disputed_amount) || 0;
+            cur._groupTotal += Number(t.disputed_amount) || 0;
           }
         }
         setPendingTasks(Array.from(taskGroups.values()).sort((a, b) =>
@@ -805,8 +837,8 @@ export default function DashboardPage() {
   const buildDisputeRow = (a: typeof priceAlerts[number]): ActionRow & { classification: 'disputable' | 'track_only' | 'unknown'; hook: string | null } => {
     const impact = priceAlertAnnualImpact(a);
     const merchant = cleanMerchantName(a.merchant_name || 'Provider');
-    const pct = (parseFloat(a.increase_pct) || 0).toFixed(1);
-    const classification = (a.dispute_classification as 'disputable' | 'track_only' | 'unknown') || 'unknown';
+    const pct = (Number(a.increase_pct) || 0).toFixed(1);
+    const classification = a.dispute_classification || 'unknown';
     const hook = disputeWinnabilityHook(a.category);
     return {
       key: `price-${a.id}`,
@@ -1423,7 +1455,7 @@ export default function DashboardPage() {
               <ScanWindowNotice notice={scanWindowNotice} compact />
               {emailOpportunities.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-                  {emailOpportunities.slice(0, showAllFindings ? undefined : 5).map((opp: any, i: number) => (
+                  {emailOpportunities.slice(0, showAllFindings ? undefined : 5).map((opp, i: number) => (
                     <div
                       key={opp.id || i}
                       style={{

@@ -7,6 +7,7 @@
  * footer, button styling) with every other Paybacker email.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { resend, FROM_EMAIL, REPLY_TO } from '@/lib/resend';
 import { fmtGBP } from '@/lib/spending';
 import {
@@ -342,8 +343,8 @@ export async function sendWeeklyDigestEmail(
       html,
     });
     return true;
-  } catch (err: any) {
-    console.error(`[weekly-digest] Failed to send to ${email}:`, err.message);
+  } catch (err) {
+    console.error(`[weekly-digest] Failed to send to ${email}:`, errorMessage(err));
     return false;
   }
 }

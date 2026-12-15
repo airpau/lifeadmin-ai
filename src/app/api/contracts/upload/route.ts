@@ -43,7 +43,6 @@ export async function POST(request: NextRequest) {
   }
 
   // Upload to private contracts bucket
-  const ext = file.name.split('.').pop() || 'bin';
   const storagePath = `${user.id}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
 
   const { data: upload, error: uploadError } = await supabase.storage
@@ -114,13 +113,13 @@ Set terms to null if not found. For unfair_clauses, flag anything one-sided, hid
     return NextResponse.json({ error: 'Unexpected response from AI' }, { status: 500 });
   }
 
-  let raw = content.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const raw = content.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
     return NextResponse.json({ error: 'Could not parse contract analysis' }, { status: 500 });
   }
 
-  let result: any;
+  let result: Record<string, unknown>;
   try {
     result = JSON.parse(jsonMatch[0]);
   } catch {
@@ -164,7 +163,7 @@ Set terms to null if not found. For unfair_clauses, flag anything one-sided, hid
 
   // If linked to a subscription, sync extracted data back
   if (subscriptionId && extraction) {
-    const syncFields: any = {};
+    const syncFields: Record<string, unknown> = {};
     if (result.contract_start_date) syncFields.contract_start_date = result.contract_start_date;
     if (result.contract_end_date) syncFields.contract_end_date = result.contract_end_date;
     if (result.minimum_term) {

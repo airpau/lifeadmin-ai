@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -30,11 +31,11 @@ export async function GET(request: NextRequest) {
       railway: healthRes,
       learning: learningRes,
     });
-  } catch (err: any) {
+  } catch (err) {
     return NextResponse.json({
       railway: null,
       learning: null,
-      error: err.message,
+      error: errorMessage(err),
     });
   }
 }

@@ -79,15 +79,15 @@ export interface ChecklistItemDef<P> {
   hint: string;
   required: boolean;
   /** Does this selected document count towards the item? */
-  match?: (doc: PackDocument, ctx: PackContext<P>) => boolean;
+  match?(doc: PackDocument, ctx: PackContext<P>): boolean;
   /**
    * Optional rule over the matching documents (for example "a statement
    * for each of the last three months"). Default: found when at least
    * one document matches.
    */
-  assess?: (matching: PackDocument[], ctx: PackContext<P>) => { found: boolean; detail?: string | null };
+  assess?(matching: PackDocument[], ctx: PackContext<P>): { found: boolean; detail?: string | null };
   /** For items met by something other than vault documents (dispute letters). */
-  fromContext?: (ctx: PackContext<P>) => { found: boolean; count: number; detail?: string | null };
+  fromContext?(ctx: PackContext<P>): { found: boolean; count: number; detail?: string | null };
 }
 
 export interface ChecklistResult {
@@ -135,8 +135,8 @@ export interface PackDefinition<P> {
   autoSelect(candidates: PackDocument[], ctx: PackContext<P>): PackDocument[];
   checklist: ChecklistItemDef<P>[];
   /** Bundle order. Default: oldest first. */
-  sort?: (a: PackDocument, b: PackDocument, ctx: PackContext<P>) => number;
-  summary?: (selected: PackDocument[], ctx: PackContext<P>) => SummarySection[];
+  sort?(a: PackDocument, b: PackDocument, ctx: PackContext<P>): number;
+  summary?(selected: PackDocument[], ctx: PackContext<P>): SummarySection[];
   /** True when the index should carry a timeline (dispute evidence). */
   timeline?: boolean;
   /** Include the CSV register in the ZIP (tax year pack). */
@@ -146,5 +146,4 @@ export interface PackDefinition<P> {
 }
 
 /** Erased form used by the registry and engine. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type AnyPackDefinition = PackDefinition<any>;
+export type AnyPackDefinition = PackDefinition<unknown>;

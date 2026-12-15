@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -48,8 +49,8 @@ export async function GET(request: NextRequest) {
         headers: { 'Content-Type': 'text/html' },
       });
     }
-  } catch (err: any) {
-    return new NextResponse(`<html><body style="background:#020617;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="text-align:center;"><h1 style="color:#ef4444;">Error</h1><p style="color:#94a3b8;">${err.message}</p><p style="color:#475569;font-size:11px;">Auth code: ${code}</p></div></body></html>`, {
+  } catch (err) {
+    return new NextResponse(`<html><body style="background:#020617;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;"><div style="text-align:center;"><h1 style="color:#ef4444;">Error</h1><p style="color:#94a3b8;">${errorMessage(err)}</p><p style="color:#475569;font-size:11px;">Auth code: ${code}</p></div></body></html>`, {
       headers: { 'Content-Type': 'text/html' },
     });
   }

@@ -28,8 +28,7 @@ import {
   type PriceRiseFinding,
 } from '@/lib/documents/price-rise';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 /** How far back the watch reads: a little over two years. */
 const LOOKBACK_DAYS = 800;
