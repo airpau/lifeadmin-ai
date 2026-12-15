@@ -1,3 +1,4 @@
+import { classify } from '@/lib/email/classify';
 import { errorMessage } from '@/lib/error-message';
 import { OAuthRefreshError } from '@/lib/email/oauth-refresh-error';
 import { fetchWithRetry, mapWithConcurrency } from '@/lib/email/fetch-retry';
@@ -175,6 +176,7 @@ async function fetchEmailDetail(accessToken: string, messageId: string, deadline
 }
 
 export interface Opportunity {
+  verifiedCharge?: boolean;
   id: string;
   emailId: string;
   correspondenceType?: string | null;
@@ -302,6 +304,7 @@ export async function scanEmailsForOpportunities(
      * the route can save findings without moving the mailbox's cursor.
      */
     fetchDeadlineAt?: number;
+    onClassify?: () => Promise<void>;
   }
 ): Promise<{ opportunities: Opportunity[]; emailsFound: number; emailsScanned: number; cacheHits?: number; partial?: boolean }> {
   const deadlineAt = options?.fetchDeadlineAt;
@@ -397,6 +400,7 @@ export async function scanEmailsForOpportunities(
   );
   const failedDetails = details.filter((d) => d.status === 'rejected').length;
   if (failedDetails > 0) {
+    partial = true;
     console.warn(`[gmail] ${failedDetails}/${emailsToScan.length} message fetches failed after retries`);
   }
 
@@ -404,23 +408,27 @@ export async function scanEmailsForOpportunities(
     .filter((r): r is PromiseFulfilledResult<EmailData> => r.status === 'fulfilled')
     .map((r) => r.value);
 
+  if (failedDetails && !fulfilledEmails.length) throw new Error('Could not read Gmail messages.');
+
   // Cheap regex pre-filter — drop emails whose subject+snippet don't contain
   // any of the obvious financial keywords. The Gmail queries already filter
   // by sender/subject keyword but this catches stragglers (e.g. unrelated
   // marketing emails from financial brands) before they hit Claude.
   const { isLikelyFinancialEmail, buildCacheKey } = await import('@/lib/email-scan-prefilter');
   const preFiltered = fulfilledEmails.filter((e) =>
-    isLikelyFinancialEmail(e.subject, `${e.snippet} ${e.body?.slice(0, 200) || ''}`)
+    isLikelyFinancialEmail(e.subject, e.snippet + ' ' + e.body.slice(0, 200))
+    || /\b(receipt|trial|renews?|cancellation|cancelled|refund|complaint|deadlock|final response|price change|tariff|contract|expires?)\b/i.test(e.subject)
   );
   console.log(`[gmail] Pre-filter: ${fulfilledEmails.length} → ${preFiltered.length} emails after regex screen`);
 
-  // Cache lookup — for any email whose (sender|subject) hash already has a
+  // Include message identity: monthly receipts often have identical subjects
+  // but new prices and due dates. For a message that already has a
   // recent classification, skip Claude. We still include cached opportunities
   // in the result. Cache misses go through Claude as normal.
   let cacheHits = 0;
   const cachedOpportunities: Opportunity[] = [];
   let emails = preFiltered;
-  if (options?.userId) {
+  if (options?.userId && preFiltered.length) {
     try {
       const { createClient } = await import('@supabase/supabase-js');
       const cacheAdmin = createClient(
@@ -429,7 +437,7 @@ export async function scanEmailsForOpportunities(
       );
       const senderOf = (e: EmailData) => (e.from || '').replace(/^.*<([^>]+)>.*$/, '$1');
       const keyed = await Promise.all(
-        preFiltered.map(async (e) => ({ email: e, key: await buildCacheKey(senderOf(e), e.subject) }))
+        preFiltered.map(async (e) => ({ email: e, key: await buildCacheKey(senderOf(e), e.subject + '|' + e.id) }))
       );
       const allKeys = keyed.map((k) => k.key);
       if (allKeys.length > 0) {
@@ -463,397 +471,44 @@ export async function scanEmailsForOpportunities(
     }
   }
 
-  // Use Claude Haiku to analyse the emails (cost-efficient for categorisation)
-  const { default: Anthropic } = await import('@anthropic-ai/sdk');
-  const { logClaudeCall } = await import('@/lib/claude-rate-limit');
-  const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-  const SCAN_MODEL = 'claude-haiku-4-5-20251001';
-  const allOpportunities: Opportunity[] = [];
-
-  // Group emails by sender for efficient analysis
-  const senderMap = new Map<string, { from: string; subjects: string[]; snippets: string[]; dates: string[]; bodies: string[]; emailIds: string[] }>();
-  for (const e of emails) {
-    const sender = (e.from || '').toLowerCase().replace(/<[^>]+>/, '').trim();
-    const key = sender.substring(0, 50);
-    if (!senderMap.has(key)) {
-      senderMap.set(key, { from: e.from, subjects: [], snippets: [], dates: [], bodies: [], emailIds: [] });
-    }
-    const group = senderMap.get(key)!;
-    group.subjects.push(e.subject);
-    group.snippets.push(e.snippet);
-    group.dates.push(e.date);
-    group.bodies.push((e.body || '').substring(0, 500));
-    group.emailIds.push(e.id);
+  if (!emails.length) {
+    return { opportunities: cachedOpportunities, emailsFound: allMessages.length, emailsScanned: fulfilledEmails.length, cacheHits, partial };
   }
 
-  // Build compact summary grouped by sender — include multiple body excerpts for date/amount extraction
-  const senderSummary = Array.from(senderMap.entries())
-    .map(([, group], i) => {
-      const recentSubjects = group.subjects.slice(0, 8).join(' | ');
-      const recentSnippets = group.snippets.slice(0, 3).join('\n  ');
-      const recentBodies = group.bodies.slice(0, 3).join('\n  ');
-      return `--- Provider ${i + 1} (${group.emailIds.length} emails) ---\nFrom: ${group.from}\nRecent subjects: ${recentSubjects}\nSnippets:\n  ${recentSnippets}\nBody excerpts:\n  ${recentBodies}\nDates: ${group.dates.slice(0, 5).join(', ')}\nEmail ID: ${group.emailIds[0]}`;
-    })
-    .join('\n\n');
+  const parsed = await classify(emails, 'gmail', options);
 
-  console.log(`[gmail] Grouped ${emails.length} emails into ${senderMap.size} unique senders. Summary: ${senderSummary.length} chars`);
-
-  // If summary is too long, truncate to fit within token limits
-  const truncatedSummary = senderSummary.length > 400000 ? senderSummary.substring(0, 400000) : senderSummary;
-
-  logClaudeCall({
-    userId: 'gmail-scan',
-    route: '/api/gmail/scan (lib/gmail)',
-    model: SCAN_MODEL,
-    estimatedInputTokens: Math.round(truncatedSummary.length / 4) + 1000,
-    estimatedOutputTokens: 4000,
-  });
-
-  try {
-    const today = new Date().toISOString().split('T')[0];
-    // If everything came from cache, skip the Claude call entirely.
-    if (emails.length === 0 && cachedOpportunities.length > 0) {
-      console.log('[gmail] All emails served from cache — skipping Claude call');
-      allOpportunities.push(...cachedOpportunities);
-      return { opportunities: allOpportunities, emailsFound: allMessages.length, emailsScanned: fulfilledEmails.length, cacheHits, partial };
-    }
-    const message = await anthropic.messages.create({
-      model: SCAN_MODEL,
-      max_tokens: 8192,
-    system: `You are a UK consumer finance analyst scanning a user's inbox. Your job is to find EVERY financial opportunity. Today's date: ${today}.
-
-## PRIORITY DETECTION CATEGORIES (extract dates and amounts wherever possible)
-
-### 1. DEAL EXPIRATIONS & CONTRACT ENDINGS (highest value)
-Look for: "contract end", "deal ending", "out of contract", "minimum term ending", "fixed rate ending", "renewal date", "expires", "auto-renew", "your deal", "tariff ending"
-- Extract the EXACT END DATE if mentioned (e.g. "your deal ends on 15 March 2026" → contractEndDate: "2026-03-15")
-- If already expired or ending within 30 days → confidence: 95, suggestedAction: "switch_deal"
-- If ending within 90 days → confidence: 85, suggestedAction: "switch_deal"
-- Common patterns: broadband contracts (18/24 month), energy fixed tariffs, mobile contracts, insurance policies
-
-### 2. UPCOMING PAYMENTS & BILLS
-Look for: "payment due", "amount due", "will be charged", "direct debit", "next payment", "your bill", "billing date", amounts like "£XX.XX"
-- Extract EXACT AMOUNT (e.g. "Your next bill is £45.99" → paymentAmount: 45.99)
-- Extract PAYMENT DATE if mentioned (e.g. "due on 1st April" → nextPaymentDate: "2026-04-01")
-- Extract FREQUENCY from context (monthly direct debit → "monthly", annual renewal → "yearly")
-
-### 3. PRICE INCREASES (dispute opportunity)
-Look for: "price increase", "new prices from", "going up", "increasing by", "tariff change", "April price rise", "CPI", "RPI + 3.9%"
-- Extract OLD and NEW amounts if both mentioned (e.g. "from £30 to £34" → previousAmount: 30, paymentAmount: 34)
-- Extract INCREASE DATE (e.g. "from 1 April 2026" → priceChangeDate: "2026-04-01")
-- These are HIGH VALUE — users can often negotiate or switch. UK Consumer Rights Act 2015 s.62 on unfair terms.
-
-### 4. UNKNOWN SUBSCRIPTIONS (from receipts, renewal and trial messages)
-Look for: recurring emails from services that charge (newsletters with premium tiers, apps, cloud storage, gaming, SaaS tools, meal kits, beauty boxes)
-- If same sender appears regularly with billing/receipt/payment subjects → likely active subscription
-- Extract amount if visible in any email body
-
-### 5. STANDARD DETECTION (as before)
-- Streaming/software/fitness subscriptions → review if still needed
-- Energy/broadband/mobile from known providers → switching opportunity
-- Insurance emails → renewal comparison
-- Airline emails → flight delay compensation (UK261, up to £520)
-- Bank/lender emails → rate monitoring
-- Council/HMRC emails → tax challenge opportunity
-- Debt collector emails → dispute citing Consumer Credit Act 1974
-
-## DATA EXTRACTION RULES
-- ALWAYS try to extract amounts: look for £ signs, "GBP", numbers near "payment", "bill", "charge", "price", "cost", "fee", "premium"
-- ALWAYS try to extract dates: look for DD/MM/YYYY, "1st January", "March 2026", "next month", relative dates
-- For relative dates, calculate from today (${today})
-- If a subject says "Your March 2026 bill - £45.99" → paymentAmount: 45.99, paymentFrequency: "monthly"
-- If body mentions "£9.99/month" → paymentAmount: 9.99, paymentFrequency: "monthly"
-
-## OUTPUT FORMAT
-Return a JSON array. Each entry:
-{
-  "id": "opp_1",
-  "emailId": "the_email_id",
-  "type": "subscription|utility_bill|renewal|insurance|loan|overcharge|refund_opportunity|flight_delay|debt_dispute|tax_rebate|price_increase|forgotten_subscription|upcoming_payment|deal_expiry|bill|contract|dispute_response|cancellation_confirmation|trial_expiry|insurance_renewal|dd_advance_notice|government",
-  "category": "streaming|software|fitness|broadband|mobile|utility|insurance|loan|credit_card|mortgage|council_tax|transport|food|shopping|gambling|other",
-  "title": "short actionable title max 80 chars",
-  "description": "2-3 sentences: what was found, exact dates/amounts, what user should do, UK consumer rights if relevant",
-  "amount": 0,
-  "confidence": 70,
-  "provider": "Clean Company Name",
-  "detected": "${today}",
-  "status": "new",
-  "suggestedAction": "track|cancel|switch_deal|dispute|claim_refund|claim_compensation|monitor",
-  "contractEndDate": "YYYY-MM-DD or null",
-  "nextPaymentDate": "YYYY-MM-DD or null",
-  "paymentAmount": 45.99,
-  "previousAmount": null,
-  "priceChangeDate": "YYYY-MM-DD or null",
-  "paymentFrequency": "monthly|quarterly|yearly|one-time|null",
-  "accountNumber": "reference if found or null",
-  "urgency": "immediate|soon|routine",
-  "correspondenceType": "acknowledgement|rejection|resolution|escalation|holding_reply|null"
-}
-
-urgency values:
-- "immediate": deal expired, payment overdue, price increase imminent (within 14 days)
-- "soon": contract ending within 90 days, payment due within 30 days
-- "routine": ongoing monitoring, subscription review
-
-### 6. BILLS RECEIVED BY EMAIL
-Look for: energy bills, broadband bills, water bills, council tax bills, mobile bills, insurance premium notices sent as email notifications.
-- Extract AMOUNT DUE, DUE DATE, SUPPLIER, ACCOUNT NUMBER if present
-- type: "bill", category: "utility" / "broadband" / "council_tax" / "mobile" / "insurance" as appropriate
-- paymentAmount: the amount due, nextPaymentDate: due date
-- Note in description if amount seems unusually high vs typical rates (e.g. energy bill > £200 in summer)
-- urgency: "immediate" if overdue, "soon" if due within 14 days, "routine" otherwise
-
-### 7. CONTRACTS AND AGREEMENTS
-Look for: emails containing contract terms, welcome/activation emails that reference a contract length, T&C acceptance emails, service agreements, "your agreement", "terms and conditions", "contract start date", "minimum term"
-- type: "contract"
-- Extract: CONTRACT START DATE, CONTRACT END DATE / MINIMUM TERM, MONTHLY COST if mentioned
-- contractEndDate: exact end date if found, or calculated from start + term
-- suggestedAction: "monitor" (save to vault)
-- description: include key terms found (auto-renewal clause, exit fee, notice period)
-- Only include if a financial product/service with a binding commitment
-
-### 8. DISPUTE RESPONSES FROM SUPPLIERS
-Look for: emails that appear to be a supplier responding to a complaint or query — "regarding your complaint", "in response to your email", "we've reviewed your case", "complaint reference", "case number", "our final response", "deadlock letter", "we apologise for"
-- type: "dispute_response"
-- Extract: SUPPLIER NAME, complaint type if mentioned, outcome (resolved/rejected/holding/escalation)
-- correspondence_type field (add to metadata): one of "acknowledgement", "rejection", "resolution", "escalation", "holding_reply"
-- suggestedAction: "dispute" (help draft follow-up response)
-- description: summarise what the supplier said and what next step is recommended
-- urgency: "soon" if it looks like a final response or rejection (user needs to escalate)
-
-### 9. CANCELLATION CONFIRMATIONS
-Look for: "your cancellation has been confirmed", "subscription cancelled", "membership cancelled", "account closed", "we're sorry to see you go", "direct debit removed", "your last payment"
-- type: "cancellation_confirmation"
-- Extract: PROVIDER, EFFECTIVE DATE, FINAL CHARGE if mentioned
-- nextPaymentDate: effective cancellation date (when service ends)
-- suggestedAction: "monitor" (keep the cancellation confirmation and check any later invoices)
-- description: confirm what was cancelled and effective date
-
-### 10. FREE TRIAL EXPIRY (critical — auto-converts to paid)
-Look for: "trial ends", "trial ending", "you'll be charged", "will be charged on", "trial expires", "trial period ends", "after your trial", "subscription begins", "upgrade required"
-- Extract the EXACT TRIAL END DATE
-- Extract the AMOUNT that will be charged after the trial
-- type: "trial_expiry", suggestedAction: "cancel" if expiring within 30 days, urgency: "immediate" if within 7 days
-- These are critical — users often forget free trials convert automatically
-
-### 11. INSURANCE RENEWALS
-Look for: "renewal notice", "policy renewal", "your premium", "your cover renews", "new premium from [date]", "your insurance is due for renewal"
-- Extract OLD premium, NEW premium (if increased), RENEWAL DATE
-- Providers: Admiral, Aviva, Direct Line, AXA, Hastings Direct, LV=, NFU, Zurich, Ageas, esure
-- type: "insurance_renewal", suggestedAction: "switch_deal"
-- UK tip: always compare before auto-renewing — insurers often raise premiums 20-40% at renewal
-
-### 12. DIRECT DEBIT ADVANCE NOTICES (Bacs)
-Look for: "advance notice", "direct debit change", "new direct debit instruction", Bacs advance notice
-- Extract PAYEE NAME, OLD AMOUNT, NEW AMOUNT, EFFECTIVE DATE
-- type: "dd_advance_notice", urgency: "soon" if effective within 30 days
-- Users have the right to cancel a DD before the payment date
-
-### 13. ENERGY AND BROADBAND BILLS
-Look for: energy/broadband provider bills (Octopus Energy, British Gas, EDF, E.ON, Sky, BT, Virgin Media, etc.)
-- Extract CURRENT BILL AMOUNT, DUE DATE, and USAGE DATA if present
-- type: "bill", suggestedAction: "switch_deal" if user appears on same tariff for many months
-- UK tip: switching energy tariff or provider can save £200-500/year
-
-### 14. HMRC AND GOVERNMENT CORRESPONDENCE
-Look for: emails from gov.uk, hmrc.gov.uk, dvla.gov.uk, nhs.uk, student finance, council
-- Tax rebate: P800 overpayment letter → type: "tax_rebate", urgency: "immediate"
-- Self Assessment deadlines → type: "government", urgency based on deadline proximity
-- DVLA renewals → type: "government", suggestedAction: "monitor"
-- UK tip: P800 letters mean HMRC calculated an overpayment — user can claim online at gov.uk
-
-## RULES
-- ONLY include genuine financial opportunities — subscriptions, bills, recurring payments, overcharges, compensation claims, contracts, dispute responses, cancellation confirmations
-- DO NOT include personal emails, charity updates, newsletters, marketing emails, social media notifications, or anything NOT a financial product/service the user pays for or has a dispute with
-- DO NOT include emails from: courts, tribunals, law firms, solicitors, barristers, police, charities, political organisations, schools, churches, community groups
-- Group by provider: multiple emails from same company = ONE opportunity (use the most recent/relevant email data). Exception: dispute responses — each distinct response gets its own entry.
-- Only include items with confidence >= 60. If you are not reasonably confident this is a genuine financial opportunity, exclude it.
-- Quality over quantity — it is far better to return 5 accurate results than 30 with false positives. Users lose trust when they see personal/irrelevant items.
-- For deal expirations and price increases, ALWAYS include the extracted date even if approximate (e.g. "April 2026" → "2026-04-01")
-- Return ONLY the JSON array, no markdown, no explanation.`,
-    messages: [{ role: 'user', content: `Analyse these ${senderMap.size} email providers and find every financial opportunity. Extract all dates, amounts, and frequencies you can find:\n\n${truncatedSummary}` }],
-  });
-
-  // Log to internal cost ledger (fire-and-forget).
-  try {
-    const { logAnthropicCall } = await import('@/lib/cost-ledger');
-    logAnthropicCall({
-      model: SCAN_MODEL,
-      inputTokens: message.usage?.input_tokens ?? 0,
-      outputTokens: message.usage?.output_tokens ?? 0,
-      endpoint: 'lib/gmail.scanEmailsForOpportunities',
-      userId: options?.userId ?? null,
-      metadata: { senders: senderMap.size },
-    });
-  } catch { /* never throw from cost-ledger */ }
-
-  const content = message.content[0];
-  if (content.type === 'text') {
-    let raw = content.text.trim();
-    console.log(`[gmail] Claude response: ${raw.length} chars. First 500: ${raw.substring(0, 500)}`);
-
-    // Strip markdown code fences if present
-    raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
-
-    // Find JSON array
-    const jsonMatch = raw.match(/\[[\s\S]*\]/);
-    if (jsonMatch) {
-      try {
-        const cleaned = jsonMatch[0].replace(/,\s*([}\]])/g, '$1');
-        const parsed: Opportunity[] = JSON.parse(cleaned);
-        console.log(`[gmail] Found ${parsed.length} opportunities`);
-        allOpportunities.push(...parsed.map((o) => ({ ...o, status: 'new' as const })));
-
-        // Persist classifications to email_scan_cache so re-scans skip Claude.
-        // Don't cache `not_subscription` (cheap to re-derive) — but Claude only
-        // returns positive opportunities, so every entry here is positive.
-        if (options?.userId && parsed.length > 0) {
-          try {
-            const { createClient } = await import('@supabase/supabase-js');
-            const cacheAdmin = createClient(
-              (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim(),
-              (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
-            );
-            const senderOf = (e: EmailData) => (e.from || '').replace(/^.*<([^>]+)>.*$/, '$1');
-            const emailIdToEmail = new Map(emails.map((e) => [e.id, e]));
-            const rows: { user_id: string; cache_key: string; classification: Opportunity }[] = [];
-            for (const opp of parsed) {
-              const email = emailIdToEmail.get(opp.emailId);
-              if (!email) continue;
-              const key = await buildCacheKey(senderOf(email), email.subject);
-              rows.push({
-                user_id: options.userId,
-                cache_key: key,
-                classification: opp,
-              });
-            }
-            if (rows.length > 0) {
-              await cacheAdmin.from('email_scan_cache').insert(rows);
-            }
-          } catch (writeErr) {
-            console.warn('[gmail] cache write failed:', errorMessage(writeErr, '') || writeErr);
-          }
-        }
-      } catch (e) {
-        console.error(`[gmail] JSON parse error:`, e);
-      }
-    } else {
-      console.error(`[gmail] No JSON array found. Response: ${raw.substring(0, 300)}`);
-    }
-  }
-  } catch (claudeErr) {
-    console.error(`[gmail] Claude API error: ${errorMessage(claudeErr)}`);
-  }
-
-  // Merge cached opportunities (already added if early-return path) into final list.
-  if (cachedOpportunities.length > 0 && !allOpportunities.some((o) => cachedOpportunities.includes(o))) {
-    allOpportunities.push(...cachedOpportunities);
-  }
-
-  // ---- £ body-fallback pass ----
-  // For high-confidence opportunities where Claude returned no paymentAmount,
-  // fetch the full message body and try regex first, then fall back to a
-  // cheap targeted Claude call.
-  // Optional extra pass; skipped when we are already out of time.
-  if (!pastDeadline()) {
-    await runPriceFallback(allOpportunities, fulfilledEmails, accessToken, anthropic);
-  }
-
-  return { opportunities: allOpportunities, emailsFound: allMessages.length, emailsScanned: fulfilledEmails.length, cacheHits, partial };
-}
-
-const PRICEY_CONTEXT_RE = /(total|amount|charged|due|pay|renews|renewal|subscription|premium|bill|invoice|cost|price)/i;
-
-/** Pulls the largest GBP amount in a "price-y" context (within 80 chars). */
-export function extractPriceFromBody(body: string): number | null {
-  if (!body) return null;
-  const re = /£\s?(\d{1,4}(?:[.,]\d{2})?)/g;
-  let best: number | null = null;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(body)) !== null) {
-    const start = Math.max(0, m.index - 80);
-    const end = Math.min(body.length, m.index + m[0].length + 80);
-    const window = body.slice(start, end);
-    if (!PRICEY_CONTEXT_RE.test(window)) continue;
-    const num = parseFloat(m[1].replace(',', '.'));
-    if (!isFinite(num)) continue;
-    if (best === null || num > best) best = num;
-  }
-  return best;
-}
-
-async function runPriceFallback(
-  opportunities: Opportunity[],
-  emails: EmailData[],
-  accessToken: string,
-  anthropic: import('@anthropic-ai/sdk').default,
-): Promise<void> {
-  const targets = opportunities.filter(
-    (o) => (o.paymentAmount === null || o.paymentAmount === undefined) && (o.confidence ?? 0) >= 70 && o.emailId,
-  );
-  if (!targets.length) return;
-
-  const emailById = new Map(emails.map((e) => [e.id, e]));
-
-  for (const opp of targets.slice(0, 20)) {
-    const cached = emailById.get(opp.emailId!);
-    let body = cached?.body || '';
-
-    // The cached body is truncated to 1500 chars. For the fallback, fetch the
-    // full message body from Gmail.
+  // Persist classifications to email_scan_cache so re-scans skip Claude.
+  // Don't cache `not_subscription` (cheap to re-derive) — but Claude only
+  // returns positive opportunities, so every entry here is positive.
+  if (options?.userId && parsed.length > 0) {
     try {
-      const res = await fetchWithRetry(
-        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${opp.emailId}?format=full`,
-        { headers: { Authorization: `Bearer ${accessToken}` } },
-        { label: 'gmail get (price fallback)', retries: 2 },
+      const { createClient } = await import('@supabase/supabase-js');
+      const cacheAdmin = createClient(
+        (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim(),
+        (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
       );
-      if (res.ok) {
-        const msg = await res.json();
-        const full = extractGmailBodyText(msg.payload || {});
-        if (full) body = full.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const senderOf = (e: EmailData) => (e.from || '').replace(/^.*<([^>]+)>.*$/, '$1');
+      const emailIdToEmail = new Map(emails.map((e) => [e.id, e]));
+      const rows: { user_id: string; cache_key: string; classification: Opportunity }[] = [];
+      for (const opp of parsed) {
+        const email = emailIdToEmail.get(opp.emailId);
+        if (!email) continue;
+        const key = await buildCacheKey(senderOf(email), email.subject + '|' + email.id);
+        rows.push({
+          user_id: options.userId,
+          cache_key: key,
+          classification: opp,
+        });
       }
-    } catch {
-      // ignore — fall through with whatever body we have
-    }
-
-    if (!body) continue;
-
-    const regexHit = extractPriceFromBody(body);
-    if (regexHit !== null) {
-      opp.paymentAmount = regexHit;
-      if (!opp.amount) opp.amount = regexHit;
-      continue;
-    }
-
-    // Final attempt: ask Claude haiku one targeted question.
-    try {
-      const resp = await anthropic.messages.create({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 120,
-        system: 'You extract recurring subscription prices from UK emails. Return STRICT JSON only.',
-        messages: [{
-          role: 'user',
-          content: `Extract the recurring subscription amount in GBP from this email. Return JSON {amount: number|null, frequency: 'monthly'|'yearly'|'weekly'|null}.\n\nEmail body (first 4000 chars):\n${body.slice(0, 4000)}`,
-        }],
-      });
-      const txt = resp.content?.[0];
-      if (txt?.type === 'text') {
-        const cleaned = txt.text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-        const match = cleaned.match(/\{[\s\S]*\}/);
-        if (match) {
-          const parsed = JSON.parse(match[0]);
-          if (typeof parsed.amount === 'number') {
-            opp.paymentAmount = parsed.amount;
-            if (!opp.amount) opp.amount = parsed.amount;
-          }
-          if (parsed.frequency && !opp.paymentFrequency) {
-            opp.paymentFrequency = parsed.frequency;
-          }
-        }
+      if (rows.length > 0) {
+        await cacheAdmin.from('email_scan_cache').insert(rows);
       }
-    } catch (err) {
-      console.warn('[gmail] body-fallback haiku failed:', errorMessage(err, '') || err);
+    } catch (writeErr) {
+      console.warn('[gmail] cache write failed:', errorMessage(writeErr, '') || writeErr);
     }
   }
+  return {
+    opportunities: [...parsed, ...cachedOpportunities], emailsFound: allMessages.length,
+    emailsScanned: fulfilledEmails.length, cacheHits, partial,
+  };
 }

@@ -56,12 +56,14 @@ interface TrackedSubscription extends BillingTerms {
   dismissed_at?: string | null;
   archived_at?: string | null;
   detection_status?: string | null;
+  needs_review?: boolean | null;
 }
 
 function* currentCommitments(rows: TrackedSubscription[]) {
   const seen = new Set<string>();
   for (const row of rows) {
     if (row.status && row.status !== 'active') continue;
+    if (row.needs_review || row.detection_status === 'needs_review') continue;
     if (row.dismissed_at || row.archived_at || row.detection_status === 'dismissed_by_system') continue;
     if (['one_time', 'one-time'].includes(row.billing_cycle ?? '')) continue;
     const name = row.provider_name?.trim().toLowerCase();

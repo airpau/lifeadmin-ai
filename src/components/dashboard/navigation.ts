@@ -4,10 +4,10 @@ export const navigation = [
   {
     group: 'Main',
     items: [
-      { label: 'Overview', icon: 'grid', href: '/dashboard', keywords: 'dashboard home summary' },
-      { label: 'Subscriptions', icon: 'card', href: '/dashboard/subscriptions', keywords: 'bills renew cancel recurring add manual' },
+      { label: 'Overview', icon: 'grid', href: '/dashboard', keywords: 'dashboard home summary email inbox scan scanner review' },
+      { label: 'Subscriptions', icon: 'card', href: '/dashboard/subscriptions', keywords: 'bills renew cancel recurring add manual email upcoming calendar payments' },
       { label: 'Disputes', icon: 'file', href: '/dashboard/disputes', keywords: 'complaint letters claim refund' },
-      { label: 'Contract Vault', icon: 'calendar', href: '/dashboard/contract-vault', keywords: 'renewals expiry' },
+      { label: 'Contract Vault', icon: 'calendar', href: '/dashboard/contract-vault', keywords: 'renewals expiry agreements end dates documents' },
       { label: 'Documents', icon: 'folder', href: '/dashboard/documents', keywords: 'upload receipts warranties drive' },
     ],
   },
@@ -16,7 +16,7 @@ export const navigation = [
     items: [
       { label: 'Deals', icon: 'tag', href: '/dashboard/deals', keywords: 'switch compare offers' },
       { label: 'Rewards', icon: 'trophy', href: '/dashboard/rewards', keywords: 'refer friends referral' },
-      { label: 'Pocket Agent', icon: 'chat', href: '/dashboard/pocket-agent', keywords: 'chat bot' },
+      { label: 'Pocket Agent', icon: 'chat', href: '/dashboard/pocket-agent', keywords: 'chat bot briefing daily reminders alerts' },
       { label: 'Paybacker Assistant', icon: 'plug', href: '/dashboard/settings/mcp', keywords: 'mcp' },
     ],
   },
@@ -25,7 +25,7 @@ export const navigation = [
     items: [
       { label: 'Export', icon: 'download', href: '/dashboard/export', keywords: 'download csv data' },
       { label: 'Household', icon: 'users', href: '/dashboard/settings/household', keywords: 'members family invite' },
-      { label: 'Profile', icon: 'user', href: '/dashboard/profile', keywords: 'settings account connections email inbox password' },
+      { label: 'Profile', icon: 'user', href: '/dashboard/profile', keywords: 'settings account connections email inbox password connect reconnect outlook gmail imap' },
     ],
   },
 ] as const;
@@ -36,7 +36,7 @@ const destinations = [
   ...navigation.flatMap(({ items }) => [...items]),
   { label: 'Billing & subscription', href: '/dashboard/settings/billing', keywords: 'settings plan upgrade invoices cancel' },
   { label: 'Notifications', href: '/dashboard/notifications', keywords: 'alerts inbox' },
-  { label: 'Notification preferences', href: '/dashboard/settings/notifications', keywords: 'settings alerts reminders' },
+  { label: 'Notification preferences', href: '/dashboard/settings/notifications', keywords: 'settings alerts reminders email preferences' },
   { label: 'WhatsApp', href: '/dashboard/settings/whatsapp', keywords: 'settings pocket agent' },
   { label: 'Telegram', href: '/dashboard/settings/telegram', keywords: 'settings pocket agent' },
   { label: 'Contracts', href: '/dashboard/contracts', keywords: 'agreements' },

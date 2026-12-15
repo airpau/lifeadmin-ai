@@ -5,7 +5,7 @@
  *
  * Connect WhatsApp Pocket Agent (Pro only).
  *
- * Mirrors the Telegram link page (/dashboard/settings/telegram) — the
+ * Mirrors the Telegram link page (/dashboard/pocket-agent?channel=telegram#channels) — the
  * user clicks "Generate code", we hit /api/whatsapp/link-code, and they
  * either tap the wa.me deep-link (mobile) or message the code manually
  * to +447883318406. Once the inbound webhook redeems the code, the
@@ -147,7 +147,7 @@ export default function WhatsAppSettingsPage() {
       await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch { /* noop */ }
+    } catch { setError('Couldn’t copy. Select the text manually.'); }
   };
 
   if (loading) {
@@ -167,7 +167,7 @@ export default function WhatsAppSettingsPage() {
   }
 
   // Pro-tier lock
-  if (!status.canUse) {
+  if (!status.canUse && !status.linked) {
     return (
       <div className="p-4 md:p-8 max-w-2xl mx-auto">
         <Link href="/dashboard/settings/notifications" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-900 mb-4">
@@ -182,13 +182,13 @@ export default function WhatsAppSettingsPage() {
             </div>
           </div>
           <p className="text-sm text-slate-600 mb-4">
-            The WhatsApp Pocket Agent is part of Paybacker Pro. Pro members can talk to their financial agent directly on WhatsApp — get morning summaries, dispute alerts, and complaint letters straight to your messaging app. Telegram remains free on every plan.
+            Pro members can ask Pocket Agent about tracked bills and disputes on WhatsApp. Telegram is available on every plan. Scheduled alerts are paused.
           </p>
           <div className="flex gap-3">
             <Link href="/pricing?from=whatsapp" className="inline-flex items-center px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold">
               Upgrade to Pro
             </Link>
-            <Link href="/dashboard/settings/telegram" className="inline-flex items-center px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold">
+            <Link href="/dashboard/pocket-agent?channel=telegram#channels" className="inline-flex items-center px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold">
               Use Telegram instead
             </Link>
           </div>
@@ -210,7 +210,7 @@ export default function WhatsAppSettingsPage() {
         <div className="p-2 rounded-lg bg-emerald-100"><Send className="h-5 w-5 text-emerald-700" /></div>
         <div>
           <h1 className="text-2xl font-bold text-slate-900">WhatsApp Pocket Agent</h1>
-          <p className="text-sm text-slate-500">Talk to your financial agent on WhatsApp.</p>
+          <p className="text-sm text-slate-500">{status.canUse ? 'Chat about your tracked bills. Scheduled alerts are paused.' : 'Upgrade to Pro to resume chatting, or disconnect your number.'}</p>
         </div>
       </div>
 
@@ -237,15 +237,15 @@ export default function WhatsAppSettingsPage() {
               )}
             </p>
           )}
-          <div className="mt-4 flex gap-3">
-            <a
+          <div className="mt-4 flex flex-wrap gap-3">
+            {status.canUse ? <a
               href={`https://wa.me/${status.senderPhone.replace(/^\+/, '')}`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold"
             >
               <Send className="h-4 w-4" /> Open chat
-            </a>
+            </a> : <Link className="underline my-auto" href="/pricing?from=whatsapp">Upgrade to Pro</Link>}
             <button
               onClick={unlink}
               disabled={unlinking}
@@ -283,7 +283,7 @@ export default function WhatsAppSettingsPage() {
                 className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
               />
               <span className="text-sm text-slate-700">
-                <strong>Opt-in to marketing messages.</strong> Receive weekly savings digests and lifecycle nudges on WhatsApp. (Time-sensitive alerts send regardless).
+                <strong>Opt-in to marketing messages.</strong> Allow offers and recommendations on WhatsApp. Scheduled alerts are paused.
               </span>
             </label>
           </div>
@@ -347,7 +347,7 @@ export default function WhatsAppSettingsPage() {
 
       <div className="text-xs text-slate-500 leading-relaxed">
         <p className="mb-1">
-          <strong>One channel at a time.</strong> Connecting WhatsApp will disconnect Telegram if it&apos;s linked. You can switch back any time from <Link href="/dashboard/settings/telegram" className="underline">Telegram settings</Link>.
+          <strong>One channel at a time.</strong> Connecting WhatsApp will disconnect Telegram if it&apos;s linked. You can switch back any time from <Link href="/dashboard/pocket-agent?channel=telegram#channels" className="underline">Telegram settings</Link>.
         </p>
         <p>
           By connecting you agree to receive Pocket Agent messages on this number — reply <code>STOP</code> at any time to opt out.
@@ -380,9 +380,9 @@ function MarketingOptInCard() {
   useEffect(() => {
     let cancelled = false;
     fetch('/api/whatsapp/marketing-opt-in', { credentials: 'include', cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
       .then((d) => { if (!cancelled && d) setOptedIn(!!d.optedIn); })
-      .catch(() => { if (!cancelled) setOptedIn(false); });
+      .catch(() => { if (!cancelled) setErr('Couldn’t check WhatsApp consent. Reload to try again.'); });
     return () => { cancelled = true; };
   }, []);
 
@@ -406,6 +406,7 @@ function MarketingOptInCard() {
     }
   };
 
+  if (optedIn === null && err) return <p role="alert" className="text-sm text-rose-800">{err}</p>;
   if (optedIn === null) {
     return (
       <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-4 flex items-center gap-2 text-sm text-slate-500">
@@ -416,12 +417,12 @@ function MarketingOptInCard() {
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-5 mb-4">
-      <h2 className="font-semibold text-slate-900 mb-1">Weekly summaries & lifecycle nudges</h2>
+      <h2 className="font-semibold text-slate-900 mb-1">WhatsApp marketing consent</h2>
       <p className="text-sm text-slate-600 mb-4">
-        Get the weekly recovery digest, monthly contract-renewal reminders, savings-goal milestones and the welcome message on WhatsApp. Off by default. We never send more than one of these per day.
+        Allow offers, savings summaries and product updates on WhatsApp. Scheduled messages are paused.
       </p>
       <p className="text-xs text-slate-500 mb-4">
-        Time-sensitive alerts — price hikes, dispute replies, unusual charges, money recovered, complaint letters — are NOT covered by this toggle and send on the channel you choose, regardless of this setting.
+        Use alert preferences to choose which bill reminders and dispute updates you want.
       </p>
 
       <label className="flex items-start gap-3 cursor-pointer">
@@ -433,9 +434,7 @@ function MarketingOptInCard() {
           className="mt-1 h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 disabled:opacity-50"
         />
         <span className="text-sm text-slate-700">
-          {optedIn
-            ? 'On — you\'ll get weekly summaries and lifecycle nudges on WhatsApp.'
-            : 'Send me weekly summaries and lifecycle nudges on WhatsApp.'}
+          Allow marketing messages on WhatsApp.
         </span>
       </label>
 

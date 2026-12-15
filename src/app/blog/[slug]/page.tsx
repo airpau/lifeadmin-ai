@@ -5,7 +5,7 @@ import { cache } from 'react';
 import { articleBody, replacementGuides, isCurrentPost } from '@/lib/blog-availability';
 import Link from 'next/link';
 import { Metadata } from 'next';
-import { PostShell, SIGNUP_HREF } from '../_shared';
+import { PostShell } from '../_shared';
 import '../styles.css';
 
 // Force dynamic rendering so new blog posts are available immediately
@@ -61,9 +61,28 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   };
 }
 
+const guideActions = new Map([
+  ['online-shopping-rights-uk', {
+    title: 'Still waiting for a refund?', detail: 'Tell us what you bought, when it arrived and how the seller responded.',
+    label: 'Check my refund options', href: '/check?category=refund_request',
+  }],
+  ['cancel-gym-membership-guide', {
+    title: 'Having trouble cancelling?', detail: 'Tell us about your membership and what happened when you tried to leave.',
+    label: 'Check my gym membership', href: '/check?category=gym_membership',
+  }],
+  ['water-bill-too-high', {
+    title: 'Does your water bill look wrong?', detail: 'Compare the bill with your last reading and tell us what changed.',
+    label: 'Check my water bill', href: '/check?category=complaint',
+  }],
+]);
+
 export default async function DynamicBlogPost({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const post = await loadArticle(slug);
+  const action = guideActions.get(slug) ?? {
+    title: 'Need help with a consumer problem?', detail: 'Choose a topic and describe what happened.',
+    label: 'Check my case', href: '/check',
+  };
 
   const publishedDate = new Date(post.published_at).toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -104,10 +123,10 @@ export default async function DynamicBlogPost({ params }: { params: Promise<{ sl
       readTime={post.read_time ? `${post.read_time} min read` : undefined}
       aside={{
         eyebrow: 'Try Paybacker',
-        title: 'Need a formal letter?',
-        description: 'Our AI writes complaint letters citing exact UK law in 30 seconds. Free to try — 3 letters per month.',
-        ctaLabel: 'Generate your letter free',
-        ctaHref: SIGNUP_HREF,
+        title: action.title,
+        description: action.detail,
+        ctaLabel: action.label,
+        ctaHref: action.href,
       }}
       jsonLd={jsonLd}
     >
@@ -136,9 +155,9 @@ export default async function DynamicBlogPost({ params }: { params: Promise<{ sl
 
       {/* Inline CTA ---------------------------------------------------- */}
       <div className="post-cta">
-        <h3>Need help with this? Paybacker generates the letter in 30 seconds.</h3>
-        <p>Our AI writes complaint letters citing exact UK consumer law. Free to try — 3 letters per month.</p>
-        <Link className="btn btn-mint" href={SIGNUP_HREF}>Start free</Link>
+        <h3>{action.title}</h3>
+        <p>{action.detail} We’ll help you work out what to do next.</p>
+        <Link className="btn btn-mint" href={action.href}>{action.label}</Link>
       </div>
 
       {/* Deal section if relevant */}

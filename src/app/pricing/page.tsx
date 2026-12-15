@@ -119,15 +119,16 @@ const MATH_ROWS: ReadonlyArray<{
 // not the other way round. Fix the table here if a limit changes.
 const COMPARE_ROWS: ReadonlyArray<readonly [string, string, string, string]> = [
   ['AI dispute letters', '3 / month', 'Unlimited', 'Unlimited'],
-  ['Email inbox scan + Watchdog reply polling', '1 inbox', '3 inboxes', 'Unlimited'],
+  ['Connected inboxes', '1 inbox', '3 inboxes', 'Unlimited'],
+  ['On-demand scans', '1 per 30 days', '4 per month', 'Unlimited'],
   ['Inbox scan history (how far back we read)', '90 days', '90 days', '90 days'],
   ['Subscription tracker', '•', '•', '•'],
-  ['AI cancellation emails + renewal reminders', '—', '•', '•'],
-  ['Price-increase alerts (email)', '—', '•', '•'],
+  ['AI cancellation emails', '—', '•', '•'],
+  ['Renewal briefing and calendar downloads', '•', '•', '•'],
   ['Public deals marketplace', '•', '•', '•'],
   ['Telegram Pocket Agent + AI chatbot', '•', '•', '•'],
   ['WhatsApp Pocket Agent', '—', '—', '•'],
-  ['Dispute Agent — autonomous next-step prompts', '—', '•', '•'],
+  ['Dispute Agent suggestions', '—', '•', '•'],
   ['Paybacker MCP (Claude Desktop)', '—', '—', '•'],
   ['Subscription and dispute CSV exports', '—', '—', '•'],
   ['Priority support', '—', '—', '•'],
@@ -206,6 +207,10 @@ export default function PricingPage() {
       {/* PRICING GRID */}
       <section className="pricing-section" style={{ paddingTop: 40 }}>
         <div className="wrap">
+          <p style={{ textAlign: 'center', color: 'var(--text-secondary)', marginBottom: 20 }}>
+            Start scans from your dashboard. Scheduled inbox checks, reminders and digests are paused.
+            You can still save upcoming bills to your own calendar.
+          </p>
           <p className="trust-row" aria-label="Plan guarantees">
             <span>No card for Free</span>
             <span className="trust-row__dot">·</span>

@@ -7,18 +7,12 @@
  * stable `WhatsAppAlertKey` strings so they don't need to know which
  * event_type backs them.
  *
- * Default behaviour when no row exists for the user:
- *   - All keys default to TRUE (per product spec, 2026-05-28).
- *   - If a row exists with `whatsapp = false`, the alert is skipped.
- *
- * This is intentionally lenient — the unified dispatcher
- * (`sendNotification`) in `src/lib/notifications/dispatch.ts` already
- * checks the row; this helper exists for crons or send-sites that
- * dispatch outside of that helper and want a single boolean answer.
+ * Missing rows inherit the event defaults. Read failures never
+ * authorise an alert.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import type { NotificationEventType } from '@/lib/notifications/events';
+import { getEventMeta, type NotificationEventType } from '@/lib/notifications/events';
 
 /** Stable user-facing key for each WhatsApp alert toggle. */
 export type WhatsAppAlertKey =
@@ -53,27 +47,27 @@ export const ALL_WHATSAPP_ALERT_KEYS = Object.keys(ALERT_KEY_TO_EVENT) as WhatsA
 
 /**
  * Returns the per-user record of `{ whatsapp_xxx: boolean }` for every
- * known WhatsApp alert key. Defaults missing rows to TRUE — the spec
- * is opt-out, not opt-in.
+ * known WhatsApp alert key.
  */
 export async function getUserNotificationPrefs(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<Record<WhatsAppAlertKey, boolean>> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('notification_preferences')
     .select('event_type, whatsapp')
     .eq('user_id', userId);
 
+  if (error) throw new Error('Could not load WhatsApp preferences');
   const eventState = new Map<string, boolean>();
   for (const row of data ?? []) {
-    eventState.set(row.event_type as string, (row as { whatsapp?: boolean }).whatsapp ?? true);
+    eventState.set(row.event_type as string, row.whatsapp === true);
   }
 
   const out = {} as Record<WhatsAppAlertKey, boolean>;
   for (const key of ALL_WHATSAPP_ALERT_KEYS) {
     const event = ALERT_KEY_TO_EVENT[key];
-    out[key] = eventState.has(event) ? !!eventState.get(event) : true;
+    out[key] = eventState.get(event) ?? getEventMeta(event)?.defaultWhatsapp ?? false;
   }
   return out;
 }
@@ -90,14 +84,14 @@ export async function isAlertEnabled(
 ): Promise<boolean> {
   const event = ALERT_KEY_TO_EVENT[alertKey];
   if (!event) return false;
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('notification_preferences')
     .select('whatsapp')
     .eq('user_id', userId)
     .eq('event_type', event)
     .maybeSingle();
-  if (!data) return true;
-  return (data as { whatsapp?: boolean }).whatsapp ?? true;
+  if (error) return false;
+  return data ? data.whatsapp === true : !!getEventMeta(event)?.defaultWhatsapp;
 }
 
 /** Bulk pref upsert — UI calls this to flip a single toggle. */
@@ -108,23 +102,25 @@ export async function setAlertEnabled(
   enabled: boolean,
 ): Promise<{ ok: boolean; error?: string }> {
   const event = ALERT_KEY_TO_EVENT[alertKey];
-  if (!event) return { ok: false, error: 'unknown alert key' };
+  const meta = getEventMeta(event);
+  if (!meta?.allowedChannels.includes('whatsapp')) return { ok: false, error: 'unknown alert key' };
   // Preserve existing per-channel flags for the row by reading first,
   // then upserting back. If the row is brand new we use the event's
   // catalog defaults for the non-WhatsApp channels.
-  const { data: existing } = await supabase
+  const { data: existing, error: readError } = await supabase
     .from('notification_preferences')
     .select('email, telegram, push')
     .eq('user_id', userId)
     .eq('event_type', event)
     .maybeSingle();
 
+  if (readError) return { ok: false, error: 'Could not read existing preferences' };
   const upsert = {
     user_id: userId,
     event_type: event,
-    email: existing?.email ?? true,
-    telegram: existing?.telegram ?? true,
-    push: existing?.push ?? true,
+    email: existing?.email ?? meta.defaultEmail,
+    telegram: existing?.telegram ?? meta.defaultTelegram,
+    push: existing?.push ?? meta.defaultPush,
     whatsapp: enabled,
     updated_at: new Date().toISOString(),
   };

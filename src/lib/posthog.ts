@@ -1,36 +1,41 @@
-// Server-side PostHog tracking via /api/analytics
-// This bypasses all ad blockers since events go through our own API
-
 import { hasConsent } from '@/lib/consent';
+import { browserEvents, eventProperties } from '@/lib/analytics/browser-events';
 
-export function capture(event: string, properties?: Record<string, unknown>) {
-  if (typeof window === 'undefined') return;
-  if (!hasConsent('analytics')) return;
+const storageKey = 'pb_browser_id';
+let memoryId: string | undefined;
 
-  const distinctId = localStorage.getItem('pb_distinct_id') || 'anonymous';
-
-  fetch('/api/analytics', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      event,
-      distinct_id: distinctId,
-      properties: {
-        ...properties,
-        $current_url: window.location.href,
-        $lib: 'paybacker-custom-capture',
-      },
-    }),
-  }).catch(() => {});
+function browserId() {
+  // Legacy pb_distinct_id may be a Supabase account id. Never reuse it.
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved) return saved;
+  } catch { /* Storage can be blocked. */ }
+  memoryId ??= crypto.randomUUID();
+  try { localStorage.setItem(storageKey, memoryId); } catch { /* Use an in-memory id. */ }
+  return memoryId;
 }
 
-export function identify(userId: string, traits?: Record<string, unknown>) {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem('pb_distinct_id', userId);
-  capture('$identify', { distinct_id: userId, $set: traits });
+export function capture(event: string, properties?: Record<string, unknown>) {
+  if (typeof window === 'undefined' || !browserEvents.has(event) || !hasConsent('analytics')) return;
+  try {
+    void fetch('/api/analytics', {
+      method: 'POST', keepalive: true, referrerPolicy: 'no-referrer',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        event, distinct_id: browserId(),
+        properties: eventProperties(window.location.origin, {
+          ...properties, $pathname: window.location.pathname, $referrer: document.referrer,
+          $screen_width: window.screen.width, $screen_height: window.screen.height,
+        }),
+      }),
+    }).catch(() => {});
+  } catch { /* Optional analytics must never interrupt the user's action. */ }
 }
 
 export function reset() {
-  if (typeof window === 'undefined') return;
-  localStorage.removeItem('pb_distinct_id');
+  memoryId = undefined;
+  try {
+    localStorage.removeItem(storageKey);
+    localStorage.removeItem('pb_distinct_id');
+  } catch { /* No access to storage. */ }
 }

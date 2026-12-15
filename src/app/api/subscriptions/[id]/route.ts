@@ -1,3 +1,4 @@
+import { deriveRecurringGroup } from '@/lib/subscription-key';
 import { errorMessage } from '@/lib/error-message';
 import { trackerRow, validSubscriptionDetails } from '@/lib/subscriptions/tracker';
 import { cancellationSavings, subscriptionTotals } from '@/lib/subscriptions/billing';
@@ -9,7 +10,7 @@ import { logAlertInteraction } from '@/lib/alert-interactions';
 
 async function getTotals(supabase: Awaited<ReturnType<typeof createClient>>, userId: string) {
   const { data, error } = await supabase.from('subscriptions')
-    .select('provider_name, category, amount, billing_cycle, detection_status')
+    .select('provider_name, category, amount, billing_cycle, detection_status, needs_review')
     .eq('user_id', userId)
     .eq('status', 'active')
     .is('dismissed_at', null)
@@ -34,9 +35,9 @@ export async function PATCH(
     }
 
     const { id } = await params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
     if (!body || !validSubscriptionDetails(body, true)) {
-      return NextResponse.json({ error: 'Invalid provider, amount or billing cycle' }, { status: 400 });
+      return NextResponse.json({ error: 'Invalid provider, amount, billing cycle or date' }, { status: 400 });
     }
     if (body.provider_name !== undefined) body.provider_name = body.provider_name.trim();
     if (body.amount !== undefined) body.amount = Number(body.amount);
@@ -81,6 +82,10 @@ export async function PATCH(
     if (lookupError) throw lookupError;
     if (!original) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
+    if (body.provider_name && body.provider_name !== original.provider_name) {
+      sanitisedBody.recurring_group = deriveRecurringGroup(body.provider_name);
+    }
+
     // Only the request that actually transitions this row can credit a saving.
     // Derive it from the stored terms, never an amount supplied by the browser.
     const cancelling = body.status === 'cancelled';
@@ -112,6 +117,9 @@ export async function PATCH(
       ({ data, error } = await runUpdate(sanitisedBody));
     }
 
+    if (error?.code === '23505') {
+      return NextResponse.json({ error: 'You already track a subscription with that name.' }, { status: 409 });
+    }
     if (error) throw error;
     if (!data) return NextResponse.json({ error: 'Subscription changed. Refresh and try again.' }, { status: 409 });
 

@@ -10,8 +10,8 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import {
   CreditCard, FileText, Plus, CheckCircle, CalendarClock,
-  Loader2, AlertTriangle, Clock, BadgePoundSterling, TrendingUp, Tag,
-  Mail, ScanSearch, ChevronDown, ChevronUp,
+  AlertTriangle, Clock, BadgePoundSterling, TrendingUp, Tag,
+
 } from 'lucide-react';
 import { formatGBP } from '@/lib/format';
 import { mentionsRetiredFeature } from '@/lib/retired-features';
@@ -19,14 +19,14 @@ import PriceIncreaseCard from '@/components/alerts/PriceIncreaseCard';
 import SavingsHero from '@/components/dashboard/SavingsHero';
 import ConnectionHub from '@/components/dashboard/ConnectionHub';
 import { cleanMerchantName } from '@/lib/merchant-utils';
-import { contractWindow, reviewOpportunity, type ScanOpportunity } from '@/components/dashboard/overview';
+import { contractSummary, type ScanOpportunity } from '@/components/dashboard/overview';
 import { subscriptionTotals } from '@/lib/subscriptions/billing';
 import DashboardLoading from './loading';
 import { calculateTotalSavings, parseComparisonDeals, isPriceAlertValid, priceAlertAnnualImpact } from '@/lib/savings-utils';
 import { disputeWinnabilityHook } from '@/lib/category-taxonomy';
 import PendingDisputeLettersCard from '@/components/dashboard/PendingDisputeLettersCard';
-import ScanWindowNotice, { type ScanWindowNoticeData } from '@/components/scanner/ScanWindowNotice';
-import { isAtLeastPro, TIER_PRICE_GBP } from '@/lib/tier-rank';
+import type { ScanWindowNoticeData } from '@/components/scanner/ScanWindowNotice';
+import { TIER_PRICE_GBP } from '@/lib/tier-rank';
 import { normalizeTier, tierDisplayName } from '@/lib/tier-utils';
 
 type PriceAlert = React.ComponentProps<typeof PriceIncreaseCard>['alert'] & {
@@ -47,9 +47,9 @@ interface PendingTask {
   _groupIds: string[];
 }
 
-type InboxFinding = ScanOpportunity & {
-  type: string; title: string; description: string; suggestedAction: string;
-};
+import InboxReview from '@/components/dashboard/InboxReview';
+import { inboxAccounts, inboxPage, scanReport, toInboxFinding, type InboxAccount, type InboxFinding, type ScanReport, type ScanSummary } from '@/components/dashboard/inbox';
+import { capture } from '@/lib/posthog';
 
 interface ConversionWindow extends Window {
   AWIN?: { Tracking?: {
@@ -80,10 +80,6 @@ export default function DashboardPage() {
   // gate so trial Pros (who pass `canUseWhatsApp`) actually see the CTA.
   const [effectiveTier, setEffectiveTier] = useState('free');
   const [pendingTasks, setPendingTasks] = useState<PendingTask[]>([]);
-  // Pocket Agent connection state — null until loaded so the card
-  // doesn't flash. Card hides if either telegram or whatsapp is
-  // already connected, otherwise shows two CTAs (WhatsApp Pro-only).
-  const [pocketAgentConnected, setPocketAgentConnected] = useState<{ telegram: boolean; whatsapp: boolean } | null>(null);
   // Number of tasks the user has snoozed (snooze_until > now via the
   // bot's snooze_task tool). Surfaced as a small badge under the
   // Action items header so users know how many are hidden.
@@ -94,25 +90,14 @@ export default function DashboardPage() {
   const [priceAlerts, setPriceAlerts] = useState<PriceAlert[]>([]);
   const [showAllTasks, setShowAllTasks] = useState(false);
   const [comparisonDeals, setComparisonDeals] = useState<Array<{ subscriptionName: string; currentPrice: number; dealProvider: string; dealPrice: number; annualSaving: number; dealUrl: string; category: string }>>([]);
-  const [emailConnected, setEmailConnected] = useState(false);
-  const [emailAddress, setEmailAddress] = useState<string | null>(null);
-  const [emailLastScanned, setEmailLastScanned] = useState<string | null>(null);
-  const [showAllFindings, setShowAllFindings] = useState(false);
+  const [emailAccounts, setEmailAccounts] = useState<InboxAccount[]>([]);
   const [emailScanning, setEmailScanning] = useState(false);
-  const [emailScanResults, setEmailScanResults] = useState<number | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [emailScanResults, setEmailScanResults] = useState(0);
   const [emailOpportunities, setEmailOpportunities] = useState<InboxFinding[]>([]);
-  // Inline completion banner for the Scan-now button. Founders reported
-  // "spins and items don't update — is it working?" when the count was
-  // unchanged (30 → 30). The spinner stopping is too quiet a signal.
-  const [scanFeedback, setScanFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
-  // Depth transparency for capped (free-tier) scans. Null for paid tiers —
-  // the API returns null and we render nothing. Deliberately NOT put on
-  // the auto-dismiss timer that clears scanFeedback: the user should be
-  // able to read it and act on it, not have it vanish under them.
+  const [scanFeedback, setScanFeedback] = useState<ScanReport | null>(null);
   const [scanWindowNotice, setScanWindowNotice] = useState<ScanWindowNoticeData | null>(null);
-  const scanFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [emailAccounts, setEmailAccounts] = useState<Array<{ id: string; email_address: string; provider_type: string }>>([]);
-  const [connectionsCollapsed, setConnectionsCollapsed] = useState(false);
+  const scanRunning = useRef(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
 
   // PRIMARY ACTION FILTER toggles — historically declared lower in the
@@ -125,8 +110,38 @@ export default function DashboardPage() {
   // Hooks must be declared at the TOP of the component, unconditionally.
   const [showAllActions, setShowAllActions] = useState(false);
   const [showTrackOnly, setShowTrackOnly] = useState(false);
-  const supabase = createClient();
+  const [supabase] = useState(createClient);
   const searchParams = useSearchParams();
+
+  function refreshTasks(rows: Array<Omit<PendingTask, '_groupCount' | '_groupTotal' | '_groupIds'> & { snooze_until: string | null }>) {
+    const nowMs = Date.now();
+    const allRaw = rows.filter((t) =>
+      !((t.provider_name || '').toLowerCase().includes('paybacker')) && !mentionsRetiredFeature([t.title, t.description].join(' '))
+    );
+    const snoozedCount = allRaw.filter((t) =>
+      t.snooze_until && new Date(t.snooze_until).getTime() > nowMs
+    ).length;
+    setSnoozedTaskCount(snoozedCount);
+    const cleanTasks = allRaw.filter((t) =>
+      !t.snooze_until || new Date(t.snooze_until).getTime() <= nowMs
+    );
+    const taskGroups = new Map<string, PendingTask>();
+    for (const t of cleanTasks) {
+      const key = `${(t.provider_name || '').toLowerCase()}::${(t.type || '').toLowerCase()}`;
+      const cur = taskGroups.get(key);
+      if (!cur) {
+        taskGroups.set(key, { ...t, _groupIds: [t.id], _groupCount: 1, _groupTotal: Number(t.disputed_amount) || 0 });
+      } else {
+        cur._groupIds.push(t.id);
+        cur._groupCount += 1;
+        cur._groupTotal += Number(t.disputed_amount) || 0;
+      }
+    }
+    setPendingTasks(Array.from(taskGroups.values()).sort((a, b) =>
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    ));
+
+  }
 
   const potentialSavings = calculateTotalSavings(
     comparisonDeals,
@@ -152,8 +167,9 @@ export default function DashboardPage() {
         },
       );
       if (!response.ok) throw new Error('Dismissal failed');
+      setScanFeedback(null);
       setEmailOpportunities(prev => prev.filter(item => item.id !== finding.id));
-      setEmailScanResults(prev => prev === null ? null : Math.max(0, prev - 1));
+      setEmailScanResults(prev => Math.max(0, prev - 1));
       if (finding.legacyTask) {
         setPendingTasks(prev => prev.flatMap(task => {
           if (!task._groupIds?.includes(finding.id)) return [task];
@@ -183,17 +199,6 @@ export default function DashboardPage() {
   };
 
   // Meta Pixel + Awin tracking for free signups
-  // Clear the email-scan auto-dismiss timer on unmount so we don't try
-  // to setState after the component has gone.
-  useEffect(() => {
-    return () => {
-      if (scanFeedbackTimerRef.current) {
-        clearTimeout(scanFeedbackTimerRef.current);
-        scanFeedbackTimerRef.current = null;
-      }
-    };
-  }, []);
-
   useEffect(() => {
     if (searchParams.get('signup') === '1') {
       // Meta Pixel Lead event
@@ -359,25 +364,22 @@ export default function DashboardPage() {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) { setLoadFailed(true); return; }
 
-        const { start, end } = contractWindow();
         const [
           profile, subs, disputes, userTasks, email, findings,
           contracts, alerts,
         ] = await Promise.all([
           supabase.from('profiles').select('subscription_tier, total_money_recovered, founding_member, founding_member_expires, subscription_status, stripe_subscription_id, trial_ends_at, trial_converted_at, trial_expired_at').eq('id', user.id).maybeSingle(),
-          supabase.from('subscriptions').select('provider_name, amount, billing_cycle, contract_end_date, category, category_normalized, provider_type, status, detection_status, archived_at, dismissed_at')
+          supabase.from('subscriptions').select('id, provider_name, amount, billing_cycle, contract_end_date, category, category_normalized, provider_type, status, detection_status, needs_review, archived_at, dismissed_at')
             .eq('user_id', user.id).eq('status', 'active').is('dismissed_at', null),
           supabase.from('disputes').select('id', { count: 'exact', head: true })
             .eq('user_id', user.id).neq('status', 'dismissed'),
           supabase.from('tasks').select('id, title, description, type, provider_name, disputed_amount, status, created_at, priority, snooze_until')
             .eq('user_id', user.id).eq('status', 'pending_review')
             .order('created_at', { ascending: false }).limit(50),
-          supabase.from('email_connections').select('id, email_address, provider_type, status, last_scanned_at')
-            .eq('user_id', user.id).eq('status', 'active'),
-          supabase.from('email_scan_findings').select('*').eq('user_id', user.id)
-            .neq('finding_type', 'bank_gap').in('status', ['new', 'pending']).order('created_at', { ascending: false }).limit(30),
-          supabase.from('contract_extractions').select('id', { count: 'exact', head: true })
-            .eq('user_id', user.id).gte('contract_end_date', start).lte('contract_end_date', end),
+          inboxAccounts(supabase, user.id),
+          inboxPage(supabase, user.id),
+          supabase.from('contract_extractions').select('id, subscription_id, contract_end_date')
+            .eq('user_id', user.id).order('created_at', { ascending: false }),
           fetch('/api/price-alerts').then(async response => {
             if (!response.ok) throw new Error('Price alerts unavailable');
             const { alerts } = await response.json();
@@ -408,64 +410,13 @@ export default function DashboardPage() {
           && !profile.data?.trial_expired_at;
         setEffectiveTier(onboardingTrialActive ? 'pro' : storedTier);
 
-        // Check email connection (Gmail or IMAP)
-        const emailConns = email.data;
-        if (emailConns && emailConns.length > 0) {
-          setEmailConnected(true);
-          setEmailAddress(emailConns[0].email_address);
-          setEmailLastScanned(emailConns[0].last_scanned_at);
-          setEmailAccounts(emailConns.map(e => ({ id: e.id, email_address: e.email_address, provider_type: e.provider_type })));
-        } else {
-          // Also check gmail_tokens table as fallback
-          const { data: gmailToken } = await supabase
-            .from('gmail_tokens')
-            .select('id, email')
-            .eq('user_id', user.id)
-            .limit(1)
-            .maybeSingle();
-          if (gmailToken) {
-            setEmailConnected(true);
-            setEmailAddress(gmailToken.email);
-          }
-        }
-
-        // Pocket Agent connection state — fetched from a privileged
-        // server route. The browser Supabase client can't read
-        // telegram_sessions / whatsapp_sessions directly under RLS,
-        // so we delegate the lookup to /api/pocket-agent/connection-status
-        // which verifies the user server-side and uses the service-role
-        // client. Mirrors the active-session predicates in
-        // src/lib/pocket-agent/dispatch.ts.
-        void fetch('/api/pocket-agent/connection-status', { cache: 'no-store' })
-          .then(response => response.ok ? response.json() : null)
-          .then(data => {
-            if (data) setPocketAgentConnected({ telegram: Boolean(data.telegram), whatsapp: Boolean(data.whatsapp) });
-          })
-          .catch(() => { /* Connection unknown, keep the optional prompt hidden. */ });
-
-        const scanFindings = findings.data;
-        if (scanFindings && scanFindings.length > 0) {
-          const mapped = scanFindings.map((f) => {
-            const meta = f.metadata || {};
-            return {
-              id: f.id,
-              type: f.finding_type || meta.type || 'opportunity',
-              category: meta.category || 'other',
-              title: f.title || meta.title || 'Opportunity',
-              description: f.description || meta.description || '',
-              amount: f.amount || meta.amount || 0,
-              confidence: f.confidence || meta.confidence || 60,
-              provider: f.provider || meta.provider || 'Unknown',
-              suggestedAction: meta.suggestedAction || 'track',
-              paymentFrequency: f.payment_frequency || meta.paymentFrequency || null,
-              contractEndDate: f.contract_end_date || meta.contractEndDate || null,
-              paymentAmount: f.amount || meta.paymentAmount || null,
-              status: f.status,
-            };
-          });
-          setEmailOpportunities(mapped);
-          setEmailScanResults(mapped.length);
-        } else {
+        // Only current connections count. A disconnected OAuth token may still
+        // exist in historical storage and must never be used to start a scan.
+        setEmailAccounts(email.data ?? []);
+        if (findings.data?.length) {
+          setEmailOpportunities(findings.data.map(toInboxFinding));
+          setEmailScanResults(findings.count ?? findings.data.length);
+        } else if (!findings.error) {
           // Fallback: try legacy tasks table for older scan results
           const { data: savedOpps } = await supabase
             .from('tasks')
@@ -512,44 +463,13 @@ export default function DashboardPage() {
           }
         }
         setComplaintsGenerated(disputes.count ?? 0);
-        // Also drop tasks that are snoozed (snooze_until > now) — bot
-        // sets this via snooze_task; they reappear automatically once
-        // the date passes. Surface the count separately so the user
-        // knows how many are hidden.
-        const nowMs = Date.now();
-        const allRaw = (userTasks.data || []).filter((t) =>
-          !((t.provider_name || '').toLowerCase().includes('paybacker')) && !mentionsRetiredFeature([t.title, t.description].join(' '))
-        );
-        const snoozedCount = allRaw.filter((t) =>
-          t.snooze_until && new Date(t.snooze_until).getTime() > nowMs
-        ).length;
-        setSnoozedTaskCount(snoozedCount);
-        const cleanTasks = allRaw.filter((t) =>
-          !t.snooze_until || new Date(t.snooze_until).getTime() <= nowMs
-        );
-        const taskGroups = new Map<string, PendingTask>();
-        for (const t of cleanTasks) {
-          const key = `${(t.provider_name || '').toLowerCase()}::${(t.type || '').toLowerCase()}`;
-          const cur = taskGroups.get(key);
-          if (!cur) {
-            taskGroups.set(key, { ...t, _groupIds: [t.id], _groupCount: 1, _groupTotal: Number(t.disputed_amount) || 0 });
-          } else {
-            cur._groupIds.push(t.id);
-            cur._groupCount += 1;
-            cur._groupTotal += Number(t.disputed_amount) || 0;
-          }
-        }
-        setPendingTasks(Array.from(taskGroups.values()).sort((a, b) =>
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        ));
+        refreshTasks(userTasks.data ?? []);
 
         const summary = subscriptionTotals(subs.data);
         setSubscriptionCount(summary.subscriptions_count);
         setMonthlySpend(summary.subscriptions_monthly);
 
-        const expiringSubs = subs.data.filter(row => !row.archived_at && row.detection_status !== 'dismissed_by_system'
-          && row.contract_end_date >= start && row.contract_end_date <= end);
-        setExpiringContracts(expiringSubs.length + (contracts.count ?? 0));
+        setExpiringContracts(contractSummary(subs.data, contracts.data ?? []).ending);
         setPriceAlerts(alerts.data ?? []);
       } catch {
         setLoadFailed(true);
@@ -561,242 +481,87 @@ export default function DashboardPage() {
     fetchData();
   }, [supabase]);
 
-  // Provider-aware scan dispatch — Gmail, Outlook and IMAP each have
-  // their own scan endpoint. Scan ALL the user's active connections
-  // in parallel rather than only the first one, then refresh state
-  // from the canonical sources (email_scan_findings + last_scanned_at)
-  // so the UI reflects what actually changed regardless of which
-  // endpoint succeeded or whether new findings were produced.
-  const handleEmailScan = async () => {
-    setEmailScanning(true);
-    // Clear any in-flight banner from a previous scan so the new run
-    // doesn't auto-dismiss prematurely.
-    if (scanFeedbackTimerRef.current) {
-      clearTimeout(scanFeedbackTimerRef.current);
-      scanFeedbackTimerRef.current = null;
+  async function loadMoreFindings() {
+    if (loadingMore || emailScanning) return;
+    setLoadingMore(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Sign in to review inbox results');
+      const page = await inboxPage(supabase, user.id, emailOpportunities.length);
+      if (page.error) throw page.error;
+      const rows = page.data.map(toInboxFinding);
+      setEmailOpportunities(current => {
+        const ids = new Set(current.map(item => item.id));
+        return [...current, ...rows.filter(item => !ids.has(item.id))];
+      });
+      setEmailScanResults(page.count ?? emailOpportunities.length + rows.length);
+    } catch {
+      setToast({ message: 'Couldn’t load more findings. Try again.', type: 'error' });
+    } finally {
+      setLoadingMore(false);
     }
+  }
+
+  async function handleEmailScan() {
+    if (scanRunning.current || loadingMore || dismissing) return;
+    scanRunning.current = true;
+    setEmailScanning(true);
     setScanFeedback(null);
     setScanWindowNotice(null);
-    const priorCount = emailOpportunities.length;
+    const expected = emailAccounts.filter(a => a.status === 'active').length;
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
-      if (!authUser) return;
-
-      // Pick the right scan endpoint per connection. Gmail = google
-      // OAuth, Outlook = microsoft OAuth, anything else (Yahoo / iCloud
-      // / BT / Sky etc.) goes through the IMAP scanner.
-      const endpointFor = (providerType: string | null) => {
-        const p = (providerType || '').toLowerCase();
-        if (p === 'google' || p === 'gmail') return '/api/gmail/scan';
-        if (p === 'outlook' || p === 'microsoft') return '/api/outlook/scan';
-        return '/api/email/scan';
-      };
-
-      const targets = emailAccounts.length > 0
-        ? emailAccounts.map((a) => ({ id: a.id, endpoint: endpointFor(a.provider_type) }))
-        : [{ id: null, endpoint: '/api/gmail/scan' }]; // legacy gmail_tokens fallback
-
-      // Dedupe — multiple accounts on the same provider don't need to
-      // hit the same endpoint twice (the endpoints loop over all the
-      // user's connections of their type internally).
-      const seen = new Set<string>();
-      const dedupedTargets = targets.filter(({ endpoint }) =>
-        seen.has(endpoint) ? false : (seen.add(endpoint), true)
-      );
-      const calls = dedupedTargets.map(({ endpoint }) =>
-        fetch(endpoint, { method: 'POST' }).catch(() => null)
-      );
-
-      // Track per-call success so we can distinguish "scan ran clean,
-      // 0 findings" from "every endpoint blew up (revoked OAuth → 401/
-      // 500)". Without this, the success banner fires even when nothing
-      // actually scanned — Codex P1.
-      const results = await Promise.all(calls);
-      const okCount = results.filter((r): r is Response => !!r && r.ok).length;
-
-      // Read the scan bodies. Historically this handler discarded them
-      // entirely and re-hydrated from Supabase, which is still how the
-      // opportunity list is built — but the depth notice only exists in
-      // the response, so we parse for that. `scanWindowNotice` is null on
-      // paid tiers, so this is a no-op for anyone who is paying.
-      const scanBodies: Array<{ scanWindowNotice?: ScanWindowNoticeData } | null> = await Promise.all(
-        results.map((r) => (r && r.ok ? r.json().catch(() => null) : Promise.resolve(null)))
-      );
-      const cappedNotice = scanBodies
-        .map((b) => b?.scanWindowNotice)
-        .find((n) => n && typeof n.headline === 'string') as ScanWindowNoticeData | undefined;
-
-      // Always refresh state from the canonical tables, regardless of
-      // per-endpoint success. Fixes the "scan-now button doesn't seem
-      // to update" report — previously a same-result scan left the UI
-      // showing stale opportunity counts.
-      //
-      // We run a separate count-only query alongside the capped list so
-      // the delta math reflects the TRUE total count, not the displayed
-      // (limited to 30) list length. Without this, a user going from 30
-      // → 31 actual findings would see "no new findings (30 total)"
-      // because mapped.length saturates at the cap — Codex P2 round 2.
-      // Refetch tasks alongside the findings so the "Action items"
-      // count reflects new pending_review rows that the scan just
-      // inserted. Without this the count stays frozen at the initial
-      // load value even though the user can see "386 new findings".
-      const [
-        { data: scanFindings },
-        { count: trueTotal },
-        { data: refreshedConns },
-        { data: refreshedTasks },
-      ] = await Promise.all([
-        supabase
-          .from('email_scan_findings')
-          .select('*')
-          .eq('user_id', authUser.id)
-          .neq('finding_type', 'bank_gap').in('status', ['new', 'pending'])
-          .order('created_at', { ascending: false })
-          .limit(30),
-        supabase
-          .from('email_scan_findings')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', authUser.id)
-          .neq('finding_type', 'bank_gap').in('status', ['new', 'pending']),
-        supabase
-          .from('email_connections')
-          .select('id, email_address, provider_type, last_scanned_at')
-          .eq('user_id', authUser.id)
-          .eq('status', 'active'),
-        supabase
-          .from('tasks')
-          .select('id, title, description, type, provider_name, disputed_amount, status, created_at, priority, snooze_until')
-          .eq('user_id', authUser.id)
-          .eq('status', 'pending_review')
-          .order('created_at', { ascending: false })
-          .limit(50),
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Sign in to scan');
+      capture('inbox_scan_started', { surface: 'overview' });
+      const response = await fetch('/api/subscriptions/scan-all', { method: 'POST' });
+      const body: { summary?: ScanSummary[]; scanWindowNotice?: ScanWindowNoticeData } = await response.json();
+      const results = Array.isArray(body?.summary) ? body.summary : [];
+      const [findings, accounts, bills, tasks, contracts] = await Promise.all([
+        inboxPage(supabase, user.id),
+        inboxAccounts(supabase, user.id),
+        supabase.from('subscriptions').select('id, provider_name, amount, billing_cycle, category, contract_end_date, status, detection_status, needs_review, archived_at, dismissed_at')
+          .eq('user_id', user.id).eq('status', 'active').is('dismissed_at', null),
+        supabase.from('tasks').select('id, title, description, type, provider_name, disputed_amount, status, created_at, priority, snooze_until')
+          .eq('user_id', user.id).eq('status', 'pending_review').order('created_at', { ascending: false }).limit(50),
+        supabase.from('contract_extractions').select('id, subscription_id, contract_end_date')
+          .eq('user_id', user.id).order('created_at', { ascending: false }),
       ]);
-
-      const mapped = (scanFindings ?? []).map((f) => {
-        const meta = f.metadata || {};
-        return {
-          id: f.id,
-          type: f.finding_type || meta.type || 'opportunity',
-          category: meta.category || 'other',
-          title: f.title || meta.title || 'Opportunity',
-          description: f.description || meta.description || '',
-          amount: f.amount || meta.amount || 0,
-          confidence: f.confidence || meta.confidence || 60,
-          provider: f.provider || meta.provider || 'Unknown',
-          suggestedAction: meta.suggestedAction || 'track',
-          paymentFrequency: f.payment_frequency || meta.paymentFrequency || null,
-          contractEndDate: f.contract_end_date || meta.contractEndDate || null,
-          paymentAmount: f.amount || meta.paymentAmount || null,
-          status: f.status,
-        };
-      });
-      setEmailOpportunities(mapped);
-      setEmailScanResults(mapped.length);
-
-      // Mirror the initial-load task grouping (lines 478-503) so the
-      // "Action items" count picks up newly inserted pending_review
-      // rows from the scan. Same paybacker-self-filter, same snooze
-      // filter, same provider+type grouping.
-      if (refreshedTasks) {
-        const nowMs = Date.now();
-        const allRaw = refreshedTasks.filter((t) =>
-          !((t.provider_name || '').toLowerCase().includes('paybacker')) && !mentionsRetiredFeature([t.title, t.description].join(' '))
-        );
-        const snoozedCount = allRaw.filter((t) =>
-          t.snooze_until && new Date(t.snooze_until).getTime() > nowMs
-        ).length;
-        setSnoozedTaskCount(snoozedCount);
-        const cleanTasks = allRaw.filter((t) =>
-          !t.snooze_until || new Date(t.snooze_until).getTime() <= nowMs
-        );
-        const taskGroups = new Map<string, PendingTask>();
-        for (const t of cleanTasks) {
-          const key = `${(t.provider_name || '').toLowerCase()}::${(t.type || '').toLowerCase()}`;
-          const cur = taskGroups.get(key);
-          if (!cur) {
-            taskGroups.set(key, { ...t, _groupIds: [t.id], _groupCount: 1, _groupTotal: Number(t.disputed_amount) || 0 });
-          } else {
-            cur._groupIds.push(t.id);
-            cur._groupCount += 1;
-            cur._groupTotal += Number(t.disputed_amount) || 0;
-          }
-        }
-        setPendingTasks(Array.from(taskGroups.values()).sort((a, b) =>
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        ));
+      if (accounts.data) setEmailAccounts(accounts.data);
+      if (bills.data) {
+        const totals = subscriptionTotals(bills.data);
+        setSubscriptionCount(totals.subscriptions_count);
+        setMonthlySpend(totals.subscriptions_monthly);
+        if (contracts.data) setExpiringContracts(contractSummary(bills.data, contracts.data).ending);
       }
-
-      // Visible completion signal — addresses "spins and items don't
-      // update — is it working?". A same-count scan (30 → 30) used to
-      // leave the user without any signal at all.
-      //
-      // BUT: if every scan call failed (e.g. revoked OAuth → 401/500
-      // across all endpoints), we must NOT show "scan complete" — that
-      // misleads the user into thinking their inbox is clean when in
-      // reality nothing scanned. Codex P1.
-      if (dedupedTargets.length > 0 && okCount === 0) {
-        setScanFeedback({
-          kind: 'error',
-          message: 'Scan failed — please re-link your email or try again.',
-        });
-      } else {
-        // Use the uncapped trueTotal (count: 'exact', head: true) for
-        // delta math — mapped.length saturates at the .limit(30) cap so
-        // a user going from 30 → 31 actual findings would otherwise see
-        // "no new findings (30 total)". Codex P2 round 2.
-        const total = trueTotal ?? mapped.length;
-        const delta = total - priorCount;
-        let message: string;
-        if (total === 0) {
-          message = 'Scan complete · 0 findings — your inbox looks clean';
-        } else if (delta > 0) {
-          message = `Scan complete · ${delta} new finding${delta === 1 ? '' : 's'} (${total} total)`;
-        } else {
-          message = `Scan complete · no new findings (${total} total)`;
-        }
-        setScanFeedback({ kind: 'success', message });
-
-        // Depth notice for capped scans. The API builds the headline
-        // against its own per-endpoint count; on this surface we restate
-        // it using the same delta the success banner just quoted, so the
-        // two never contradict each other in front of the user.
-        if (cappedNotice) {
-          const n = Math.max(0, delta);
-          const foundPhrase = n === 1 ? 'found 1 opportunity' : `found ${n} opportunities`;
-          setScanWindowNotice({
-            ...cappedNotice,
-            headline: `Scanned the last ${cappedNotice.scannedLabel} and ${foundPhrase}.`,
-          });
-        }
+      if (tasks.data) refreshTasks(tasks.data);
+      if (accounts.error || bills.error || tasks.error || findings.error || contracts.error) setPartialData(true);
+      const total = findings.data ? findings.count ?? findings.data.length : null;
+      // A failed refresh must not clear the user's current review queue.
+      if (findings.data && (findings.data.length || !emailOpportunities.some(row => row.legacyTask))) {
+        setEmailOpportunities(findings.data.map(toInboxFinding));
+        setEmailScanResults(total ?? 0);
       }
-
-      if (refreshedConns && refreshedConns.length > 0) {
-        // Pick the most-recently-scanned timestamp so the UI shows the
-        // freshest signal across all active accounts.
-        const latest = refreshedConns
-          .map((c) => c.last_scanned_at)
-          .filter((s): s is string => !!s)
-          .sort()
-          .at(-1) ?? null;
-        setEmailLastScanned(latest);
-      }
+      const report = scanReport(response.ok || results.every(r => r.error) ? results : [], expected, total);
+      if (response.status === 403) report.message = 'Monthly scan limit reached. You can still add bills manually.';
+      if (response.status === 429) report.message = 'Scan limit reached. Check your plan or try again later.';
+      if (response.status === 401) report.message = results.some(r => r.status === 'needs_reauth')
+        ? 'Reconnect your email account to scan again.' : 'Your session has expired. Sign in and try again.';
+      setScanFeedback(report);
+      if (report.kind !== 'error') setScanWindowNotice(body.scanWindowNotice ?? null);
+      capture('inbox_scan_finished', { surface: 'overview', result: report.kind });
     } catch {
-      // Surface the failure instead of swallowing it silently — the
-      // founder reported the spinner stopping with no feedback when a
-      // scan threw, leaving "is it working?" unanswered.
-      setScanFeedback({ kind: 'error', message: 'Scan failed — please try again.' });
+      setScanFeedback({ kind: 'error', message: 'Couldn’t confirm the latest scan. Reload to check your inbox results.', failed: [] });
     } finally {
+      scanRunning.current = false;
       setEmailScanning(false);
-      // Auto-clear after 6s so the banner doesn't linger; cleared
-      // on unmount or new scan via the ref above.
-      scanFeedbackTimerRef.current = setTimeout(() => {
-        setScanFeedback(null);
-        scanFeedbackTimerRef.current = null;
-      }, 6000);
     }
-  };
+  }
 
-
+  useEffect(() => {
+    if (!loading && window.location.hash === '#email-scanner') {
+      document.getElementById('email-scanner')?.scrollIntoView({ block: 'start' });
+    }
+  }, [loading]);
 
   if (loading) return <DashboardLoading />;
   if (loadFailed) {
@@ -961,7 +726,7 @@ export default function DashboardPage() {
     primaryActions.length +
     trackOnlyRows.length +
     unknownDisputeRows.length +
-    dedupedEmailOpportunityCount +
+    dedupedEmailOpportunityCount + Math.max(0, emailScanResults - emailOpportunities.length) +
     pendingTasks.length;
   // Backwards-compat alias for downstream KPI cards that read actionRows.
   const actionRows = primaryActions;
@@ -971,7 +736,7 @@ export default function DashboardPage() {
   const greeting =
     hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
-  const showSetup = !emailConnected && subscriptionCount === 0;
+  const showSetup = !emailAccounts.length && !emailOpportunities.length && subscriptionCount === 0;
 
   return (
     <div className="dash-overview">
@@ -1036,14 +801,18 @@ export default function DashboardPage() {
           </div>
           <div className="k-delta">{dealsFailed ? 'Partial estimate' : 'Per year'}</div>
         </a>
-        <Link href="/dashboard/contracts" className="kpi-card">
+        <Link href="/dashboard/contract-vault" className="kpi-card">
           <div className="k-label"><CalendarClock aria-hidden="true" /> Contracts ending</div>
           <div className="k-val">{expiringContracts}</div>
           <div className="k-delta">Next 30 days</div>
         </Link>
       </div>
 
-      {showSetup && <ConnectionHub />}
+      {showSetup ? <ConnectionHub /> : (
+        <InboxReview accounts={emailAccounts} findings={emailOpportunities} total={emailScanResults}
+          scanning={emailScanning} loadingMore={loadingMore} dismissing={dismissing} feedback={scanFeedback}
+          notice={scanWindowNotice} scan={handleEmailScan} dismiss={dismissOpportunity} loadMore={loadMoreFindings} />
+      )}
       <PlanLimitsBanner />
       <SavingsHero />
       {effectiveTier === 'free' && !showSetup && <UpgradePrompt variant="banner" />}
@@ -1177,17 +946,7 @@ export default function DashboardPage() {
                     ? 'Review recent price changes'
                   : dealRows.length > 0 || disputeRows.length > 0
                     ? `${formatGBP(potentialSavings)} of potential savings`
-                    // No deals/disputes to render in this card — emails/tasks
-                    // live in their own cards below. Don't promise "to review"
-                    // here; point downward instead so the headline matches
-                    // what the card body actually shows.
-                    : `${combinedActions} item${combinedActions === 1 ? '' : 's'} below — see ${
-                        emailOpportunities.length > 0 && pendingTasks.length > 0
-                          ? 'Email Scanner & Action Items'
-                          : emailOpportunities.length > 0
-                            ? 'Email Scanner'
-                            : 'Action Items'
-                      }`}
+                    : `${combinedActions} item${combinedActions === 1 ? '' : 's'} to review`}
             </h2>
             <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-2)' }}>
               {dealRows.length > 0 && disputeRows.length > 0
@@ -1198,10 +957,10 @@ export default function DashboardPage() {
                     ? `${disputeRows.length} price rise${disputeRows.length === 1 ? '' : 's'} detected — disputable under UK consumer law`
                     : trackOnlyRows.length || unknownDisputeRows.length
                       ? 'Check what changed before deciding what to do.'
-                    : emailOpportunities.length > 0 && pendingTasks.length > 0
-                      ? `${emailOpportunities.length} email finding${emailOpportunities.length === 1 ? '' : 's'} · ${pendingTasks.length} task${pendingTasks.length === 1 ? '' : 's'} pending`
-                      : emailOpportunities.length > 0
-                        ? `${emailOpportunities.length} email finding${emailOpportunities.length === 1 ? '' : 's'} from your inbox scan`
+                    : emailScanResults > 0 && pendingTasks.length > 0
+                      ? `${emailScanResults} email finding${emailScanResults === 1 ? '' : 's'} · ${pendingTasks.length} task${pendingTasks.length === 1 ? '' : 's'} pending`
+                      : emailScanResults > 0
+                        ? `${emailScanResults} email finding${emailScanResults === 1 ? '' : 's'} from your inbox scan`
                         : pendingTasks.length > 0
                           ? `${pendingTasks.length} task${pendingTasks.length === 1 ? '' : 's'} pending — pick up where you left off`
                           : dealsLoading || partialData || dealsFailed ? null
@@ -1221,18 +980,10 @@ export default function DashboardPage() {
             >
               {dealsLoading ? null : trackOnlyRows.length || unknownDisputeRows.length ? (
                 <a className="cta-ghost" href="#price-alerts">View price alerts</a>
-              ) : emailOpportunities.length > 0 || pendingTasks.length > 0 ? (
-                // The Action Centre's own list (deals + disputes) is empty,
-                // but emails/tasks exist further down. Headline already
-                // points the user there; this microcopy reinforces it so
-                // the empty card doesn't feel like a dead end.
-                `Scroll to ${
-                  emailOpportunities.length > 0 && pendingTasks.length > 0
-                    ? 'Email Scanner & Action Items'
-                    : emailOpportunities.length > 0
-                      ? 'Email Scanner'
-                      : 'Action Items'
-                } to act on the ${combinedActions} item${combinedActions === 1 ? '' : 's'} above.`
+              ) : emailScanResults > 0 ? (
+                <a className="cta-ghost" href="#email-scanner">Review email findings</a>
+              ) : pendingTasks.length > 0 ? (
+                'Review your action items below.'
               ) : (
                 <Link className="cta-ghost" href="/dashboard/subscriptions">Review subscriptions</Link>
               )}
@@ -1394,116 +1145,6 @@ export default function DashboardPage() {
                   />
                 ))}
               </div>
-            </div>
-          )}
-
-          {/* Email scanner card */}
-          {(emailConnected || emailOpportunities.length > 0) && (
-            <div className="card" id="email-scanner">
-              <h3 style={{ justifyContent: 'space-between' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <Mail className="h-4 w-4" /> Email scanner
-                </span>
-                <button
-                  onClick={handleEmailScan}
-                  disabled={emailScanning || !emailConnected}
-                  className="cta"
-                  style={{ fontSize: 12, padding: '7px 11px' }}
-                >
-                  {emailScanning ? (
-                    <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Scanning…</>
-                  ) : (
-                    <><ScanSearch className="h-3.5 w-3.5" /> Scan now</>
-                  )}
-                </button>
-              </h3>
-              <p style={{ margin: '-6px 0 10px', fontSize: 12, color: 'var(--text-3)' }}>
-                {emailScanResults !== null
-                  ? emailScanResults === 0
-                    ? 'No billing or subscription emails to flag yet.'
-                    : `Found ${emailScanResults} item${emailScanResults === 1 ? '' : 's'} to review.`
-                  : emailAddress
-                  ? `Connected: ${emailAddress}${emailLastScanned ? ` · Last scanned ${new Date(emailLastScanned).toLocaleDateString()}` : ''}`
-                  : 'Scan your inbox to find bills, overcharges and savings.'}
-              </p>
-              {scanFeedback && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    margin: '0 0 10px',
-                    padding: '5px 10px',
-                    borderRadius: 999,
-                    fontSize: 12,
-                    fontWeight: 600,
-                    background: scanFeedback.kind === 'success' ? 'var(--mint-wash)' : 'var(--amber-wash)',
-                    color: scanFeedback.kind === 'success' ? 'var(--mint-deep)' : '#92400E',
-                    border: `1px solid ${scanFeedback.kind === 'success' ? '#BBF7D0' : '#FCD34D'}`,
-                  }}
-                >
-                  {scanFeedback.kind === 'success' ? (
-                    <CheckCircle className="h-3.5 w-3.5" />
-                  ) : (
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                  )}
-                  {scanFeedback.message}
-                </div>
-              )}
-              <ScanWindowNotice notice={scanWindowNotice} compact />
-              {emailOpportunities.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-                  {emailOpportunities.slice(0, showAllFindings ? undefined : 5).map((opp, i: number) => (
-                    <div
-                      key={opp.id || i}
-                      style={{
-                        display: 'flex',
-                        gap: 10,
-                        padding: '10px 0',
-                        borderTop: i ? '1px solid var(--divider-2)' : '1px solid var(--divider-2)',
-                        alignItems: 'flex-start',
-                      }}
-                    >
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600 }}>{opp.title}</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-3)', lineHeight: 1.35 }}>
-                          {opp.provider} · {(opp.type || 'opportunity').replace(/_/g, ' ')}
-                        </div>
-                      </div>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <Link
-                          className="cta-ghost"
-                          href={reviewOpportunity(opp)}
-                          style={{ fontSize: 12, padding: '6px 10px' }}
-                          aria-label={`Review ${opp.title}`}
-                        >
-                          Review
-                        </Link>
-                        <button
-                          disabled={dismissing !== null}
-                          onClick={() => dismissOpportunity(opp)}
-                          style={{ background: 'transparent', border: 0, color: 'var(--text-3)', cursor: 'pointer', fontSize: 12 }}
-                          aria-label={`Dismiss ${opp.title}`}
-                        >
-                          Dismiss
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                  {emailOpportunities.length > 5 && (
-                    <button
-                      type="button"
-                      aria-expanded={showAllFindings}
-                      onClick={() => setShowAllFindings(current => !current)}
-                      className="mt-2 text-left text-sm font-semibold text-emerald-800"
-                    >
-                      {showAllFindings ? 'Show fewer findings' : `View all ${emailOpportunities.length} findings`}
-                    </button>
-                  )}
-                </div>
-              )}
             </div>
           )}
 
@@ -1724,111 +1365,13 @@ export default function DashboardPage() {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-          {/* Connected inboxes */}
           <div className="card">
-            <h3 style={{ justifyContent: 'space-between' }}>
-              <span>Email accounts</span>
-              <button
-                onClick={() => setConnectionsCollapsed((v) => !v)}
-                style={{
-                  background: 'transparent',
-                  border: 0,
-                  color: 'var(--text-3)',
-                  cursor: 'pointer',
-                  padding: 0,
-                }}
-                aria-label={connectionsCollapsed ? 'Expand' : 'Collapse'}
-              >
-                {connectionsCollapsed ? <ChevronDown className="h-4 w-4" /> : <ChevronUp className="h-4 w-4" />}
-              </button>
-            </h3>
-            {!connectionsCollapsed && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 0, fontSize: 12.5 }}>
-                {emailAccounts.length === 0 && !emailConnected ? (
-                  <div style={{ fontSize: 12.5, color: 'var(--text-3)', padding: '6px 0 10px' }}>
-                    No email connected.
-                  </div>
-                ) : (
-                  (emailAccounts.length > 0
-                    ? emailAccounts
-                    : emailConnected && emailAddress
-                    ? [{ id: 'gmail', email_address: emailAddress, provider_type: 'google' }]
-                    : []
-                  ).map((e) => (
-                    <div
-                      key={e.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '8px 0',
-                        borderBottom: '1px solid var(--divider-2)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                        <Mail
-                          className="h-3.5 w-3.5"
-                          style={{ color: 'var(--mint-deep)', flexShrink: 0 }}
-                        />
-                        <span
-                          style={{
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            maxWidth: 180,
-                          }}
-                          title={e.email_address}
-                        >
-                          {e.email_address}
-                        </span>
-                      </div>
-                      <span className="pill grn">Live</span>
-                    </div>
-                  ))
-                )}
-                <Link
-                      href="/dashboard/profile?tab=accounts"
-                      className="cta-ghost"
-                      style={{ fontSize: 11.5, padding: '6px 10px', flex: 1, justifyContent: 'center' }}
-                    >
-                      <Mail className="h-3 w-3" /> {emailConnected ? 'Add email account' : 'Connect email'}
-                    </Link>
-              </div>
-            )}
+            <h3>Pocket Agent</h3>
+            <p style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.5, marginBottom: 12 }}>
+              Review upcoming renewals and see which bills and disputes need your attention.
+            </p>
+            <Link className="cta-ghost" href="/dashboard/pocket-agent">Open Pocket Agent →</Link>
           </div>
-
-          {/* Pocket Agent — hide once connected on either channel.
-              Renders nothing until state loads to avoid a flash. */}
-          {pocketAgentConnected !== null && !pocketAgentConnected.telegram && !pocketAgentConnected.whatsapp && (
-            <div className="card">
-              <h3>Pocket Agent</h3>
-              <p style={{ fontSize: 12.5, color: 'var(--text-2)', margin: '0 0 10px', lineHeight: 1.45 }}>
-                Chat to your Pocket Agent on Telegram or WhatsApp. Check your subscriptions, follow a dispute or start a new letter.
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <a
-                  className="cta-ghost"
-                  href="https://t.me/PaybackerCoUkBot"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ width: '100%', justifyContent: 'center', fontSize: 12 }}
-                >
-                  Connect on Telegram →
-                </a>
-                {/* isAtLeastPro, not === 'pro' — WhatsApp is a Pro entitlement
-                    and Household both include it. */}
-                {isAtLeastPro(effectiveTier) && (
-                  <Link
-                    href="/dashboard/settings/whatsapp"
-                    className="cta-ghost"
-                    style={{ width: '100%', justifyContent: 'center', fontSize: 12 }}
-                  >
-                    Connect on WhatsApp →
-                  </Link>
-                )}
-              </div>
-            </div>
-          )}
 
           {/* Expiring contracts */}
           {expiringContracts > 0 && (
@@ -1840,7 +1383,7 @@ export default function DashboardPage() {
                 {expiringContracts} contract{expiringContracts > 1 ? 's' : ''} ending within 30 days. Review before they auto-renew at a higher rate.
               </p>
               <Link
-                href="/dashboard/contracts"
+                href="/dashboard/contract-vault"
                 className="cta-ghost"
                 style={{ fontSize: 12, width: '100%', justifyContent: 'center' }}
               >

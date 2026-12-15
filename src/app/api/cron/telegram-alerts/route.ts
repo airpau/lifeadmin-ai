@@ -1,3 +1,4 @@
+import { REMINDER_BILL_FILTER } from '@/lib/notifications/bill-filter';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { queueTelegramAlert, sendBatchedDigest } from '@/lib/telegram/queue';
@@ -95,6 +96,7 @@ export async function GET(request: NextRequest) {
       .select('id, provider_name, amount, billing_cycle, contract_end_date, auto_renews, early_exit_fee')
       .eq('user_id', userId)
       .eq('status', 'active')
+      .or(REMINDER_BILL_FILTER)
       .not('contract_end_date', 'is', null)
       .gte('contract_end_date', today)
       .lte('contract_end_date', in30)
@@ -200,6 +202,7 @@ export async function GET(request: NextRequest) {
       .select('id, provider_name, category, notes, amount, billing_cycle, next_billing_date, auto_renews')
       .eq('user_id', userId)
       .eq('status', 'active')
+      .or(REMINDER_BILL_FILTER)
       .gte('next_billing_date', today)
       .lte('next_billing_date', in7)
       .limit(5);

@@ -66,6 +66,7 @@ export function getProviderNote(email: string): string | undefined {
 // ---------------------------------------------------------------------------
 
 export interface ScannedEmail {
+  id: string;
   sender: string;
   subject: string;
   date: string;
@@ -83,8 +84,10 @@ export async function scanEmailsViaImap(
   port: number,
   username: string,
   password: string,
-  daysBack = 730,
-): Promise<ScannedEmail[]> {
+  daysBack = 90,
+  sinceISO?: string | null,
+  deadlineAt?: number,
+): Promise<{ emails: ScannedEmail[]; partial: boolean }> {
   const client = new ImapFlow({
     host,
     port,
@@ -95,14 +98,15 @@ export async function scanEmailsViaImap(
   });
 
   const results: ScannedEmail[] = [];
+  let partial = false;
 
   try {
     await client.connect();
     const lock = await client.getMailboxLock('INBOX');
 
     try {
-      const sinceDate = new Date();
-      sinceDate.setDate(sinceDate.getDate() - daysBack);
+      const cursor = sinceISO ? Date.parse(sinceISO) : NaN;
+      const sinceDate = new Date(Math.max(Date.now() - daysBack * 86_400_000, Number.isFinite(cursor) ? cursor : 0));
 
       // Financial search terms
       const searchTerms = [
@@ -110,64 +114,54 @@ export async function scanEmailsViaImap(
         'subscription', 'payment', 'receipt', 'direct debit', 'overdue',
         'tariff', 'your plan', 'your membership', 'annual review',
         'policy renewal', 'mortgage', 'loan', 'credit card', 'council tax',
-        'compensation', 'refund', 'charge', 'balance',
+        'compensation', 'refund', 'charge', 'balance', 'trial',
+        'auto-renew', 'membership', 'cancellation', 'price change', 'contract end',
       ];
 
-      // IMAP OR search for financial keywords in subject
-      // imapflow uses a structured search object
-      const orClauses = searchTerms.map((term) => ({ subject: term }));
-
-      let collected = 0;
-
-      for (const clause of orClauses) {
-        if (collected >= MAX_EMAILS) break;
-
+      // A single OR query avoids fetching the same receipt once per
+      // matching keyword. UIDs are unique only inside this mailbox epoch.
+      const uids = await client.search({
+        since: sinceDate, or: searchTerms.map(subject => ({ subject })),
+      }, { uid: true });
+      if (!uids) throw new Error('The mailbox could not be searched.');
+      const epoch = client.mailbox ? client.mailbox.uidValidity : 0;
+      const latest = uids.sort((a, b) => b - a).slice(0, MAX_EMAILS);
+      for (let i = 0; i < latest.length; i += 25) {
+        if (deadlineAt && Date.now() >= deadlineAt) {
+          partial = true;
+          break;
+        }
         try {
-          const uids: number[] = [];
-          // Search with date filter and one subject keyword at a time
-          for await (const msg of client.fetch(
-            { since: sinceDate, ...clause },
-            {
-              uid: true,
-              envelope: true,
-              source: true,
-            },
-            { uid: true },
-          )) {
-            if (collected + uids.length >= MAX_EMAILS) break;
-
-            const envelope = msg.envelope;
-            const from = envelope?.from?.[0]
-              ? `${envelope.from[0].name || ''} <${envelope.from[0].address || ''}>`
-              : 'Unknown';
-
+          for await (const msg of client.fetch(latest.slice(i, i + 25), {
+            uid: true, envelope: true, internalDate: true,
+            source: { start: 0, maxLength: 128 * 1024 },
+          }, { uid: true })) {
+            const received = msg.internalDate || msg.envelope?.date;
+            if (!received || new Date(received).getTime() < sinceDate.getTime()) continue;
+            const from = msg.envelope?.from?.[0];
             let bodyPreview = '';
             if (msg.source) {
               try {
                 const parsed: ParsedMail = await simpleParser(msg.source);
-                const htmlText = typeof parsed.html === 'string' ? parsed.html.replace(/<[^>]+>/g, ' ') : '';
-                const text = parsed.text || htmlText || '';
-                bodyPreview = text.replace(/\s+/g, ' ').trim().slice(0, BODY_PREVIEW_LENGTH);
+                const html = typeof parsed.html === 'string' ? parsed.html.replace(/<[^>]+>/g, ' ') : '';
+                bodyPreview = (parsed.text || html).replace(/\s+/g, ' ').trim().slice(0, BODY_PREVIEW_LENGTH);
               } catch {
-                bodyPreview = '';
+                // A subject can still supply the date and cost.
               }
             }
-
             results.push({
-              sender: from,
-              subject: envelope?.subject || '(no subject)',
-              date: envelope?.date?.toISOString() || new Date().toISOString(),
+              id: `imap-${epoch}-${msg.uid}`,
+              sender: from ? `${from.name ?? ''} <${from.address ?? ''}>` : 'Unknown',
+              subject: msg.envelope?.subject || '(no subject)',
+              date: new Date(received).toISOString(),
               bodyPreview,
             });
-
-            collected++;
-            if (collected >= MAX_EMAILS) break;
           }
-        } catch (searchErr) {
-          // Some IMAP servers don't support certain search criteria -- skip
-          console.warn(`[imap] Search for "${clause.subject}" failed: ${errorMessage(searchErr)}`);
+        } catch {
+          partial = true;
         }
       }
+      if (partial && !results.length) throw new Error('Could not read IMAP messages.');
     } finally {
       lock.release();
     }
@@ -175,16 +169,7 @@ export async function scanEmailsViaImap(
     try { await client.logout(); } catch { /* ignore */ }
   }
 
-  // Deduplicate by subject+date
-  const seen = new Set<string>();
-  const deduped = results.filter((e) => {
-    const key = `${e.subject}::${e.date}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-
-  return deduped;
+  return { emails: results.sort((a, b) => b.date.localeCompare(a.date)), partial };
 }
 
 /**

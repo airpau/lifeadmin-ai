@@ -200,11 +200,10 @@ export default function ChatWidget() {
     setLoadingMessage(isSubRequest ? 'Checking your subscriptions...' : null);
 
     try {
-      const distinctId = typeof window !== 'undefined' ? localStorage.getItem('pb_distinct_id') : null;
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: updatedMessages, tier: userTier, distinctId }),
+        body: JSON.stringify({ messages: updatedMessages, tier: userTier }),
       });
 
       const data = await res.json();
@@ -441,7 +440,6 @@ export default function ChatWidget() {
             <div className="px-3 pb-1">
               <button
                 onClick={async () => {
-                  const distinctId = typeof window !== 'undefined' ? localStorage.getItem('pb_distinct_id') : null;
                   setLoading(true);
                   try {
                     const res = await fetch('/api/support/tickets', {
@@ -451,7 +449,7 @@ export default function ChatWidget() {
                         subject: messages.find(m => m.role === 'user')?.content.slice(0, 100) || 'Support request',
                         description: 'User requested human support via chatbot.',
                         source: 'chatbot',
-                        metadata: { conversation: messages, distinct_id: distinctId },
+                        metadata: { conversation: messages },
                       }),
                     });
                     const data = await res.json();

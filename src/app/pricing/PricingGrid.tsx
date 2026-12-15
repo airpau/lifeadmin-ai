@@ -184,10 +184,10 @@ export default function PricingGrid() {
           <AnnualLine tier="essential" isYearly={isYearly} />
           <ul>
             <li>Unlimited AI dispute letters</li>
-            <li>Price change alerts</li>
+            <li>Review price changes from email</li>
             <li>Email inbox scan — 3 accounts</li>
             <li>Pocket Agent in Telegram</li>
-            <li>Renewal reminders</li>
+            <li>Calendar reminders for tracked bills</li>
           </ul>
           <PricingCTA
             plan="essential"
@@ -207,9 +207,9 @@ export default function PricingGrid() {
             <li>Everything in Essential</li>
             <li>Unlimited email connections</li>
             <li>CSV export for subscriptions and disputes</li>
-            <li><strong>Pocket Agent on WhatsApp</strong> — instant alerts &amp; replies</li>
-            <li>Daily morning brief &amp; weekly recovery digest</li>
-            <li>Watchdog checks your inbox every 30 minutes</li>
+            <li><strong>Pocket Agent on WhatsApp</strong> — chat about upcoming bills</li>
+            <li>7-day and 30-day renewal views</li>
+            <li>Scan all connected inboxes together</li>
           </ul>
           <PricingCTA
             plan="pro"

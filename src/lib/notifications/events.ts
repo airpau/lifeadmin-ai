@@ -232,7 +232,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   },
   {
     event: 'morning_summary',
-    label: 'Morning briefing (7:30am)',
+    label: 'Morning briefing',
     description: 'Start your day with subscription renewals and dispute updates.',
     defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: false,
     allowedChannels: ['telegram', 'whatsapp', 'push'],
@@ -243,7 +243,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   },
   {
     event: 'evening_summary',
-    label: 'Evening recap (5pm)',
+    label: 'Evening recap',
     description: 'End-of-day summary of subscriptions and disputes.',
     defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: false,
     allowedChannels: ['telegram', 'whatsapp', 'push'],
@@ -324,7 +324,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'outcome_check',
     label: 'Outcome check',
-    description: 'T+7 day follow-up after a dispute is sent.',
+    description: 'Follow-up a week after you send a dispute.',
     defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: false,
     allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
     group: 'reminders',
@@ -381,7 +381,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'document_digest',
     label: 'Documents: dates coming up',
-    description: 'Monday mornings, the renewals, payment dates, expiry dates and warranties in your documents vault for the next 30 days. Off until you turn it on. Essential and above.',
+    description: 'Renewals, payment dates, expiry dates and warranties in your documents vault for the next 30 days. Off until you turn it on. Essential and above.',
     // Opt in: every channel is off until the user turns one on here or
     // on the Documents page.
     defaultEmail: false, defaultTelegram: false, defaultWhatsapp: false, defaultPush: false,

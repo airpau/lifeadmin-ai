@@ -286,7 +286,7 @@ export default function SignupPage() {
         // new user from /api/auth/welcome (captureServer), so the client
         // copy double-counted email/password signups. This is now a
         // distinct funnel step: form submitted client-side.
-        capture('user_signup_submitted', { email, referral: refCode || undefined, ...utmUpdate });
+        capture('user_signup_submitted');
 
         // Store awc for fallback pixel — fired on dashboard (confirmation page)
         try {
@@ -298,7 +298,7 @@ export default function SignupPage() {
         router.replace(signupPath(redirectTo));
         router.refresh();
       } else {
-        capture('user_signup_verify', { email });
+        capture('user_signup_verify');
         router.push('/auth/signup?verify=true');
       }
     } catch (err: unknown) {

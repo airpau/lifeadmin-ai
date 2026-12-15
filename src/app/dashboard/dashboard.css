@@ -700,3 +700,28 @@ body:has(.shell-v2 dialog[open]) { overflow: hidden; }
 .shell-v2 .dash-setup a:hover { border-color: var(--mint-deep); }
 .shell-v2 .dash-setup a svg { flex-shrink: 0; margin-top: 2px; color: #047857; }
 .shell-v2 .dash-setup strong { display: block; margin-bottom: 4px; font-size: 15px; color: var(--ink); }
+
+/* An on-demand inbox review sits beside the bill totals on the overview. */
+.shell-v2 .inbox-review { margin-bottom: 16px; scroll-margin-top: 92px; overflow-wrap: anywhere; }
+.shell-v2 .inbox-review :is(.inbox-header, li, .inbox-buttons, .inbox-links) { display:flex; align-items:center; flex-wrap: wrap; gap: 10px 16px; }
+.shell-v2 .inbox-review .inbox-caption { flex: 1 1 220px; min-width:0; }
+.shell-v2 .inbox-review .inbox-icon { display:grid; place-items:center; background:var(--mint-wash); border-radius:12px; width:46px; height:46px; color:#047857; }
+.shell-v2 .inbox-review h2 { font-size:18px; margin:0; font-weight:700; letter-spacing:-.025em; }
+.shell-v2 .inbox-review p { color:var(--text-2); font-size:13px; margin:5px 0 0; line-height:1.55; }
+.shell-v2 .inbox-review > p { margin:12px 0; }
+.shell-v2 .inbox-review :is(.inbox-result,.inbox-attention) { padding:12px; font-size:13px; line-height:1.6; margin-top:12px; border-radius:10px; color:#065f46; background:#ecfdf5; }
+.shell-v2 .inbox-review .inbox-attention { background:#fffbeb; color:#854d0e; }
+.shell-v2 .inbox-review .inbox-attention a { color: inherit; text-decoration:underline; }
+.shell-v2 .inbox-review ul { list-style:none; padding:0; margin:0; }
+.shell-v2 .inbox-review li { border-top:1px solid var(--divider-2); padding:14px 0; font-size:14px; }
+.shell-v2 .inbox-review .inbox-count { font-size:13px; font-weight:700; padding:12px 0; }
+.shell-v2 .inbox-review .inbox-count span { border-radius:20px; padding:2px 7px; background:var(--mint-wash); color:#065f46; }
+.shell-v2 .inbox-review .inbox-links { gap:4px 20px; margin-top:12px; border-top:1px solid var(--divider-2); padding-top:8px; }
+.shell-v2 .inbox-review :is(summary, .inbox-links a, .inbox-buttons button) { font-size:13px; background:transparent; border:0; padding:8px 0; font-weight:600; color:#06674f; cursor:pointer; }
+.shell-v2 .inbox-review :is(summary, .inbox-links a, .inbox-buttons button):hover { text-decoration:underline; }
+.shell-v2 .inbox-review button:disabled { opacity:.65; cursor:wait; }
+@media(max-width:540px){
+  .shell-v2 .inbox-review .inbox-header .inbox-caption { flex-basis: 145px; }
+  .shell-v2 .inbox-review .inbox-header .cta { width:100%; justify-content:center; min-height:44px; }
+  .shell-v2 .inbox-review .inbox-buttons { width:100%; justify-content:space-between; }
+}

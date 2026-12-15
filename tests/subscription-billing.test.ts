@@ -53,6 +53,8 @@ test('the tracker can calculate every bill bucket without any external connectio
     { ...base, provider_name: 'Dismissed', dismissed_at: '2026-01-01' },
     { ...base, provider_name: 'Not recurring', detection_status: 'dismissed_by_system' },
     { ...base, provider_name: 'Ticket', billing_cycle: 'one-time' },
+    { ...base, provider_name: 'Suggestion', needs_review: true },
+    { ...base, provider_name: 'Unverified', detection_status: 'needs_review' },
     { ...base, provider_name: 'House', category: 'mortgage', amount: 800, billing_cycle: 'monthly' },
     { ...base, provider_name: 'Loan', category: 'loans', amount: 180, billing_cycle: 'quarterly' },
     { ...base, provider_name: 'Council', category: 'council_tax', amount: 1200 },

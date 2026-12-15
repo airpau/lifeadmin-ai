@@ -109,12 +109,12 @@ export async function GET(req: NextRequest) {
         continue;
       }
 
-      const { data: wonCount } = await sb
+      const { count: wonCount } = await sb
         .from('disputes')
         .select('id', { count: 'exact', head: true })
         .eq('user_id', session.user_id)
         .in('status', ['resolved_won', 'resolved_partial']);
-      const wins = (wonCount as unknown as { count?: number })?.count ?? 0;
+      const wins = wonCount ?? 0;
 
       const { data: weekly } = await sb
         .from('verified_savings')

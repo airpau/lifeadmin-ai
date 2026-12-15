@@ -3,6 +3,10 @@
 import { createServer } from 'node:http';
 
 const posts = [
+  ...['online-shopping-rights-uk', 'cancel-gym-membership-guide', 'water-bill-too-high'].map(slug => ({
+    slug, title: 'Example consumer guide', excerpt: 'Learn about your options.',
+    content: '<p>Review your receipt.</p>', published_at: '2026-01-01T12:00:00Z',
+  })),
   {
     slug: 'fixture-renewals', title: 'Example guide to renewals', excerpt: 'Review a renewal.',
     published_at: '2026-01-01T12:00:00Z', category: 'Subscriptions',

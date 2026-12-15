@@ -1,93 +1,45 @@
 'use client';
 
-import { useEffect, Suspense } from 'react';
-import { usePathname, useSearchParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { usePathname } from 'next/navigation';
 import { hasConsent } from '@/lib/consent';
+import { capture, reset } from '@/lib/posthog';
 
-// Server-side tracking — gated behind analytics consent
-function trackEvent(event: string, properties?: Record<string, unknown>) {
-  if (typeof window !== 'undefined' && !hasConsent('analytics')) return;
-
-  const distinctId = typeof window !== 'undefined'
-    ? localStorage.getItem('pb_distinct_id') || crypto.randomUUID()
-    : 'server';
-
-  if (typeof window !== 'undefined' && !localStorage.getItem('pb_distinct_id')) {
-    localStorage.setItem('pb_distinct_id', distinctId);
-  }
-
-  fetch('/api/analytics', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      event,
-      distinct_id: distinctId,
-      properties: {
-        ...properties,
-        $current_url: typeof window !== 'undefined' ? window.location.href : undefined,
-        $host: typeof window !== 'undefined' ? window.location.host : undefined,
-        $pathname: typeof window !== 'undefined' ? window.location.pathname : undefined,
-        $referrer: typeof window !== 'undefined' ? document.referrer : undefined,
-        $screen_width: typeof window !== 'undefined' ? window.screen.width : undefined,
-        $screen_height: typeof window !== 'undefined' ? window.screen.height : undefined,
-        $lib: 'paybacker-server-track',
-      },
-    }),
-  }).catch(() => {});
+function subscribe(notify: () => void) {
+  window.addEventListener('consent-updated', notify);
+  return () => window.removeEventListener('consent-updated', notify);
 }
 
-declare global {
-  interface Window {
-    __pbTrack?: typeof trackEvent;
-  }
-}
-
-// Export for use in other components
-if (typeof window !== 'undefined') {
-  window.__pbTrack = trackEvent;
-}
-
-export { trackEvent };
-
-function PostHogPageView() {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-
-  useEffect(() => {
-    if (pathname) {
-      trackEvent('$pageview');
-    }
-  }, [pathname, searchParams]);
-
-  return null;
-}
-
-function PostHogIdentify() {
-  useEffect(() => {
-    const supabase = createClient();
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user && typeof window !== 'undefined') {
-        localStorage.setItem('pb_distinct_id', user.id);
-        trackEvent('$identify', {
-          distinct_id: user.id,
-          $set: { email: user.email },
-        });
-      }
-    });
-  }, []);
-
-  return null;
-}
+const analyticsAllowed = () => hasConsent('analytics');
 
 export default function PostHogProvider({ children }: { children: React.ReactNode }) {
-  return (
-    <>
-      <Suspense fallback={null}>
-        <PostHogPageView />
-        <PostHogIdentify />
-      </Suspense>
-      {children}
-    </>
-  );
+  const pathname = usePathname();
+  const allowed = useSyncExternalStore(subscribe, analyticsAllowed, () => false);
+  const lastPage = useRef<string | null>(null);
+
+  useEffect(() => {
+    // Read the cookie again on hydration, before the server snapshot updates.
+    if (!analyticsAllowed()) {
+      reset();
+      lastPage.current = null;
+      return;
+    }
+    if (!allowed || !pathname || pathname === lastPage.current) return;
+    lastPage.current = pathname;
+    capture('$pageview');
+  }, [pathname, allowed]);
+
+  useEffect(() => {
+    if (!allowed || !pathname?.startsWith('/blog/')) return;
+    function onClick(event: MouseEvent) {
+      const link = event.target instanceof Element ? event.target.closest('a') : null;
+      if (link?.origin === location.origin && link.pathname === '/check') {
+        capture('guide_action_opened', { destination: '/check' });
+      }
+    }
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [pathname, allowed]);
+
+  return children;
 }

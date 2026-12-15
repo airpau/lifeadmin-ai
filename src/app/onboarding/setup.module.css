@@ -29,7 +29,8 @@
 .choice span { margin: 2px 0 0; display: block; font-size: 14px; }
 .inbox h2 { font-size: 16px; font-weight: 700; }
 .inbox p { font-size: 14px; margin: 6px 0 14px; }
-.inbox a { flex: 1; justify-content: center; min-height: 44px; border: 1px solid #d8e4e1; border-radius: 10px; }
+.inbox > div { flex-wrap: wrap; }
+.inbox a { flex: 1 0 110px; justify-content: center; min-height: 44px; border: 1px solid #d8e4e1; border-radius: 10px; }
 .choice:hover, .inbox a:hover { background: #def8eb; border-color: #047857; }
 .footer { margin-top: 22px; font-size: 14px; font-weight: 600; flex-wrap: wrap; }
 .footer button { min-height: 44px; }

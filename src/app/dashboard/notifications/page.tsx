@@ -37,12 +37,14 @@ const TYPE_ICON: Record<string, { icon: string; tone: 'mint' | 'orange' | 'text'
 
 const TYPE_FILTER_GROUPS: Array<{ k: string; label: string; types: string[] }> = [
   { k: 'all', label: 'All', types: [] },
-  { k: 'disputes', label: 'Disputes', types: ['dispute_reply', 'dispute_created', 'dispute_update', 'refund'] },
-  { k: 'subscriptions', label: 'Subscriptions', types: ['subscription_reminder'] },
-  { k: 'deals', label: 'Deals', types: ['deal_match'] },
-  { k: 'contracts', label: 'Contracts', types: ['renewal', 'contract_reminder'] },
+  { k: 'unread', label: 'Unread', types: [] },
+  { k: 'inbox', label: 'Email scans', types: ['new_opportunity', 'reconnect_required', 'email_scan', 'email_scan_complete'] },
+  { k: 'disputes', label: 'Disputes', types: ['dispute_reply', 'dispute_created', 'dispute_update', 'refund', 'money_recovered', 'dispute_reminder', 'dispute_agent_action', 'complaint_letter_ready', 'outcome_check'] },
+  { k: 'subscriptions', label: 'Subscriptions', types: ['subscription_reminder', 'renewal_reminder', 'trial_ending'] },
+  { k: 'deals', label: 'Deals', types: ['deal_match', 'deal_alert', 'targeted_deal'] },
+  { k: 'contracts', label: 'Contracts', types: ['renewal', 'contract_reminder', 'contract_expiry'] },
   { k: 'pocket_agent', label: 'Pocket Agent', types: ['pocket_agent', 'price_increase'] },
-  { k: 'digests', label: 'Weekly digests', types: ['weekly_digest'] },
+  { k: 'digests', label: 'Summaries', types: ['weekly_digest', 'daily_digest', 'monthly_recap', 'morning_summary', 'evening_summary', 'document_digest'] },
 ];
 
 function bucketByDay(items: NotificationRow[]) {
@@ -115,6 +117,7 @@ export default function NotificationsPage() {
 
   const filtered = useMemo(() => {
     if (filter === 'all') return rows;
+    if (filter === 'unread') return rows.filter(row => !row.read_at);
     const grp = TYPE_FILTER_GROUPS.find((g) => g.k === filter);
     if (!grp) return rows;
     return rows.filter((r) => grp.types.includes(r.type || ''));
@@ -126,7 +129,7 @@ export default function NotificationsPage() {
     const c: Record<string, number> = { all: rows.length };
     TYPE_FILTER_GROUPS.forEach((g) => {
       if (g.k === 'all') return;
-      c[g.k] = rows.filter((r) => g.types.includes(r.type || '')).length;
+      c[g.k] = g.k === 'unread' ? rows.filter(row => !row.read_at).length : rows.filter((r) => g.types.includes(r.type || '')).length;
     });
     return c;
   }, [rows]);
@@ -163,7 +166,7 @@ export default function NotificationsPage() {
               <button onClick={() => markRead()} disabled={!!marking || rows.every((r) => r.read_at)} className="cta-ghost">
                 {marking === 'all' ? 'Marking…' : 'Mark all read'}
               </button>
-              <Link href="/dashboard/profile?tab=notifications" className="cta-ghost" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Link href="/dashboard/settings/notifications" className="cta-ghost" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Settings style={{ width: 13, height: 13 }} /> Settings
               </Link>
             </div>
@@ -187,8 +190,8 @@ export default function NotificationsPage() {
           ) : filtered.length === 0 ? (
             <div className="card" style={{ padding: 40, textAlign: 'center' }}>
               <div style={{ fontSize: 32, marginBottom: 8 }}>📭</div>
-              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text)' }}>{filter === 'all' ? 'You’re all caught up.' : 'No notifications in this category.'}</div>
-              <div style={{ fontSize: 13, color: 'var(--text-3)', marginTop: 4 }}>New alerts will appear here as we spot them.</div>
+              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text)' }}>{filter === 'unread' || filter === 'all' ? 'You’re all caught up.' : 'No notifications in this category.'}</div>
+              <div style={{ fontSize: 13, color: 'var(--text-3)', marginTop: 4 }}><Link className="font-semibold text-emerald-800 underline" href="/dashboard/pocket-agent">Check upcoming bills and email results</Link></div>
             </div>
           ) : (
             (['Today', 'Yesterday', 'Earlier'] as const).map((g) => {

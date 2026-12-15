@@ -21,6 +21,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
  */
 
 import { createClient } from '@supabase/supabase-js';
+import { canSendPocketAlert } from '@/lib/notifications/dispatch';
+import { ALERT_PROFILE_FIELDS, proAlertAccess, providerAccepted } from '@/lib/notifications/alert-access';
 import { isWithinSessionWindow } from '@/lib/whatsapp/session-window';
 
 type AdminClient = SupabaseClient;
@@ -69,7 +71,7 @@ export interface ActiveSession {
 export async function listActivePocketAgentSessions(
   supabase: AdminClient,
 ): Promise<ActiveSession[]> {
-  const [{ data: tg }, { data: wa }, { data: prefs }] = await Promise.all([
+  const [{ data: tg }, { data: wa }, { data: prefs, error: prefsError }] = await Promise.all([
     supabase
       .from('telegram_sessions')
       .select('user_id, telegram_chat_id, last_message_at')
@@ -81,9 +83,10 @@ export async function listActivePocketAgentSessions(
       .is('opted_out_at', null),
     supabase
       .from('notification_preferences')
-      .select('user_id, pocket_agent_channel'),
+      .select('user_id, pocket_agent_channel').not('pocket_agent_channel', 'is', null),
   ]);
 
+  if (prefsError) return [];
   const prefByUser = new Map<string, 'telegram' | 'whatsapp' | 'none'>();
   for (const r of (prefs ?? []) as Array<{
     user_id: string;
@@ -114,6 +117,19 @@ export async function listActivePocketAgentSessions(
   }>) {
     waByUser.set(r.user_id, r);
   }
+
+  // Resolve live paid entitlements before selecting the winning channel.
+  // A lapsed phone must not hide a valid Telegram session.
+  const linked = [...waByUser.keys()];
+  const entitled = new Set<string>();
+  for (let start = 0; start < linked.length; start += 25) {
+    const { data: profiles } = await supabase.from('profiles')
+      .select(ALERT_PROFILE_FIELDS).in('id', linked.slice(start, start + 25));
+    await Promise.all((profiles ?? []).map(async profile => {
+      if (await proAlertAccess(supabase, profile)) entitled.add(profile.id);
+    }));
+  }
+  for (const id of linked) if (!entitled.has(id)) waByUser.delete(id);
 
   const allUserIds = new Set<string>([...tgByUser.keys(), ...waByUser.keys()]);
   const sessions: ActiveSession[] = [];
@@ -218,6 +234,20 @@ export async function dispatchPocketAgentAlert(args: {
   const { session, alertType, detectedIssueId, telegram, whatsappVars } = args;
   if (alertType === 'budget_overrun' || alertType === 'unusual_charge') {
     return { ok: false, channel: session.channel, error: 'Alert unavailable' };
+  }
+
+  const event = ({
+    price_increase: 'price_increase',
+    contract_expiring: 'contract_expiry',
+    dispute_followup: 'dispute_reminder',
+    subscription_renewing: 'renewal_reminder',
+    money_recovered: 'money_recovered',
+    dispute_agent_action: 'dispute_agent_action',
+  } as const)[alertType];
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key || !await canSendPocketAlert(createClient(url, key), session.user_id, event, session.channel, session.destination)) {
+    return { ok: false, channel: session.channel, error: 'Alert unavailable for this session' };
   }
 
   if (session.channel === 'telegram') {
@@ -482,6 +512,9 @@ export async function dispatchPocketAgentAlert(args: {
           url: digestUrlForAlertType(alertType, detectedIssueId),
         },
       );
+      if (!providerAccepted(result.providerMessageId)) {
+        return { ok: false, channel: 'whatsapp', error: 'Delivery suppressed or deferred' };
+      }
       // 2026-04-30 — log every send to whatsapp_message_log so
       // future silence is visible. Previously only the
       // dispute_followup path wrote outbound rows, which is why

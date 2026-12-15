@@ -18,7 +18,7 @@ import {
   type QueuedDigestRow,
 } from '@/lib/whatsapp/alert-queue';
 import { deliverBriefLike } from '@/lib/whatsapp/morning-brief';
-import { isProPocketAgentEligible } from '@/lib/telegram/eligibility';
+import { allowedDigestRows } from '@/lib/notifications/dispatch';
 import { isRetiredAlert } from '@/lib/whatsapp/retired-alerts';
 
 export const runtime = 'nodejs';
@@ -96,7 +96,7 @@ async function run() {
 
   const userIds = Array.from(byUser.keys()).slice(0, MAX_USERS_PER_RUN);
 
-  // Bulk-load the recipient pool: active WhatsApp session + Pro tier.
+  // Load names and destinations together, then recheck per-user settings.
   const [{ data: sessions }, { data: profiles }] = await Promise.all([
     sb
       .from('whatsapp_sessions')
@@ -107,7 +107,7 @@ async function run() {
     sb
       .from('profiles')
       .select(
-        'id, first_name, full_name, email, subscription_tier, subscription_status, stripe_subscription_id, trial_ends_at, trial_converted_at, trial_expired_at',
+        'id, first_name, full_name, email',
       )
       .in('id', userIds),
   ]);
@@ -125,24 +125,16 @@ async function run() {
   let items = 0;
 
   for (const userId of userIds) {
-    const rows = byUser.get(userId) ?? [];
-    const ids = rows.map((r) => r.id);
-    items += rows.length;
-
+    const pending = byUser.get(userId) ?? [];
+    items += pending.length;
     const phone = phoneByUser.get(userId);
     const profile = profileById.get(userId);
-    const eligible =
-      !!phone &&
-      !!profile &&
-      isProPocketAgentEligible(profile as Parameters<typeof isProPocketAgentEligible>[0]);
-
-    if (!eligible) {
-      // No active Pro WhatsApp session any more — retire the rows rather
-      // than letting them block tomorrow's dedup keys.
-      await markRows(sb, ids, 'cancelled');
-      cancelled += rows.length;
-      continue;
-    }
+    const rows = phone && profile ? await allowedDigestRows(sb, userId, phone, pending) : [];
+    const ids = rows.map(row => row.id);
+    const suppressed = pending.map(row => row.id).filter(id => !ids.includes(id));
+    await markRows(sb, suppressed, 'cancelled');
+    cancelled += suppressed.length;
+    if (!rows.length || !phone) continue;
 
     const firstName =
       (
@@ -158,7 +150,7 @@ async function run() {
     const body = buildEveningDigestBody(firstName, rows);
 
     try {
-      const outcome = await deliverBriefLike(sb, userId, phone!, body, {
+      const outcome = await deliverBriefLike(sb, userId, phone, body, {
         eventType: 'evening_summary',
         allowUrgent: true,
       });

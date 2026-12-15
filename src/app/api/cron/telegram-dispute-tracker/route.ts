@@ -11,6 +11,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { providerAccepted } from '@/lib/notifications/alert-access';
+import { canSendPocketAlert } from '@/lib/notifications/dispatch';
 import { isProPocketAgentEligible } from '@/lib/telegram/eligibility';
 import { loadUsersWithActiveWhatsApp } from '@/lib/telegram/whatsapp-dedup';
 import { sendWhatsAppText } from '@/lib/whatsapp';
@@ -261,7 +263,8 @@ export async function GET(request: NextRequest) {
         // Telegram. Only one notification_log row per dispute per week.
         let anyDelivered = false;
 
-        if (telegramEnabled && token && chatId) {
+        if (telegramEnabled && token && chatId &&
+            await canSendPocketAlert(supabase, userId, 'dispute_reminder', 'telegram', chatId)) {
           const ok = await sendTelegramMessage(token, Number(chatId), message);
           if (ok) {
             sent++;
@@ -277,7 +280,9 @@ export async function GET(request: NextRequest) {
         // PENDING_RESUBMISSION) so we skip silently. The cron retries
         // next day; once the user messages us or a template lands the
         // alert flows.
-        const waEntry = waPhoneByUser.get(userId);
+        const candidate = waPhoneByUser.get(userId);
+        const waEntry = candidate && await canSendPocketAlert(supabase, userId, 'dispute_reminder', 'whatsapp', candidate.phone)
+          ? candidate : undefined;
         if (waEntry && isSingleDailyDigestEnabled()) {
           // Single daily digest: a weekly dispute nudge is never urgent,
           // so it joins tomorrow's morning brief (in or out of the 24h
@@ -304,7 +309,8 @@ export async function GET(request: NextRequest) {
           if (insideWindow) {
             try {
               const waText = message.replace(/\*([^*\n]+)\*/g, '$1');
-              await sendWhatsAppText({ to: waEntry.phone, text: waText });
+              const result = await sendWhatsAppText({ to: waEntry.phone, text: waText });
+              if (!providerAccepted(result.providerMessageId)) throw new Error('WhatsApp did not accept reminder');
               waSent++;
               anyDelivered = true;
             } catch (waErr) {

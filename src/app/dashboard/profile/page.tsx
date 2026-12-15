@@ -1,14 +1,15 @@
 'use client';
 
 
+import { capture } from '@/lib/posthog';
+import { inboxAccounts, accountLabel, type InboxAccount } from '@/components/dashboard/inbox';
 import { errorMessage } from '@/lib/error-message';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { User, Mail, CreditCard, Clock, CheckCircle2, AlertCircle, Trash2, Pencil, Save, MapPin, Loader2, Sparkles, Download, Lock, X } from 'lucide-react';
 import Link from 'next/link';
 import { NotificationsManager } from '@/components/profile/NotificationsManager';
-import { WhatsAppAlertsCard } from '@/components/profile/WhatsAppAlertsCard';
 import { isAtLeastEssential, isAtLeastPro, TIER_PRICE_GBP } from '@/lib/tier-rank';
 import { normalizeTier, tierDisplayName } from '@/lib/tier-utils';
 
@@ -94,9 +95,13 @@ function ProfileStatsSection({ supabase }: { supabase: ReturnType<typeof createC
   );
 }
 
-function ConnectedAccountsSection({ supabase, searchParams }: { supabase: ReturnType<typeof createClient>, searchParams: URLSearchParams }) {
+function ConnectedAccountsSection({ supabase }: { supabase: ReturnType<typeof createClient> }) {
   const [emailError, setEmailError] = useState('');
-  const [emailConns, setEmailConns] = useState<Array<{ id: string; email_address: string; provider_type: string; status: string }>>([]);
+  const [emailConns, setEmailConns] = useState<InboxAccount[]>([]);
+  const [disconnecting, setDisconnecting] = useState<string | null>(null);
+  const [justConnected, setJustConnected] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const active = emailConns.filter(e => e.status === 'active');
   const [loaded, setLoaded] = useState(false);
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [connectEmail, setConnectEmail] = useState('');
@@ -107,28 +112,48 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
   const [imapMode, setImapMode] = useState(false);
 
   useEffect(() => {
-    if (searchParams.get('connect_email') === 'true') {
-      setShowConnectModal(true);
-      // clean up URL
-      const newUrl = new URL(window.location.href);
-      newUrl.searchParams.delete('connect_email');
-      newUrl.searchParams.set('tab', 'accounts');
-      window.history.replaceState({}, '', newUrl);
+    const url = new URL(window.location.href);
+    const success = ['gmail_connected', 'outlook_connected'].some(key => url.searchParams.get(key) === 'true');
+    const failed = url.searchParams.get('error');
+    const open = url.searchParams.get('connect_email') === 'true';
+    if (open || success || failed) {
+      for (const key of ['connect_email', 'gmail_connected', 'outlook_connected', 'error']) url.searchParams.delete(key);
+      url.searchParams.set('tab', 'accounts');
+      window.history.replaceState(window.history.state, '', url);
     }
-
+    let cancelled = false;
     const load = async () => {
+      if (open) setShowConnectModal(true);
+      if (failed) setEmailError(failed === 'access_denied' ? 'Email connection cancelled. You can try again whenever you’re ready.' : 'We couldn’t connect this inbox. Try linking it again.');
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { setLoaded(true); return; }
-      const emails = await supabase.from('email_connections')
-        .select('id, email_address, provider_type, status').eq('user_id', user.id)
-        .in('status', ['active', 'needs_reauth', 'expired']);
-      if (emails.error) setEmailError('Couldn’t load your email accounts. Please try again.');
-      setEmailConns(emails.data || []);
-      setLoaded(true);
+      if (!user) throw new Error('Sign in again');
+      const emails = await inboxAccounts(supabase, user.id);
+      if (cancelled) return;
+      if (emails.error) throw emails.error;
+      setEmailConns(emails.data);
+      if (success && emails.data.some(e => e.status === 'active')) {
+        setJustConnected(true);
+        capture('inbox_connected', { surface: 'profile' });
+      }
     };
-    load();
-  }, [supabase, searchParams]);
+    void load().catch(() => {
+      if (!cancelled) setEmailError('Couldn’t load your email accounts. Reload to try again.');
+    }).finally(() => { if (!cancelled) setLoaded(true); });
+    return () => { cancelled = true; };
+  }, [supabase]);
 
+  useEffect(() => {
+    if (showConnectModal) dialog.current?.showModal();
+  }, [showConnectModal]);
+
+  const closeConnect = () => {
+    setShowConnectModal(false);
+    setConnectError(null);
+    setConnectEmail('');
+    setConnectPassword('');
+    setImapMode(false);
+    setShowPassword(false);
+  };
 
   const detectProvider = (email: string): { name: string; note?: string } => {
     const domain = email.split('@')[1]?.toLowerCase();
@@ -172,15 +197,19 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
         setConnectError(data.error || 'Connection failed');
         return;
       }
-      setShowConnectModal(false);
-      setConnectEmail('');
-      setConnectPassword('');
-      setImapMode(false);
+      closeConnect();
+      setEmailError('');
       // Reload emails
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        const { data: emails } = await supabase.from('email_connections').select('id, email_address, provider_type, status').eq('user_id', user.id).in('status', ['active', 'needs_reauth', 'expired']);
-        setEmailConns(emails || []);
+        const emails = await inboxAccounts(supabase, user.id);
+        if (emails.error) {
+          setEmailError('Your inbox was linked. Reload to refresh your connections.');
+          return;
+        }
+        setEmailConns(emails.data);
+        setJustConnected(true);
+        capture('inbox_connected', { surface: 'profile' });
       }
     } catch (err) {
       setConnectError(errorMessage(err, 'Connection failed'));
@@ -191,12 +220,17 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
 
   const handleDisconnectEmail = async (id: string) => {
     try {
+      if (disconnecting) return;
+      setDisconnecting(id);
       setEmailError('');
+      setJustConnected(false);
       const result = await fetch(`/api/email/connections?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (!result.ok) throw new Error('Could not disconnect');
       setEmailConns((prev) => prev.filter((c) => c.id !== id));
     } catch {
       setEmailError('We couldn’t disconnect this email account. Try again.');
+    } finally {
+      setDisconnecting(null);
     }
   };
 
@@ -215,8 +249,8 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
               <div>
                 <h3 className="text-slate-900 font-semibold">Email Accounts</h3>
                 <p className="text-sm text-slate-600">
-                  {!loaded ? 'Loading…' : emailConns.length > 0
-                    ? `${emailConns.length} email account${emailConns.length !== 1 ? 's' : ''} connected`
+                  {!loaded ? 'Loading…' : active.length
+                    ? `${active.length} active · Scan when you need an update`
                     : 'Scan emails for bills and subscriptions'}
                 </p>
               </div>
@@ -227,20 +261,33 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
               </button>
             </div>
           </div>
-          {emailConns.length > 0 && (
-            <div className="mt-3 sm:ml-16 space-y-1.5">
-              {emailConns.map(e => (
-                <div key={e.id} className="flex items-center justify-between text-sm pr-2">
-                  <div className="flex items-center gap-2 text-sm z-10 w-full min-w-0 pr-4">
-                    <div className={`w-1.5 h-1.5 rounded-full ${e.status === 'active' ? 'bg-green-400' : 'bg-amber-500'}`} />
-                    <span className="text-slate-700 capitalize">{e.provider_type === 'google' ? 'Gmail' : e.provider_type === 'outlook' ? 'Outlook' : e.provider_type}</span>
-                    <span className="text-slate-500 truncate">· {e.email_address}</span>
-                  </div>
-                  <button onClick={() => handleDisconnectEmail(e.id)} className="text-slate-500 hover:text-red-400 text-xs shrink-0">
-                    Disconnect
-                  </button>
-                </div>
-              ))}
+          {emailConns.map(e => (
+            <div key={e.id} className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-3 text-sm">
+              <div className="min-w-0">
+                <strong className="block break-all text-slate-800">{e.email_address}</strong>
+                <p className={e.status === 'active' ? 'text-slate-600' : 'text-amber-800'}>{accountLabel(e)}</p>
+              </div>
+              <div className="flex items-center gap-4">
+                {e.status !== 'active' && <button type="button" className="font-semibold text-emerald-800" onClick={() => {
+                  setShowConnectModal(true);
+                  setConnectEmail(e.email_address);
+                  setImapMode(!['google', 'gmail', 'microsoft', 'outlook'].includes(e.provider_type));
+                }}>Reconnect</button>}
+                <button type="button" disabled={!!disconnecting} onClick={() => handleDisconnectEmail(e.id)}
+                  aria-label={`Disconnect ${e.email_address}`} className="py-2 text-slate-600 hover:text-red-700">
+                  {disconnecting === e.id ? 'Disconnecting…' : 'Disconnect'}
+                </button>
+              </div>
+            </div>
+          ))}
+          {!!active.length && (
+            <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+              <h3 className="font-semibold text-emerald-950">{justConnected ? 'Inbox connected. Ready for your first scan?' : 'Review bills from your email'}</h3>
+              <p className="mt-1 text-sm text-slate-700">Open the scanner and choose Scan now. Review the provider, amount and renewal date before saving a bill.</p>
+              <div className="mt-3 flex flex-wrap gap-4 text-sm font-semibold text-emerald-900">
+                <Link href="/dashboard#email-scanner" className="underline">Open email scanner</Link>
+                <Link href="/dashboard/subscriptions?view=review" className="underline">Review suggestions</Link>
+              </div>
             </div>
           )}
         </div>
@@ -248,10 +295,11 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
 
       {/* Connect Email Modal */}
       {showConnectModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => { setShowConnectModal(false); setConnectError(null); setConnectEmail(''); setConnectPassword(''); setImapMode(false); }}>
-          <div className="card shadow-2xl w-full max-w-md p-6 relative max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <dialog ref={dialog} aria-labelledby="connect-heading" className="m-auto w-[min(94vw,28rem)] overflow-visible rounded-2xl bg-white p-0 text-slate-900 backdrop:bg-black/60"
+          onCancel={closeConnect} onClick={event => { if (event.target === event.currentTarget) closeConnect(); }}>
+          <div className="card relative max-h-[90dvh] overflow-y-auto p-6 shadow-2xl">
             <button
-              onClick={() => { setShowConnectModal(false); setConnectError(null); setConnectEmail(''); setConnectPassword(''); setImapMode(false); }}
+              onClick={closeConnect}
               aria-label="Close"
               className="absolute top-2 right-2 text-slate-500 hover:text-slate-900 inline-flex items-center justify-center h-11 w-11 rounded-lg hover:bg-slate-100 active:bg-slate-200 transition-colors"
             >
@@ -263,7 +311,7 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
                 <Mail className="h-5 w-5 text-emerald-600" />
               </div>
               <div>
-                <h3 className="text-lg font-bold text-slate-900">Connect Email</h3>
+                <h3 id="connect-heading" className="text-lg font-bold text-slate-900">Connect Email</h3>
                 <p className="text-slate-600 text-sm">Works with Gmail, Outlook, Yahoo, iCloud, and more</p>
               </div>
             </div>
@@ -384,12 +432,12 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
               <div className="flex items-start gap-2 bg-slate-50/50 rounded-lg px-3 py-2">
                 <Sparkles className="h-3.5 w-3.5 text-green-400 shrink-0 mt-0.5" />
                 <p className="text-xs text-slate-500">
-                  Gmail and Outlook use secure OAuth (no password stored). Other providers use encrypted IMAP. Read-only access. We never send emails from your account.
+                  Gmail and Outlook use their own sign-in pages. For other inboxes use an app password. Scans check messages for bills, renewals and possible complaints. Disconnect here at any time.
                 </p>
               </div>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );
@@ -428,7 +476,7 @@ export default function ProfilePage() {
   // profile page with no explanation of why the connection failed.
   const [emailLimitReached, setEmailLimitReached] = useState(false);
 
-  const supabase = createClient();
+  const [supabase] = useState(createClient);
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -525,7 +573,8 @@ export default function ProfilePage() {
     if (tab === 'profile' || tab === 'accounts' || tab === 'notifications' || tab === 'subscription' || tab === 'privacy') {
       setSection(tab);
     }
-    if (searchParams.get('connect_email') === 'true') setSection('accounts');
+    if (searchParams.get('connect_email') === 'true' || searchParams.get('gmail_connected') === 'true'
+      || searchParams.get('outlook_connected') === 'true' || searchParams.has('error')) setSection('accounts');
     if (searchParams.get('email_limit_reached') === '1') {
       setEmailLimitReached(true);
       setSection('accounts');
@@ -1081,7 +1130,7 @@ export default function ProfilePage() {
 
       {section === 'accounts' && (<>
       {/* Connected Accounts */}
-      <ConnectedAccountsSection supabase={supabase} searchParams={searchParams} />
+      <ConnectedAccountsSection supabase={supabase} />
       </>)}
 
       {/* Legal links — always visible */}
@@ -1171,9 +1220,6 @@ export default function ProfilePage() {
       </>)}
 
       {section === 'notifications' && (<>
-        <div className="mt-6">
-          <WhatsAppAlertsCard />
-        </div>
         <div className="bg-white backdrop-blur-sm border border-slate-200/50 rounded-2xl p-8 mt-6">
           <NotificationsManager />
         </div>

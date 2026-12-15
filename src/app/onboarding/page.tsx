@@ -95,10 +95,7 @@ function Setup() {
         {step === 1 && (
           <>
             <h1>How would you like to start?</h1>
-            <p>Add bills yourself or use receipts and renewal emails to find subscriptions.</p>
-            <Link className={styles.choice} href="/dashboard/subscriptions?new=1">
-              <Plus aria-hidden="true" /><div><strong>Add a subscription</strong><span>Enter a provider, price and billing cycle.</span></div><ArrowRight aria-hidden="true" />
-            </Link>
+            <p>Look for recurring charges in receipts and renewal emails, or enter a bill yourself.</p>
             {progress.hasEmail ? (
               <button className={styles.choice} onClick={() => goTo(2)}>
                 <CircleCheck aria-hidden="true" /><div><strong>Inbox connected</strong><span>Continue to your next steps.</span></div><ArrowRight aria-hidden="true" />
@@ -106,13 +103,17 @@ function Setup() {
             ) : (
               <section className={styles.inbox}>
                 <h2><Mail size={20} /> Connect an inbox</h2>
-                <p>Choose a provider to allow read-only access. You can disconnect it in your profile.</p>
+                <p>You choose when to scan. Paybacker can read up to 90 days of email to find bills. Disconnect in your profile at any time.</p>
                 <div>
                   <a href="/api/auth/google?from=onboarding">Gmail <ArrowRight size={16} /></a>
                   <a href="/api/auth/microsoft?from=onboarding">Outlook <ArrowRight size={16} /></a>
+                  <Link href="/dashboard/profile?tab=accounts&connect_email=true">Other email <ArrowRight size={16} /></Link>
                 </div>
               </section>
             )}
+            <Link className={styles.choice} href="/dashboard/subscriptions?new=1">
+              <Plus aria-hidden="true" /><div><strong>Add a subscription</strong><span>Enter a provider, price and billing cycle.</span></div><ArrowRight aria-hidden="true" />
+            </Link>
             <div className={styles.footer}>
               <button onClick={() => goTo(0)}>← Back</button>
               <button onClick={() => goTo(2)}>{progress.hasEmail ? 'Continue' : 'Skip for now'}</button>
@@ -123,7 +124,14 @@ function Setup() {
           <>
             {progress.hasEmail ? <Inbox className={styles.icon} /> : <ShieldCheck className={styles.icon} />}
             <h1>{progress.hasEmail ? 'Your inbox is connected' : 'You’re all set'}</h1>
-            <p>{progress.hasEmail ? 'Your inbox settings are in your profile. You can also start with a bill you already have.' : 'You can use Paybacker without connecting an inbox. Start with one of these tasks.'}</p>
+            {progress.hasEmail ? (
+              <>
+                <p>Open the scanner and choose Scan now. Clear recurring charges go into your tracker. You decide which other suggestions to keep.</p>
+                <Link href="/dashboard#email-scanner" className={styles.choice}>
+                  <Mail aria-hidden="true" /><strong>{progress.hasScan ? 'Review inbox findings' : 'Open the email scanner'}</strong><ArrowRight aria-hidden="true" />
+                </Link>
+              </>
+            ) : <p>You can use Paybacker without connecting an inbox. Start with one of these tasks.</p>}
             <Link href="/dashboard/subscriptions?new=1" className={styles.choice}>
               <CalendarDays /><strong>Track a subscription</strong><ArrowRight />
             </Link>

@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { contractDays as daysUntil, contractSummary } from '@/components/dashboard/overview';
+import { monthlySubscriptionCost } from '@/lib/subscriptions/billing';
 import {
   FolderLock,
   Plus,
@@ -20,6 +22,7 @@ import {
 import { createClient } from '@/lib/supabase/client';
 
 interface ContractExtraction {
+  subscription_id: string | null;
   id: string;
   provider_name: string | null;
   contract_type: string | null;
@@ -57,20 +60,14 @@ interface Subscription {
 
 function formatDate(d: string | null) {
   if (!d) return '—';
-  return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-function daysUntil(dateStr: string): number {
-  const end = new Date(dateStr);
-  const now = new Date();
-  return Math.floor((end.getTime() - now.getTime()) / 86400000);
+  return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/London' });
 }
 
 function StatusBadge({ endDate }: { endDate: string | null }) {
   if (!endDate) return <span className="text-xs text-slate-500">No end date</span>;
   const days = daysUntil(endDate);
   if (days < 0) return <span className="text-xs bg-red-500/10 text-red-400 px-2 py-0.5 rounded-full">Expired</span>;
-  if (days <= 30) return <span className="text-xs bg-orange-500/10 text-orange-600 px-2 py-0.5 rounded-full font-medium">Expires in {days}d</span>;
+  if (days <= 30) return <span className="text-xs bg-orange-500/10 text-orange-600 px-2 py-0.5 rounded-full font-medium">{days === 0 ? 'Ends today' : days === 1 ? 'Ends tomorrow' : 'Ends in ' + days + ' days'}</span>;
   return <span className="text-xs bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded-full">Active</span>;
 }
 
@@ -94,43 +91,44 @@ export default function ContractVaultPage() {
   const [dragActive, setDragActive] = useState(false);
   const [providerName, setProviderName] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const supabase = createClient();
+  const [supabase] = useState(createClient);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
-  // Load contracts and subscriptions
   useEffect(() => {
+    let current = true;
     async function load() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      // Load uploaded contracts
       try {
-        const res = await fetch('/api/contracts');
-        if (res.ok) {
-          const data = await res.json();
-          setUploadedContracts(data || []);
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) throw new Error('Session expired');
+        const [documents, bills] = await Promise.all([
+          fetch('/api/contracts'),
+          supabase.from('subscriptions')
+            .select('id, provider_name, category, contract_type, contract_start_date, contract_end_date, amount, billing_cycle, auto_renews, detection_status, needs_review')
+            .eq('user_id', user.id).eq('status', 'active')
+            .is('archived_at', null).is('dismissed_at', null)
+            .not('contract_end_date', 'is', null)
+            .order('contract_end_date', { ascending: true }),
+        ]);
+        if (!documents.ok || bills.error) throw new Error('Could not load contracts');
+        const files = await documents.json();
+        if (current) {
+          setUploadedContracts(files ?? []);
+          setSubscriptionContracts((bills.data ?? []).filter(row => !row.needs_review && row.detection_status !== 'needs_review' && row.detection_status !== 'dismissed_by_system'));
         }
-      } catch (err) {
-        console.error('Failed to load contracts:', err);
+      } catch {
+        if (current) setLoadFailed(true);
+      } finally {
+        if (current) setLoading(false);
       }
-
-      // Load subscriptions with contract end dates
-      const { data: subs } = await supabase
-        .from('subscriptions')
-        .select('id, provider_name, category, contract_type, contract_start_date, contract_end_date, amount, billing_cycle, auto_renews')
-        .eq('user_id', user.id)
-        .not('contract_end_date', 'is', null)
-        .neq('status', 'cancelled')
-        .order('contract_end_date', { ascending: true });
-
-      setSubscriptionContracts(subs || []);
-      setLoading(false);
     }
-    load();
-  }, [supabase]);
+    void load();
+    return () => { current = false; };
+  }, [supabase, attempt]);
 
   // Handle file upload
   const handleFileUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
+    if (uploading || loading || !files?.length) return;
 
     const file = files[0];
     const allowedTypes = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
@@ -222,61 +220,52 @@ export default function ContractVaultPage() {
     (c) => c.contract_end_date && daysUntil(c.contract_end_date) < 0
   );
 
+  const summary = contractSummary(subscriptionContracts, uploadedContracts);
+  const monthly = [...active, ...expiringSoon].reduce((sum, bill) => sum + monthlySubscriptionCost(bill), 0);
   return (
     <div className="space-y-6">
-      {/* Variant A Contract Vault header (batch7.jsx). Wired to real counts:
-          - Active = contracts currently live (rows in state)
-          - Renewing soon = within 30 days
-          - Disputes open = count where status suggests open dispute on the contract
-          - Better-deal opportunity = placeholder until a comparison RPC lands */}
       <div className="page-title-row">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 font-[family-name:var(--font-heading)] flex items-center gap-2">
             <FolderLock className="h-6 w-6 text-orange-600" /> Contract Vault
           </h1>
-          <p className="text-slate-600 text-sm mt-1">Upload contracts and track key terms. Get alerts before contracts auto-renew.</p>
+          <p className="text-slate-600 text-sm mt-1">Review end dates and notice periods from your documents and tracked bills.</p>
         </div>
+        <Link className="cta-ghost" href="/dashboard/subscriptions?view=upcoming">Upcoming bills</Link>
       </div>
-      {(() => {
-        const now = new Date();
-        const in30 = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-        // Contracts come from two sources in this page: uploaded PDF extractions
-        // and auto-detected subscription-style rows. Combine for the count.
-        const allContracts: Array<{ contract_end_date?: string | null }> = [
-          ...(uploadedContracts as Array<{ contract_end_date?: string | null }>),
-          ...(subscriptionContracts as Array<{ contract_end_date?: string | null }>),
-        ];
-        const activeCount = allContracts.length;
-        const renewingSoon = allContracts.filter((c) => {
-          if (!c.contract_end_date) return false;
-          const end = new Date(c.contract_end_date);
-          return end >= now && end <= in30;
-        }).length;
-        return (
-          <div className="kpi-row c4" style={{marginBottom:16}}>
-            <div className="kpi-card">
-              <div className="k-label"><FolderLock className="h-3.5 w-3.5" /> Active contracts</div>
-              <div className="k-val">{activeCount}</div>
-              <div className="k-delta">Tracked in Vault</div>
-            </div>
-            <div className="kpi-card">
-              <div className="k-label">Renewing in 30 days</div>
-              <div className={`k-val ${renewingSoon > 0 ? 'amber' : ''}`}>{renewingSoon}</div>
-              <div className="k-delta">Switch before auto-renew</div>
-            </div>
-            <div className="kpi-card">
-              <div className="k-label">Disputes open</div>
-              <div className="k-val">{0}</div>
-              <div className="k-delta">Linked from Disputes Centre</div>
-            </div>
-            <div className="kpi-card">
-              <div className="k-label">Better-deal opportunity</div>
-              <div className="k-val green">—</div>
-              <div className="k-delta">Comparison detector coming</div>
-            </div>
+      {loadFailed ? (
+        <div role="alert" className="card">
+          We couldn’t load your contracts.
+          <button type="button" className="cta-ghost" onClick={() => {
+            setLoading(true);
+            setLoadFailed(false);
+            setAttempt(n => n + 1);
+          }}>Try again</button>
+        </div>
+      ) : !loading && (
+        <div className="kpi-row c4">
+          <div className="kpi-card">
+            <div className="k-label">Contracts tracked</div>
+            <div className="k-val">{summary.tracked}</div>
+            <div className="k-delta">Linked bills counted once</div>
           </div>
-        );
-      })()}
+          <div className="kpi-card">
+            <div className="k-label">Ending in 30 days</div>
+            <div className={summary.ending ? 'k-val amber' : 'k-val'}>{summary.ending}</div>
+            <div className="k-delta">Including today</div>
+          </div>
+          <div className="kpi-card">
+            <div className="k-label">Next end date</div>
+            <div className="k-val" style={{ fontSize: 22 }}>{formatDate(summary.next)}</div>
+            <div className="k-delta">Check your notice period</div>
+          </div>
+          <div className="kpi-card">
+            <div className="k-label">Monthly equivalent</div>
+            <div className="k-val">£{monthly.toFixed(2)}</div>
+            <div className="k-delta">Current bills with end dates</div>
+          </div>
+        </div>
+      )}
 
       {/* Upload Section */}
       <div className="bg-white border border-slate-200/50 rounded-2xl p-8">
@@ -300,7 +289,7 @@ export default function ContractVaultPage() {
           <p className="text-slate-600 text-sm mb-4">Or click to browse (PDF, JPG, PNG up to 10MB)</p>
           <button
             onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
+            disabled={uploading || loading}
             className="inline-flex items-center gap-1.5 bg-orange-500 hover:bg-orange-700 disabled:bg-slate-600 text-slate-900 font-semibold text-sm px-4 py-2 rounded-lg transition-colors"
           >
             {uploading ? (
@@ -345,7 +334,7 @@ export default function ContractVaultPage() {
         )}
       </div>
 
-      {loading ? (
+      {loadFailed ? null : loading ? (
         <div className="flex items-center justify-center py-24">
           <Loader2 className="h-6 w-6 text-slate-500 animate-spin" />
         </div>
@@ -383,24 +372,6 @@ export default function ContractVaultPage() {
           ) : (
             subscriptionContracts.length > 0 && (
               <>
-                {/* Stats */}
-                <div className="grid grid-cols-3 gap-4">
-                  <div className="bg-white border border-slate-200/50 rounded-xl p-4 text-center">
-                    <p className="text-2xl font-bold text-slate-900">{subscriptionContracts.length}</p>
-                    <p className="text-slate-600 text-xs mt-0.5">Total Contracts</p>
-                  </div>
-                  <div className="bg-white border border-orange-200 rounded-xl p-4 text-center">
-                    <p className="text-2xl font-bold text-orange-600">{expiringSoon.length}</p>
-                    <p className="text-slate-600 text-xs mt-0.5">Expiring Soon</p>
-                  </div>
-                  <div className="bg-white border border-slate-200/50 rounded-xl p-4 text-center">
-                    <p className="text-2xl font-bold text-emerald-400">
-                      £{subscriptionContracts.reduce((sum, c) => sum + (c.amount || 0), 0).toFixed(2)}
-                    </p>
-                    <p className="text-slate-600 text-xs mt-0.5">Monthly Value</p>
-                  </div>
-                </div>
-
                 {/* Alert */}
                 {expiringSoon.length > 0 && (
                   <div className="bg-orange-500/5 border border-orange-200 rounded-xl p-4 flex items-start gap-3">
@@ -476,6 +447,7 @@ function ContractCard({ contract, onDelete }: ContractCardProps) {
     <div className="bg-white border border-slate-200/50 rounded-xl overflow-hidden hover:border-amber-300/40 transition-colors">
       {/* Collapsed Header */}
       <button
+        aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
         className="w-full p-4 flex items-start justify-between gap-4 hover:bg-slate-100/50 transition-colors"
       >
@@ -641,7 +613,7 @@ function SubscriptionRow({ contract: c }: { contract: Subscription }) {
 
   return (
     <Link
-      href={`/dashboard/subscriptions?highlight=${c.id}`}
+      href={`/dashboard/subscriptions?focus=${encodeURIComponent(c.id)}`}
       className={`block bg-white border rounded-xl p-4 hover:border-amber-300/40 transition-colors ${
         isExpiringSoon ? 'border-orange-200' : 'border-slate-200/50'
       }`}
@@ -662,7 +634,7 @@ function SubscriptionRow({ contract: c }: { contract: Subscription }) {
           </div>
         </div>
         <div className="flex flex-col items-end gap-1.5 flex-shrink-0">
-          <span className="text-slate-900 font-semibold text-sm">£{c.amount.toFixed(2)}/mo</span>
+          <span className="text-slate-900 font-semibold text-sm">£{Number(c.amount).toFixed(2)} <span className="font-normal">{c.billing_cycle}</span></span>
           <StatusBadge endDate={c.contract_end_date} />
         </div>
       </div>
