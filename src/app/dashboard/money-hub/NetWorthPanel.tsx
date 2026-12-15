@@ -1,12 +1,13 @@
 'use client';
 
+import type { HubSnapshot } from './types';
 import { fmtNum } from '@/lib/format';
 import { PiggyBank, Lock, Settings, TrendingUp, TrendingDown } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import NetWorthManagementModal from './NetWorthManagementModal';
 
-export default function NetWorthPanel({ data, isPro, refreshData }: { data: any, isPro: boolean, refreshData: () => void }) {
+export default function NetWorthPanel({ data, isPro, refreshData }: { data: HubSnapshot, isPro: boolean, refreshData: () => void }) {
   const [modalOpen, setModalOpen] = useState(false);
   const { total, assets, liabilities, assetsList, liabilitiesList } = data.netWorth || { total: 0, assets: 0, liabilities: 0, assetsList: [], liabilitiesList: [] };
 
@@ -77,7 +78,7 @@ export default function NetWorthPanel({ data, isPro, refreshData }: { data: any,
                   Add an asset to start tracking
                 </button>
               ) : (
-                assetsList.slice(0, 3).map((a: any) => (
+                assetsList.slice(0, 3).map((a) => (
                   <div key={a.id} className="flex justify-between text-sm py-1.5 border-b border-slate-200 last:border-0">
                     <span className="text-slate-700">{a.asset_name}</span>
                     <span className="text-green-400 font-medium">£{fmtNum(parseFloat(String(a.estimated_value)) || 0)}</span>
@@ -94,7 +95,7 @@ export default function NetWorthPanel({ data, isPro, refreshData }: { data: any,
                   Add a liability (optional)
                 </button>
               ) : (
-                liabilitiesList.slice(0, 3).map((l: any) => (
+                liabilitiesList.slice(0, 3).map((l) => (
                   <div key={l.id} className="flex justify-between text-sm py-1.5 border-b border-slate-200 last:border-0">
                     <span className="text-slate-700">{l.liability_name}</span>
                     <span className="text-red-400 font-medium">£{fmtNum(parseFloat(String(l.outstanding_balance)) || 0)}</span>

@@ -35,7 +35,7 @@ export const CATEGORIES: Record<string, {
     description:
       'Compare energy tariffs from top UK suppliers. Switch gas and electricity providers in minutes and save up to £200/year. Paybacker analyses your real bills to find you the cheapest deal.',
     longDescription:
-      "Energy bills are one of the biggest household expenses in the UK. Most people stay on their provider's standard variable tariff, paying hundreds more than they need to. Paybacker connects to your bank account to see exactly what you're paying, then shows you cheaper alternatives from trusted suppliers.",
+      "Energy bills are one of the biggest household expenses in the UK. Most people stay on their provider's standard variable tariff, paying hundreds more than they need to. Use your latest bill to compare your current tariff with the offers below.",
     keywords: [
       'energy deals UK',
       'switch energy provider',
@@ -87,7 +87,7 @@ export const CATEGORIES: Record<string, {
     description:
       'Compare SIM-only and contract deals from every UK network. EE, O2, Vodafone, Three, giffgaff, SMARTY and more. Paybacker finds you cheaper plans based on your actual usage.',
     longDescription:
-      'Most people overpay on their mobile phone contract because they stay with the same network after their minimum term ends. You keep paying the same amount even though the handset is paid off. A SIM-only deal on the same network can save you £15-30/month. Paybacker spots this in your bank transactions and recommends the switch.',
+      'Most people overpay on their mobile phone contract because they stay with the same network after their minimum term ends. You keep paying the same amount even though the handset is paid off. A SIM-only deal on the same network can save you £15-30/month. Check your latest agreement before comparing offers.',
     keywords: ['mobile phone deals UK', 'SIM only deals', 'cheap mobile contracts', 'compare mobile phones', 'best SIM deals 2026'],
     avgSaving: '£200',
     switchTime: '1 day',
@@ -115,7 +115,7 @@ export const CATEGORIES: Record<string, {
     description:
       'Compare car insurance, home insurance, and breakdown cover from top UK comparison sites. GoCompare, MoneySuperMarket, RAC and AA. Save up to £300/year by switching.',
     longDescription:
-      'Insurance auto-renewals are one of the biggest rip-offs in the UK. Your provider increases your premium every year, counting on you not shopping around. Paybacker detects your insurance payments in your bank transactions and alerts you before renewal so you can compare and switch.',
+      'Insurance auto-renewals are one of the biggest rip-offs in the UK. Your provider increases your premium every year, counting on you not shopping around. Check your latest agreement before comparing offers.',
     keywords: ['compare insurance UK', 'cheap car insurance', 'home insurance deals', 'breakdown cover comparison', 'insurance comparison 2026'],
     avgSaving: '£300',
     switchTime: 'Instant quote',
@@ -137,7 +137,7 @@ export const CATEGORIES: Record<string, {
     description:
       'Compare mortgage rates from 90+ lenders with free online brokers. Habito, MoneySuperMarket, London & Country and more. Find the best remortgage and first-time buyer deals.',
     longDescription:
-      'Your mortgage is your biggest monthly expense. When your fixed rate ends, your lender moves you to the standard variable rate (SVR) which is typically 2-3% higher. That can mean hundreds more per month. Paybacker detects mortgage payments in your bank transactions and alerts you before your fixed rate expires.',
+      'Your mortgage is your biggest monthly expense. When your fixed rate ends, your lender moves you to the standard variable rate (SVR) which is typically 2-3% higher. That can mean hundreds more per month. Check your latest agreement before comparing offers.',
     keywords: ['mortgage deals UK', 'compare mortgage rates', 'best remortgage deals', 'first time buyer mortgage', 'mortgage comparison 2026'],
     avgSaving: '£3,000',
     switchTime: '4-8 weeks',
@@ -158,7 +158,7 @@ export const CATEGORIES: Record<string, {
     description:
       'Compare personal loans, secured loans, and debt consolidation from trusted UK lenders. AA Loans, MoneySuperMarket, Freedom Finance and more. Lower your monthly payments.',
     longDescription:
-      'If you have existing loans or credit card debt, you may be paying more interest than you need to. Consolidating multiple debts into a single lower-rate loan can save hundreds per year. Paybacker analyses your bank transactions to identify expensive borrowing and suggests better alternatives.',
+      'If you have existing loans or credit card debt, you may be paying more interest than you need to. Consolidating multiple debts into a single lower-rate loan can save hundreds per year. Check your latest agreement before comparing offers.',
     keywords: ['loan deals UK', 'compare personal loans', 'debt consolidation', 'best loan rates 2026', 'cheap loans UK'],
     avgSaving: '£500',
     switchTime: '1-7 days',
@@ -219,7 +219,7 @@ export const CATEGORIES: Record<string, {
     description:
       'Compare flights, hotels, package holidays and travel insurance. Trip.com, TravelSupermarket, Jet2 and more. Find the best deals for your budget.',
     longDescription:
-      'Whether you are booking flights, hotels, or a package holiday, comparing prices across multiple providers can save you hundreds. Paybacker analyses your travel spending from bank transactions to help you budget for trips and find the best deals.',
+      'Whether you are booking flights, hotels, or a package holiday, comparing prices across multiple providers can save you hundreds. Check your latest agreement before comparing offers.',
     keywords: ['cheap flights UK', 'travel deals 2026', 'compare holidays', 'cheap hotels', 'travel insurance comparison'],
     avgSaving: '£400',
     switchTime: 'Book instantly',

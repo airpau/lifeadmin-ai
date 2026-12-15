@@ -37,7 +37,7 @@ export const ONBOARDING_SEQUENCE: OnboardingEmail[] = [
         paragraph('Here is what you can do right now:'),
         card(
           orderedList([
-            "<strong>Connect your bank account</strong><br/><span style=\"color:#6B7280;font-size:14px;\">We'll find every subscription, direct debit, and recurring payment automatically. Read-only, FCA regulated. Takes 30 seconds.</span>",
+            '<strong>Add a subscription</strong><br/><span style="color:#6B7280;font-size:14px;">Enter a provider, price and renewal date, or scan an email inbox for bills.</span>',
             '<strong>Write your first complaint letter</strong><br/><span style="color:#6B7280;font-size:14px;">Describe any billing issue in plain English. Our AI writes a professional letter citing the exact UK law that protects you.</span>',
             '<strong>Browse 53+ deals</strong><br/><span style="color:#6B7280;font-size:14px;">Compare energy, broadband, mobile, insurance, mortgages, and loans from verified UK providers. Free to browse.</span>',
           ]),
@@ -119,11 +119,10 @@ export const ONBOARDING_SEQUENCE: OnboardingEmail[] = [
       intro:
         "You've had Paybacker for a week. Here are the features that save the most money — and most people haven't tried them all yet.",
       body: [
-        callout('Bank Connection', 'Connect your bank and Paybacker finds every subscription, direct debit, and recurring payment.'),
-        callout('Spending Intelligence', 'See where your money goes each month, broken down by category. Set budgets and get alerts.'),
+        callout('Inbox scan', 'Check your email for recurring bills and subscriptions, then review what you find.'),
+        callout('Subscription tracker', 'Save renewal dates and prices for your regular bills, even without an inbox scan.'),
         callout('Disputes for Everything', 'HMRC tax rebates, council tax challenges, DVLA issues, NHS complaints, parking appeals.'),
-        callout('Savings Challenges', "Try \"No Takeaways for 7 Days\" — Paybacker verifies progress using your bank data and awards loyalty points."),
-        callout('AI Chatbot', 'Ask anything about UK consumer rights, your spending, or your subscriptions. Look for the chat bubble on any page.'),
+        callout('AI Chatbot', 'Ask anything about UK consumer rights or your subscriptions. Look for the chat bubble on any page.'),
         paragraph("Reply and tell me what you've found so far. Every bit of feedback shapes what we build next."),
         paragraph('Paul'),
       ].join('\n'),
@@ -135,10 +134,10 @@ export const ONBOARDING_SEQUENCE: OnboardingEmail[] = [
     dayOffset: 10,
     subject: 'Unlock unlimited with Essential — £4.99/month',
     build: (name) => ({
-      preheader: 'Ready for unlimited letters and daily auto-sync?',
+      preheader: 'Ready for unlimited letters and renewal reminders?',
       heading: `Ready for more, ${name}?`,
       intro:
-        "Free accounts include 3 complaint letters per month and a one-time bank scan. If you've seen the value, the Essential plan unlocks everything.",
+        "Free accounts include 3 complaint letters per month and an initial inbox scan. Essential adds unlimited letters and repeat scans.",
       body: [
         card(
           `<p style="margin:0;color:#0B1220;font-size:32px;font-weight:800;text-align:center;">£4.99<span style="color:#6B7280;font-size:14px;font-weight:400;">/month</span></p>`,
@@ -147,9 +146,7 @@ export const ONBOARDING_SEQUENCE: OnboardingEmail[] = [
         card(
           orderedList([
             '<strong>Unlimited</strong> AI complaint and form letters',
-            '<strong>3 bank accounts</strong> with daily auto-sync',
             '<strong>Monthly</strong> email and opportunity re-scans',
-            '<strong>Full</strong> spending intelligence dashboard',
             'Cancellation emails citing UK consumer law',
             'Renewal reminders at 30, 14, and 7 days',
             'Contract end date tracking',

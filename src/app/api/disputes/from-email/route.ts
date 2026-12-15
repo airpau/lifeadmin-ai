@@ -124,7 +124,7 @@ Output JSON only.`;
   const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const match = cleaned.match(/\{[\s\S]*\}/);
   if (!match) throw new Error('AI extraction returned no JSON');
-  let parsed: any;
+  let parsed: Record<string, unknown>;
   try {
     parsed = JSON.parse(match[0]);
   } catch {
@@ -134,7 +134,7 @@ Output JSON only.`;
     provider_name: String(parsed.provider_name ?? '').trim() || 'Unknown company',
     account_number: parsed.account_number ? String(parsed.account_number) : null,
     disputed_amount: typeof parsed.disputed_amount === 'number' ? parsed.disputed_amount : null,
-    issue_type: ALLOWED_ISSUE_TYPES.has(parsed.issue_type) ? parsed.issue_type : (issueTypeHint && ALLOWED_ISSUE_TYPES.has(issueTypeHint) ? issueTypeHint : 'complaint'),
+    issue_type: typeof parsed.issue_type === 'string' && ALLOWED_ISSUE_TYPES.has(parsed.issue_type) ? parsed.issue_type : (issueTypeHint && ALLOWED_ISSUE_TYPES.has(issueTypeHint) ? issueTypeHint : 'complaint'),
     issue_summary: String(parsed.issue_summary ?? '').trim() || userContext.slice(0, 120),
     thread_summary: String(parsed.thread_summary ?? '').trim(),
   };

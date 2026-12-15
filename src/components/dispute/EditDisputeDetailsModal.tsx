@@ -95,8 +95,8 @@ export default function EditDisputeDetailsModal({ disputeId, initial, onClose, o
         throw new Error(d.error || `Save failed (${res.status})`);
       }
       onSaved();
-    } catch (e: any) {
-      setError(e?.message || 'Save failed');
+    } catch (e) {
+      setError((e instanceof Error && e.message) || 'Save failed');
     } finally {
       setSaving(false);
     }
@@ -135,7 +135,7 @@ export default function EditDisputeDetailsModal({ disputeId, initial, onClose, o
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">What's the dispute about?</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">What&apos;s the dispute about?</label>
             <textarea
               value={issueSummary}
               onChange={(e) => setIssueSummary(e.target.value)}

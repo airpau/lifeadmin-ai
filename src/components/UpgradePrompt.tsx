@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { X, Sparkles, ArrowRight } from 'lucide-react';
 import { capture } from '@/lib/posthog';
@@ -21,30 +21,30 @@ function isDismissalActive(): boolean {
     if (!raw) return false;
     const ts = Number(raw);
     if (!Number.isFinite(ts)) return false;
-    if (Date.now() - ts < DISMISS_TTL_MS) return true;
-    localStorage.removeItem(DISMISS_KEY);
-    return false;
+    return Date.now() - ts < DISMISS_TTL_MS;
   } catch {
     return false;
   }
 }
 
+function subscribe(refresh: () => void) {
+  window.addEventListener('storage', refresh);
+  return () => window.removeEventListener('storage', refresh);
+}
+
 export default function UpgradePrompt({ variant, onClose }: UpgradePromptProps) {
   const [dismissed, setDismissed] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const stored = useSyncExternalStore(subscribe, isDismissalActive, () => true);
   const viewedFired = useRef(false);
 
   useEffect(() => {
-    setMounted(true);
-    const isDismissed = isDismissalActive();
-    setDismissed(isDismissed);
     // Funnel impression — once per mount, only when actually shown.
     // capture() is consent-gated and no-ops without analytics consent.
-    if (!isDismissed && !viewedFired.current) {
+    if (!stored && !dismissed && !viewedFired.current) {
       viewedFired.current = true;
       capture('upgrade_prompt_viewed', { variant });
     }
-  }, [variant]);
+  }, [variant, stored, dismissed]);
 
   const handleClose = () => {
     try {
@@ -61,7 +61,7 @@ export default function UpgradePrompt({ variant, onClose }: UpgradePromptProps) 
     capture('upgrade_prompt_cta_clicked', { variant });
   };
 
-  if (!mounted || dismissed) return null;
+  if (stored || dismissed) return null;
 
   if (variant === 'banner') {
     return (
@@ -69,7 +69,7 @@ export default function UpgradePrompt({ variant, onClose }: UpgradePromptProps) 
         <div className="flex items-center gap-3 min-w-0">
           <Sparkles className="h-5 w-5 text-mint-400 flex-shrink-0" />
           <div className="min-w-0">
-            <p className="text-sm text-slate-900 font-medium">Unlock unlimited letters, daily bank sync, and full spending intelligence</p>
+            <p className="text-sm text-slate-900 font-medium">Unlock unlimited letters and renewal reminders</p>
             <p className="text-xs text-slate-500">Essential from £4.99/month</p>
           </div>
         </div>
@@ -95,16 +95,13 @@ export default function UpgradePrompt({ variant, onClose }: UpgradePromptProps) 
               <Sparkles className="h-8 w-8 text-mint-400" />
             </div>
             <h2 className="text-2xl font-bold text-slate-900 mb-2">Upgrade to unlock more</h2>
-            <p className="text-slate-500">You&apos;re on the Free plan. Upgrade to Essential to unlock unlimited letters, 3 bank accounts, 3 email inboxes, and the full Money Hub.</p>
+            <p className="text-slate-500">You&apos;re on the Free plan. Upgrade to Essential to unlock unlimited dispute letters and help keeping track of renewals.</p>
           </div>
           <div className="bg-white rounded-xl p-4 mb-6 border border-slate-200">
             <ul className="space-y-2 text-sm text-slate-700">
               <li className="flex items-center gap-2"><span className="text-mint-400">✓</span> Unlimited AI dispute letters</li>
-              <li className="flex items-center gap-2"><span className="text-mint-400">✓</span> 3 bank accounts &middot; daily auto-sync</li>
-              <li className="flex items-center gap-2"><span className="text-mint-400">✓</span> 3 email inboxes &middot; Watchdog reply monitoring</li>
+              <li className="flex items-center gap-2"><span className="text-mint-400">✓</span> Email reply monitoring</li>
               <li className="flex items-center gap-2"><span className="text-mint-400">✓</span> AI cancellation emails with legal context</li>
-              <li className="flex items-center gap-2"><span className="text-mint-400">✓</span> Full spending intelligence (20+ categories)</li>
-              <li className="flex items-center gap-2"><span className="text-mint-400">✓</span> Budgets + savings goals</li>
               <li className="flex items-center gap-2"><span className="text-mint-400">✓</span> Renewal reminders (30/14/7 days)</li>
               <li className="flex items-center gap-2"><span className="text-mint-400">✓</span> Price-increase alerts by email</li>
             </ul>
@@ -127,7 +124,7 @@ export default function UpgradePrompt({ variant, onClose }: UpgradePromptProps) 
         <Sparkles className="h-4 w-4 text-mint-400" />
         <p className="text-sm text-slate-900 font-medium">Upgrade your plan</p>
       </div>
-      <p className="text-xs text-slate-500 mb-3">Get unlimited letters, bank sync, and full financial insights.</p>
+      <p className="text-xs text-slate-500 mb-3">Get unlimited dispute letters and renewal reminders.</p>
       <Link href="/pricing" onClick={handleCtaClick} className="inline-flex items-center gap-1 bg-mint-400 hover:bg-mint-500 text-navy-950 font-semibold text-xs px-3 py-1.5 rounded-lg transition-all">
         View plans <ArrowRight className="h-3 w-3" />
       </Link>

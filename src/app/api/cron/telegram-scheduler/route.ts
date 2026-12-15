@@ -1,25 +1,3 @@
-/**
- * Telegram Scheduler — combined dispatcher cron
- *
- * Runs at: 0 5,8,9,10,13,18 * * *
- *
- * Consolidates 10 individual Telegram notification crons into one vercel.json
- * entry to stay within Vercel Pro's 40-cron limit. Each invocation checks the
- * current UTC hour (and day/date where needed) and calls only the appropriate
- * individual handlers.
- *
- * Hour 05 → price-increase-detection
- * Hour 08 → payment-reminders, contract-expiry, budget-alerts
- *           + weekly-summary (Monday only)
- * Hour 09 → dispute-tracker
- *           + unused-subscription-alert (Wednesday only)
- *           + month-end-recap (1st of month only)
- * Hour 10 → payday-summary
- *           + savings-milestone (Sunday only)
- * Hour 13 → budget-alerts
- * Hour 18 → budget-alerts
- */
-
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -27,7 +5,7 @@ export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -47,39 +25,11 @@ export async function GET(request: NextRequest) {
 
   const routes: string[] = [];
 
-  if (hour === 5) {
-    routes.push('/api/cron/telegram-price-increase-detection');
-  }
-
   if (hour === 8) {
-    routes.push('/api/cron/telegram-payment-reminders');
-    routes.push('/api/cron/telegram-contract-expiry');
-    routes.push('/api/cron/telegram-budget-alerts');
-    if (dow === 1) {
-      routes.push('/api/cron/telegram-weekly-summary');
-    }
+    routes.push('/api/cron/telegram-payment-reminders', '/api/cron/telegram-contract-expiry');
   }
-
-  if (hour === 9) {
-    routes.push('/api/cron/telegram-dispute-tracker');
-    if (dow === 3) {
-      routes.push('/api/cron/telegram-unused-subscription-alert');
-    }
-    if (dom === 1) {
-      routes.push('/api/cron/telegram-month-end-recap');
-    }
-  }
-
-  if (hour === 10) {
-    routes.push('/api/cron/telegram-payday-summary');
-    if (dow === 0) {
-      routes.push('/api/cron/telegram-savings-milestone');
-    }
-  }
-
-  if (hour === 13 || hour === 18) {
-    routes.push('/api/cron/telegram-budget-alerts');
-  }
+  if (hour === 9) routes.push('/api/cron/telegram-dispute-tracker');
+  if (hour === 10 && dow === 0) routes.push('/api/cron/telegram-savings-milestone');
 
   const headers = { authorization: `Bearer ${process.env.CRON_SECRET}` };
 

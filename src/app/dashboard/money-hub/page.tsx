@@ -2,11 +2,13 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import type { ComparisonReport, Connection, HubSnapshot } from './types';
+import { errorMessage } from '@/lib/error-message';
+import { useState, useEffect, useEffectEvent, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
  Wallet, Building2, Shield, RefreshCw, X, MessageCircle,
- ArrowLeft, ArrowRight, HelpCircle, AlertTriangle, Clock, Send, Mail, Zap, Loader2, Trash2, ExternalLink,
+ ArrowLeft, ArrowRight, AlertTriangle, Clock, Send, Mail, Zap, Loader2, Trash2, ExternalLink,
  Pencil, Check, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -105,14 +107,13 @@ function ordinal(n: number): string {
 // ─── Main Page ──────────────────────────────────────────────────────────────
 
 export default function MoneyHubPage() {
- const [data, setData] = useState<any>(null);
+ const [data, setData] = useState<HubSnapshot | null>(null);
  const [loading, setLoading] = useState(true);
  const [error, setError] = useState<string | null>(null);
  const [syncing, setSyncing] = useState(false);
  const [selectedMonth, setSelectedMonth] = useState('');
  const [spaces, setSpaces] = useState<Array<{ id: string; name: string; emoji: string | null; is_default: boolean; created_at?: string | null; space_type?: 'personal' | 'business' | 'mixed' }>>([]);
  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
- const [preferredSpaceId, setPreferredSpaceId] = useState<string | null>(null);
  // True from the moment the user lands back from their bank until the
  // background 12-month pull produces accounts. Distinct from `loading`
  // (first paint) and `switching` (month/Space change) because it can
@@ -127,7 +128,7 @@ export default function MoneyHubPage() {
  // Client-side stale-while-revalidate cache, keyed by `${month}:${spaceId}`.
  // Lets Space / month switches render instantly after the first view, with
  // a background refetch keeping the data fresh. Cleared on manual Sync.
- const cacheRef = useRef<Map<string, any>>(new Map());
+ const cacheRef = useRef<Map<string, HubSnapshot>>(new Map());
  const [showBankPicker, setShowBankPicker] = useState(false);
  // Set only while the picker was opened from a specific bank's Reconnect
  // button, so the consent request can name that bank. Cleared on close,
@@ -144,11 +145,9 @@ export default function MoneyHubPage() {
  const [showAllBills, setShowAllBills] = useState(false);
 
  // Bank state
- const [expiredConnections, setExpiredConnections] = useState<any[]>([]);
- const [activeConnections, setActiveConnections] = useState<any[]>([]);
- const [bankPromptDismissed, setBankPromptDismissed] = useState(false);
+ const [expiredConnections, setExpiredConnections] = useState<Connection[]>([]);
+ const [activeConnections, setActiveConnections] = useState<Connection[]>([]);
  const [userId, setUserId] = useState<string | null>(null);
- const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
 
  // AI Chat (Pro)
  const [chatOpen, setChatOpen] = useState(false);
@@ -164,7 +163,7 @@ export default function MoneyHubPage() {
  const [scanCaption, setScanCaption] = useState(0);
 
  // Deals
- const [deals, setDeals] = useState<any>(null);
+ const [deals, setDeals] = useState<ComparisonReport | null>(null);
 
  // FAC (Financial Action Centre)
  const [facItems, setFacItems] = useState<FacItem[]>([]);
@@ -223,15 +222,27 @@ export default function MoneyHubPage() {
  return d;
  }
  else setError(d.error);
- } catch (e: any) {
- setError(e.message || 'Failed to load Money Hub data');
+ } catch (e) {
+ setError(errorMessage(e, 'Failed to load Money Hub data'));
  } finally {
  setLoading(false);
  setSwitching(false);
  }
  return null;
- // eslint-disable-next-line react-hooks/exhaustive-deps
  }, [selectedMonth, activeSpaceId, data]);
+
+ // Always use the latest month and space inside async mount callbacks.
+ // Recreating a listener on every refresh would restart the polling cycle.
+ const refreshAfterConnect = useEffectEvent(async () => {
+   const snapshot = await refreshData();
+   void fetchExpectedBills();
+   return snapshot;
+ });
+ const initialSpace = useEffectEvent((candidate: string) => {
+   if (candidate === activeSpaceId) return;
+   setActiveSpaceId(candidate);
+   void refreshData(undefined, candidate);
+ });
 
  // Load the user's Spaces once on mount. Also pick the initial
  // active Space using priority order:
@@ -246,24 +257,19 @@ export default function MoneyHubPage() {
  .then((d) => {
  if (!alive) return;
  if (d.spaces) setSpaces(d.spaces);
- if (d.preferred_space_id) setPreferredSpaceId(d.preferred_space_id);
  const urlParams = new URLSearchParams(window.location.search);
  const urlSpace = urlParams.get('space_id');
  let candidate: string | null = null;
  if (urlSpace) candidate = urlSpace;
  else if (typeof window !== 'undefined') {
  const stored = localStorage.getItem('lastSpaceId');
- if (stored && (d.spaces ?? []).some((s: any) => s.id === stored)) candidate = stored;
+ if (stored && (d.spaces ?? []).some((s: { id: string }) => s.id === stored)) candidate = stored;
  }
  if (!candidate && d.preferred_space_id) candidate = d.preferred_space_id;
- if (candidate && candidate !== activeSpaceId) {
- setActiveSpaceId(candidate);
- void refreshData(undefined, candidate);
- }
+ if (candidate) initialSpace(candidate);
  })
  .catch(() => { /* silent */ });
  return () => { alive = false; };
- // eslint-disable-next-line react-hooks/exhaustive-deps
  }, []);
 
  // Persist the current Space to localStorage whenever the user switches.
@@ -438,7 +444,6 @@ export default function MoneyHubPage() {
  if (searchParams.get('connected') !== 'true') return;
 
  setExpiredConnections([]); // Clear expired state immediately
- setBankPromptDismissed(false);
  setSyncingAfterConnect(true);
  showToast('Bank connected. Pulling in your transactions...', 'success');
 
@@ -451,8 +456,7 @@ export default function MoneyHubPage() {
  const poll = async () => {
  if (cancelled) return;
  attempts += 1;
- const result = await refreshData();
- fetchExpectedBills();
+ const result = await refreshAfterConnect();
  if (cancelled) return;
 
  if (result?.accounts?.length) {
@@ -515,10 +519,14 @@ export default function MoneyHubPage() {
  window.history.replaceState({}, '', url.toString());
  }, [searchParams]);
 
+ const loadInitialData = useEffectEvent(() => {
+   void refreshData();
+   void fetchExpectedBills();
+   void fetchFac();
+ });
+
  useEffect(() => {
- refreshData();
- fetchExpectedBills();
- fetchFac();
+ loadInitialData();
 
  // Fetch deals
  (async () => {
@@ -563,18 +571,13 @@ export default function MoneyHubPage() {
  .eq('status', 'active');
  setActiveConnections(activeConns || []);
 
- const stored = localStorage.getItem('bank_prompt_dismissed_at');
- if (stored) {
- const daysSince = (Date.now() - new Date(stored).getTime()) / 86_400_000;
- setBankPromptDismissed(daysSince < 30);
- }
  }
  })();
 
  // Hide global chat widget on this page for Pro users
  document.body.dataset.hideChat = 'true';
  return () => { delete document.body.dataset.hideChat; };
- }, []);
+ }, [supabase]);
 
  useEffect(() => {
  const handler = () => refreshData();
@@ -684,10 +687,8 @@ export default function MoneyHubPage() {
  const disconnectBank = (connectionId: string, bankName: string) => {
    const conn = activeConnections.find(c => c.id === connectionId)
               ?? expiredConnections.find(c => c.id === connectionId);
-   const ids: string[] = Array.isArray((conn as { account_ids?: string[] })?.account_ids)
-     ? ((conn as { account_ids?: string[] }).account_ids as string[])
-     : [];
-   const names: string[] = Array.isArray(conn?.account_display_names) ? conn!.account_display_names : [];
+   const ids = conn?.account_ids ?? [];
+   const names = conn?.account_display_names ?? [];
    const accounts = ids.map((id, i) => ({ id, name: names[i] || `Account ${i + 1}` }));
    openDisconnectModal(connectionId, bankName, accounts);
  };
@@ -744,8 +745,8 @@ export default function MoneyHubPage() {
    await refreshData();
    if (!silent) {
      const parts: string[] = [];
-     const ops = Array.isArray(payload?.opportunities) ? payload.opportunities : [];
-     const byType = ops.reduce((acc: Record<string, number>, o: any) => {
+     const ops: { type?: string }[] = Array.isArray(payload?.opportunities) ? payload.opportunities : [];
+     const byType = ops.reduce((acc: Record<string, number>, o) => {
        const k = String(o?.type || 'other');
        acc[k] = (acc[k] || 0) + 1;
        return acc;
@@ -788,19 +789,21 @@ export default function MoneyHubPage() {
  // a 10-30s Claude call that hung networkidle and noticeably slowed
  // mobile loads. The 24h timestamp is the only signal we need — empty
  // alerts is the steady state for users who've already actioned them.
+ const scanSilently = useEffectEvent(() => { void scanInbox(true); });
+ const scanTier = data?.tier;
  useEffect(() => {
  // isAtLeastPro, not === 'pro' — Household and Dispute Pro get the same
  // background inbox scan Pro does.
- if (data && isAtLeastPro(data.tier)) {
+ if (scanTier && isAtLeastPro(scanTier)) {
  const lastScan = localStorage.getItem('pb_last_gmail_scan');
  const now = Date.now();
  const stale = !lastScan || now - parseInt(lastScan, 10) > 24 * 60 * 60 * 1000;
  if (stale) {
  localStorage.setItem('pb_last_gmail_scan', now.toString());
- scanInbox(true);
+ scanSilently();
  }
  }
- }, [data?.tier]);
+ }, [scanTier]);
 
  // ─── Tier-aware Space locking — MUST run before any early return ───
  // PLAN_LIMITS gives Free + Essential maxSpaces=1 (just the default
@@ -934,30 +937,27 @@ export default function MoneyHubPage() {
 
  // ─── Derived values ──────────────────────────────────────────────────
 
- const isTestUser = process.env.NODE_ENV === 'development' || (data && data.accounts && data.tier === 'free'); // We will just check if we can reliably inject via API
  // data.tier is the effectiveTier returned by /api/money-hub, so trial users
  // and the hardcoded test user already come through as 'pro'. No need for
  // a separate isTestUserOverride branch — the API never populates that flag.
  // Rank checks, not tier equality — an essential/pro literal list silently
  // treated Household and Dispute Pro as free-tier users.
- const isPaid = isAtLeastEssential(data?.tier);
  const isPro = isAtLeastPro(data?.tier);
 
  const hasLockedSpaces = lockedSpaceIds.size > 0;
 
- const lastSyncedAt = data.accounts.reduce((latest: string | null, acc: any) => {
+ const lastSyncedAt = data.accounts.reduce((latest: string | null, acc) => {
  if (!acc.last_synced_at) return latest;
  if (!latest) return acc.last_synced_at;
  return new Date(acc.last_synced_at) > new Date(latest) ? acc.last_synced_at : latest;
  }, null as string | null);
 
- const lastManualSyncAt = data.accounts.reduce((latest: string | null, acc: any) => {
+ const lastManualSyncAt = data.accounts.reduce((latest: string | null, acc) => {
  if (!acc.last_manual_sync_at) return latest;
  if (!latest) return acc.last_manual_sync_at;
  return new Date(acc.last_manual_sync_at) > new Date(latest) ? acc.last_manual_sync_at : latest;
  }, null as string | null);
 
- const lastSyncMins = lastSyncedAt ? Math.round((Date.now() - new Date(lastSyncedAt).getTime()) / 60000) : null;
  // Cooldown gate must mirror the server: it is keyed on the last *manual* sync,
  // not the cron-driven last_synced_at — otherwise a recent cron run disables the button.
  const lastManualSyncMins = lastManualSyncAt ? Math.round((Date.now() - new Date(lastManualSyncAt).getTime()) / 60000) : null;
@@ -991,10 +991,8 @@ export default function MoneyHubPage() {
 
  // Actionable alerts
  const alerts = data.alerts || [];
- const priceIncreasAlerts = alerts.filter((a: any) => (a.alert_type || '').includes('price_increase'));
+ const priceIncreasAlerts = alerts.filter((a) => (a.alert_type || '').includes('price_increase'));
 
- // Expected bills unpaid
- const unpaidBills = expectedBills.filter(b => !b.paid);
 
  // ─── Render ──────────────────────────────────────────────────────────
 
@@ -1281,7 +1279,7 @@ export default function MoneyHubPage() {
    Restore data
  </button>
  <button onClick={() => { if (!connectBankDirect()) { setReconnectInstitutionId(conn.institution_id || null); setShowBankPicker(true); } }} className="bg-orange-500 hover:bg-orange-600 text-black font-semibold px-3 py-1 rounded-lg text-xs">Reconnect</button>
- <button onClick={() => disconnectBank(conn.id, conn.bank_name)} disabled={disconnectingId === conn.id} className="text-slate-500 hover:text-red-400 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+ <button onClick={() => disconnectBank(conn.id, conn.bank_name)} className="text-slate-500 hover:text-red-400 disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
  <Trash2 className="h-4 w-4" />
  </button>
  </>
@@ -1335,7 +1333,7 @@ export default function MoneyHubPage() {
  </span>
  )}
  </div>
- <button onClick={() => disconnectBank(conn.id, conn.bank_name)} disabled={disconnectingId === conn.id} className="text-slate-500 hover:text-red-400 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" title={names.length > 1 ? `Disconnect both accounts on this consent` : 'Disconnect this bank'}>
+ <button onClick={() => disconnectBank(conn.id, conn.bank_name)} className="text-slate-500 hover:text-red-400 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" title={names.length > 1 ? `Disconnect both accounts on this consent` : 'Disconnect this bank'}>
  <Trash2 className="h-4 w-4" />
  </button>
  </div>
@@ -1397,7 +1395,7 @@ export default function MoneyHubPage() {
  </div>
  </div>
  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
- {(showAllBills ? expectedBills : expectedBills.slice(0, 12)).map((bill: any) => {
+ {(showAllBills ? expectedBills : expectedBills.slice(0, 12)).map((bill) => {
  const statusColor = bill.paid
  ? 'border-green-500/30 bg-green-500/5'
  : bill.past_due
@@ -1411,7 +1409,7 @@ export default function MoneyHubPage() {
  <div className="min-w-0 flex-1">
  <p className={`text-sm font-medium truncate ${bill.paid ? 'text-slate-600 line-through' : 'text-slate-900'}`}>{bill.name}</p>
  <div className="flex items-center gap-2 mt-0.5 flex-wrap min-w-0">
- {bill.billing_day > 0 && <span className="text-[10px] text-slate-500">Due ~{ordinal(bill.billing_day)}</span>}
+ {bill.billing_day != null && bill.billing_day > 0 && <span className="text-[10px] text-slate-500">Due ~{ordinal(bill.billing_day)}</span>}
  {catLabel && <span className="text-[10px] text-slate-500 capitalize">{catLabel}</span>}
  {bill.paid && <span className="text-[10px] text-green-400 font-medium">✓ Paid</span>}
  {bill.past_due && !bill.paid && <span className="text-[10px] text-red-400 font-medium">⚠ Not seen</span>}
@@ -1519,7 +1517,7 @@ export default function MoneyHubPage() {
  </div>
  ) : alerts.length > 0 ? (
  <div className="space-y-2">
- {alerts.slice(0, 5).map((a: any) => (
+ {alerts.slice(0, 5).map((a) => (
  <div key={a.id} className="flex items-center justify-between gap-3 bg-slate-50/50 rounded-lg p-3 border border-slate-200">
  <div className="min-w-0 flex-1">
  <p className="text-sm text-slate-900 font-medium line-clamp-2 sm:truncate">{a.title}</p>
@@ -1712,8 +1710,8 @@ export default function MoneyHubPage() {
  {(() => {
  // Filter deals through isDealValid to exclude mortgages, loans, council tax etc.
  // This ensures the total here matches the dashboard hero figure
- const validDeals = (deals?.subscriptions || []).flatMap((sub: any) =>
- (sub.comparisons || []).map((c: any) => ({
+ const validDeals = (deals?.subscriptions || []).flatMap((sub) =>
+ (sub.comparisons || []).map((c) => ({
  subscriptionName: sub.subscriptionName || sub.providerName || 'Unknown',
  currentPrice: c.currentPrice,
  dealProvider: c.dealProvider,
@@ -1722,8 +1720,8 @@ export default function MoneyHubPage() {
  dealUrl: c.dealUrl,
  category: sub.category || '',
  }))
- ).filter((d: any) => d.annualSaving > 0 && isDealValid(d));
- const filteredTotal = validDeals.reduce((sum: number, d: any) => sum + (d.annualSaving || 0), 0);
+ ).filter((d) => d.annualSaving > 0 && isDealValid(d));
+ const filteredTotal = validDeals.reduce((sum: number, d) => sum + (d.annualSaving || 0), 0);
  
  if (validDeals.length > 0) {
  return (
@@ -1737,8 +1735,8 @@ export default function MoneyHubPage() {
  <p className="text-xs text-slate-500 mb-3">We found cheaper deals for {validDeals.length} of your subscriptions. Click &quot;Switch&quot; to go directly to the provider.</p>
  <div className="max-h-[300px] overflow-y-auto space-y-2 custom-scrollbar">
  {validDeals
- .sort((a: any, b: any) => (b.annualSaving || 0) - (a.annualSaving || 0))
- .map((deal: any, idx: number) => (
+ .sort((a, b) => (b.annualSaving || 0) - (a.annualSaving || 0))
+ .map((deal, idx: number) => (
  <div key={`deal-${idx}`} className="bg-green-500/10 border border-green-500/20 rounded-lg p-3">
  <div className="flex items-start justify-between gap-3">
  <div className="min-w-0">
@@ -1787,7 +1785,7 @@ export default function MoneyHubPage() {
  Price Increases Detected
  </h3>
  <div className="space-y-2">
- {priceIncreasAlerts.slice(0, 5).map((alert: any) => (
+ {priceIncreasAlerts.slice(0, 5).map((alert) => (
  <div key={alert.id} className="bg-slate-50/50 rounded-xl p-3 border border-slate-200 flex items-center justify-between gap-3">
  <div className="min-w-0 flex-1">
  <p className="text-sm text-slate-900 font-medium line-clamp-2 sm:truncate">{alert.title || 'Price increase'}</p>

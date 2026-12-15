@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { postToFacebook, postToInstagram } from '@/lib/meta-social';
@@ -59,9 +60,9 @@ export async function GET(request: NextRequest) {
         platformPostIds.instagram = postId;
       }
     }
-  } catch (err: any) {
-    console.error('post-social: Meta API error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 502 });
+  } catch (err) {
+    console.error('post-social: Meta API error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 502 });
   }
 
   await supabase

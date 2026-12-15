@@ -6,8 +6,6 @@ import { Lock, Sparkles } from 'lucide-react';
 /**
  * Consistent lock UI for tier-gated features.
  *
- * Money Hub used to gate paid features with ad-hoc copy ("X is a Pro
- * feature. Upgrade for £9.99/mo.") in a different shape every time.
  * This component centralises:
  *   - the visual treatment (lock icon, dim background, gold accents)
  *   - the data-retention reassurance ("your data is kept; the feature
@@ -24,7 +22,7 @@ import { Lock, Sparkles } from 'lucide-react';
  */
 
 interface Props {
-  feature: string; // human name e.g. "Top merchants", "Net worth tracking"
+  feature: string;
   requiredTier: 'essential' | 'pro';
   size?: 'inline' | 'panel' | 'tile';
   children?: React.ReactNode; // optional preview content shown faded
@@ -103,8 +101,8 @@ export default function UpgradeLock({
           </h3>
           <p className="text-sm text-slate-600 mb-4">
             Your account data is kept either way. {tierLabel === 'Pro'
-              ? 'Pro unlocks unlimited bank/email connections, the Paybacker Assistant, top merchants, exports, and instant Telegram alerts.'
-              : 'Essential unlocks unlimited dispute letters, renewal reminders, AI cancellation emails, and Money Hub budgets + savings goals.'}
+              ? 'Pro unlocks the Paybacker Assistant, CSV downloads and instant Telegram alerts.'
+              : 'Essential unlocks unlimited dispute letters, renewal reminders and AI cancellation emails.'}
           </p>
           {!hideUpgradeCta && (
             <Link

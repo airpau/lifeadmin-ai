@@ -25,9 +25,13 @@
  *     never solicitors or law firms.
  */
 
+import SocialLinks from '@/components/SocialLinks';
 import Link from 'next/link';
+import { signupForDraft, rememberDraft } from '@/lib/check/draft';
+import { ArrowRight, ShieldCheck } from 'lucide-react';
+import PublicMenu from '@/components/PublicMenu';
+import BillExample from './BillExample';
 import {
-  createElement,
   useCallback,
   useEffect,
   useMemo,
@@ -39,14 +43,10 @@ import {
 import {
   DisputesDemo,
   PocketAgentDemo,
-  MoneyHubDemo,
   SubscriptionsDemo,
-  ExportDemo,
   DealsDemo,
-  McpDemo,
 } from './demos';
 import {
-  MoneyHubMobileMock,
   SubscriptionsMobileMock,
   DisputesMobileMock,
   PocketAgentMobileMock,
@@ -94,17 +94,16 @@ type RevealProps = {
     | 'h3';
 };
 function Reveal({ children, className = '', delay = 0, as: Tag = 'div' }: RevealProps) {
-  const ref = useRef<HTMLElement | null>(null);
+  const [node, setNode] = useState<HTMLElement | null>(null);
   const [inView, setInView] = useState(false);
 
   useEffect(() => {
-    const node = ref.current;
     if (!node) return;
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReduced || typeof IntersectionObserver === 'undefined') {
-      setInView(true);
+      node.classList.add('in');
       return;
     }
     const io = new IntersectionObserver(
@@ -120,12 +119,12 @@ function Reveal({ children, className = '', delay = 0, as: Tag = 'div' }: Reveal
     );
     io.observe(node);
     return () => io.disconnect();
-  }, []);
+  }, [node]);
 
   const classes = ['reveal', inView ? 'in' : '', className].filter(Boolean).join(' ');
   const style: CSSProperties | undefined = delay ? { transitionDelay: `${delay}ms` } : undefined;
 
-  return createElement(Tag, { ref, className: classes, style }, children);
+  return <Tag ref={setNode} className={classes} style={style}>{children}</Tag>;
 }
 
 // ---------------------------------------------------------------------------
@@ -172,7 +171,7 @@ function Counter({
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     // No animation available or wanted: leave the seeded final value alone.
     if (prefersReduced || typeof IntersectionObserver === 'undefined') return;
-    setValue(0);
+    let frame = 0;
     const io = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
@@ -185,16 +184,19 @@ function Counter({
             const t = Math.min(1, elapsed / duration);
             const eased = 1 - Math.pow(1 - t, 4);
             setValue(to * eased);
-            if (t < 1) requestAnimationFrame(tick);
+            if (t < 1) frame = requestAnimationFrame(tick);
             else setValue(to);
           };
-          requestAnimationFrame(tick);
+          frame = requestAnimationFrame(tick);
         });
       },
       { threshold: 0.4 }
     );
     io.observe(node);
-    return () => io.disconnect();
+    return () => {
+      io.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [to, duration, instant]);
 
   const formatted = value.toLocaleString('en-GB', {
@@ -270,8 +272,7 @@ function LiveRecoveredStat() {
       <div className="underline" />
       <div className="blurb">
         Most of it hides in mid-contract price rises, forgotten subscriptions
-        and estimated bills nobody checks. Paybacker reads your bank and your
-        inbox to surface it in one pass.
+        and estimated bills nobody checks. Paybacker can spot price changes in emailed bills.
       </div>
     </Reveal>
   );
@@ -347,20 +348,6 @@ function Nav() {
     };
   }, []);
 
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  // Close drawer on route change / anchor click / esc
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = '';
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [menuOpen]);
-
   // Tuples: [label, href]. An href starting with `/` is a page route
   // (rendered as a Next Link); anything else (e.g. `#how`) is an
   // in-page anchor (rendered as a plain `<a>` so the browser handles
@@ -424,16 +411,7 @@ function Nav() {
                 <span className="nav-start">Start free</span>
               </span>
             )}
-            <button
-              type="button"
-              className="nav-burger"
-              aria-label="Open menu"
-              aria-expanded={menuOpen}
-              aria-controls="m-v2-mob-menu"
-              onClick={() => setMenuOpen(true)}
-            >
-              <span /><span /><span />
-            </button>
+            <PublicMenu links={navLinks} loggedIn={isLoggedIn === true} />
           </div>
         </nav>
       </div>
@@ -443,203 +421,7 @@ function Nav() {
         style={{ ['--progress' as string]: 'var(--m-v2-progress, 0)' } as CSSVarProperties}
       />
 
-      {/* Mobile drawer — full-screen sheet that covers the page while open. */}
-      {menuOpen && (
-        <>
-          <div className="nav-drawer-backdrop" onClick={() => setMenuOpen(false)} />
-          <div id="m-v2-mob-menu" className="nav-drawer" role="dialog" aria-modal="true" aria-label="Site navigation">
-            <div className="nav-drawer-head">
-              <Link className="nav-logo" href="/" onClick={() => setMenuOpen(false)}>
-                <span className="pay">Pay</span>
-                <span className="backer">backer</span>
-              </Link>
-              <button
-                type="button"
-                className="nav-drawer-close"
-                aria-label="Close menu"
-                onClick={() => setMenuOpen(false)}
-              >
-                ×
-              </button>
-            </div>
-            <div className="nav-drawer-links">
-              {navLinks.map(([label, href]) =>
-                href.startsWith('/') ? (
-                  <Link key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</Link>
-                ) : (
-                  <a key={href} href={href} onClick={() => setMenuOpen(false)}>{label}</a>
-                )
-              )}
-            </div>
-            <div className="nav-drawer-ctas">
-              {isLoggedIn === true ? (
-                <Link className="btn btn-mint" href="/dashboard" onClick={() => setMenuOpen(false)}>
-                  Open Dashboard
-                </Link>
-              ) : isLoggedIn === false ? (
-                <>
-                  <Link className="btn btn-ghost" href="/auth/login" onClick={() => setMenuOpen(false)}>
-                    Sign in
-                  </Link>
-                  <Link className="btn btn-mint" href="/auth/signup" onClick={() => setMenuOpen(false)}>
-                    Sign up free
-                  </Link>
-                </>
-              ) : (
-                // Same null-state guard as the desktop nav — reserve
-                // layout but stay invisible until the probe resolves.
-                <span aria-hidden="true" style={{ visibility: 'hidden' }}>
-                  <span className="btn btn-ghost">Sign in</span>
-                  <span className="btn btn-mint">Sign up free</span>
-                </span>
-              )}
-            </div>
-          </div>
-        </>
-      )}
     </>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// HeroVisual — mini-card + dashboard card (3D tilt on mouse) + agent bubble.
-// The live DisputesDemo lives inside its own feature section further down so
-// it isn't repeated twice on the page.
-//
-// NOTE (May 2026): the hero now renders <PocketAgentDemo /> instead, so this
-// component is kept around as a fallback we can swap back in if the looping
-// demo causes performance, accessibility or "too busy" feedback. Leaving it
-// defined-but-unused is deliberate — the eslint-disable line below is the
-// signal that it's parked, not orphaned.
-// ---------------------------------------------------------------------------
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function HeroVisual() {
-  const dashRef = useRef<HTMLDivElement | null>(null);
-
-  const onMouseMove = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    const el = dashRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width - 0.5;
-    const y = (event.clientY - rect.top) / rect.height - 0.5;
-    const rotY = x * 6;
-    const rotX = -y * 5;
-    el.style.transform = `perspective(1000px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) translateZ(0)`;
-  }, []);
-
-  const onMouseLeave = useCallback(() => {
-    const el = dashRef.current;
-    if (!el) return;
-    el.style.transform = '';
-  }, []);
-
-  return (
-    <div className="hero-visual" aria-hidden="true">
-      <div className="mini-card float" style={{ animationDelay: '-2s' }}>
-        <div className="label">Example savings snapshot</div>
-        <div className="big">£1,000+</div>
-        <div className="desc">typical yearly overcharge we find</div>
-        <div className="mini-bar">
-          <div className="bar"><span className="n">Broadband hike</span><span className="v">+£12/mo</span></div>
-          <div className="bar"><span className="n">Energy standing</span><span className="v">+£28/mo</span></div>
-          <div className="bar"><span className="n">Unused streaming</span><span className="v">+£7.99/mo</span></div>
-          <div className="bar"><span className="n">Gym (inactive)</span><span className="v">+£34/mo</span></div>
-        </div>
-      </div>
-
-      <div
-        ref={dashRef}
-        className="dash-card float tilt-host"
-        onMouseMove={onMouseMove}
-        onMouseLeave={onMouseLeave}
-      >
-        <div className="dash-header">
-          <div className="title">Money Hub · this month</div>
-          <div>●●●</div>
-        </div>
-        <div className="dash-body">
-          <div>
-            <div className="label">Spend tracked</div>
-            <div className="big-num">
-              £2,847
-              <span style={{ color: 'var(--text-tertiary)', fontSize: '0.6em' }}>.12</span>
-            </div>
-            <div className="delta">↗ 3 hikes flagged this week</div>
-          </div>
-          <div className="donut-row">
-            <div className="donut">
-              <div className="donut-center">
-                <span>Tracked</span>
-                <strong>£4,892</strong>
-              </div>
-            </div>
-            <div className="donut-legend">
-              <div className="row">
-                <span><span className="swatch" style={{ background: 'var(--accent-mint)' }} /><span className="name">Essentials</span></span>
-                <span className="amt">£1,859</span>
-              </div>
-              <div className="row">
-                <span><span className="swatch" style={{ background: 'var(--accent-orange)' }} /><span className="name">Subscriptions</span></span>
-                <span className="amt">£1,174</span>
-              </div>
-              <div className="row">
-                <span><span className="swatch" style={{ background: '#60A5FA' }} /><span className="name">Transport</span></span>
-                <span className="amt">£782</span>
-              </div>
-              <div className="row">
-                <span><span className="swatch" style={{ background: '#A78BFA' }} /><span className="name">Dining</span></span>
-                <span className="amt">£588</span>
-              </div>
-              <div className="row">
-                <span><span className="swatch" style={{ background: '#E5E7EB' }} /><span className="name">Other</span></span>
-                <span className="amt">£489</span>
-              </div>
-            </div>
-          </div>
-          <div className="sub-list">
-            <div className="row">
-              <span className="name">Netflix Premium<span className="tag">Unused</span></span>
-              <span className="amt">£17.99</span>
-            </div>
-            <div className="row">
-              <span className="name">Virgin Media<span className="tag">Hike</span></span>
-              <span className="amt">£49.00</span>
-            </div>
-            <div className="row">
-              <span className="name">Gym membership<span className="tag">Inactive</span></span>
-              <span className="amt">£34.99</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="agent-bubble float" style={{ animationDelay: '-3s' }}>
-        <div className="who">
-          <span
-            aria-hidden="true"
-            style={{
-              width: 18,
-              height: 18,
-              borderRadius: '50%',
-              background: '#25D366',
-              display: 'inline-grid',
-              placeItems: 'center',
-              marginRight: 6,
-              verticalAlign: 'middle',
-              boxShadow: '0 1px 3px rgba(37,211,102,.4)',
-            }}
-          >
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="#fff">
-              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51l-.57-.01c-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.71.306 1.263.489 1.695.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413"/>
-            </svg>
-          </span>
-          Pocket Agent · WhatsApp
-        </div>
-        <div className="msg">
-          Virgin Media bill increased by <strong>£12</strong> this month — want me to draft a dispute citing Ofcom&rsquo;s mid-contract price rise rules?
-        </div>
-      </div>
-    </div>
   );
 }
 
@@ -649,25 +431,25 @@ function HeroVisual() {
 type Issue = { id: string; label: string; cite: string; placeholder: string };
 const ISSUES: Issue[] = [
   {
-    id: 'midcontract',
+    id: 'broadband_complaint',
     label: 'Mid-contract price rise (broadband / mobile)',
     cite: 'Ofcom General Conditions C1 + Consumer Rights Act 2015 s.49',
     placeholder: 'My Virgin bill jumped £12 without warning…',
   },
   {
-    id: 'uk261',
+    id: 'flight_compensation',
     label: 'Delayed or cancelled flight',
     cite: 'Regulation (EC) 261/2004 retained as UK261',
     placeholder: 'Easyjet to Malaga delayed 4h 20m on 14 Sept…',
   },
   {
-    id: 'cra2015',
+    id: 'refund_request',
     label: 'Faulty goods or service',
     cite: 'Consumer Rights Act 2015 s.9, s.49 & s.20',
     placeholder: 'Sofa arrived with frame split, retailer refusing…',
   },
   {
-    id: 'ofgem',
+    id: 'energy_dispute',
     label: 'Energy billing error',
     cite: 'Ofgem Standard Licence Conditions 21B & 31A',
     placeholder: 'British Gas estimated bill is £180 over my actual usage…',
@@ -690,34 +472,8 @@ function HeroDemo() {
     window.setTimeout(() => setStatus('ready'), 900);
   };
 
-  // When the demo has a drafted letter, we stash the intent in
-  // sessionStorage + pass it via query param so the signup flow
-  // can carry it into /dashboard/complaints?new=1 with the form
-  // already pre-filled. User signs up → lands inside the dispute
-  // composer → their free-tier 3-letters-a-month allowance now
-  // funds this letter for real. No quota is decremented at the
-  // preview stage because nothing was generated server-side.
-  const signupHref = useMemo(() => {
-    const params = new URLSearchParams({
-      from: 'homepage_demo',
-      type: issueId,
-      issue: desc || issue.placeholder,
-    });
-    return `/auth/signup?${params.toString()}`;
-  }, [issueId, desc, issue.placeholder]);
-
-  const handleOpenFullDraft = () => {
-    // Persist across the signup round-trip so the composer can
-    // pre-fill even if the user lands back via email confirmation.
-    if (typeof window !== 'undefined') {
-      try {
-        sessionStorage.setItem(
-          'pb_homepage_letter_intent',
-          JSON.stringify({ type: issueId, issue: desc || issue.placeholder, cite: issue.cite }),
-        );
-      } catch {}
-    }
-  };
+  // Only pass the category. Complaint details must stay out of URLs and analytics.
+  const signupHref = signupForDraft('homepage_demo', issueId);
 
   return (
     <form className="mini-form" onSubmit={handleSubmit}>
@@ -813,7 +569,7 @@ function HeroDemo() {
 
           <Link
             href={signupHref}
-            onClick={handleOpenFullDraft}
+            onClick={() => rememberDraft({ type: issueId, issue: desc.trim() })}
             style={{ display: 'block', marginTop: 10, textDecoration: 'none' }}
           >
             <span
@@ -829,7 +585,7 @@ function HeroDemo() {
                 textAlign: 'center',
               }}
             >
-              Sign up free to open the full draft →
+              Sign up free to finish your draft →
             </span>
           </Link>
 
@@ -911,7 +667,7 @@ function StickyCTA() {
   }, []);
 
   return (
-    <div className={`sticky-cta mobile-hidden${visible ? ' shown' : ''}`} aria-hidden={!visible}>
+    <div className={`sticky-cta mobile-hidden${visible ? ' shown' : ''}`} inert={!visible}>
       <span>Find what you are owed. Keep 100% of it. No card.</span>
       <Link href="/auth/signup">Start free →</Link>
     </div>
@@ -1055,111 +811,26 @@ export default function HomepageV3PreviewPage() {
     <div className="m-v2-root">
       <Nav />
 
-      {/* ========== Hero ========== */}
-      <section
-        className="hero glow-wrap section-light"
-        style={{ ['--glow-opacity' as string]: '0.22' } as CSSVarProperties}
-      >
-        <div className="trust-bar">
-          <span className="trust-bar__item">
-            <svg className="trust-bar__icon" viewBox="0 0 16 16" aria-hidden="true">
-              <path d="M8 1.5 13.5 3.5 V8 C13.5 11.3 11 13.7 8 14.5 5 13.7 2.5 11.3 2.5 8 V3.5 Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-              <path d="M5.5 8 L7.2 9.7 L10.6 6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            FCA-authorised via Yapily
-          </span>
-          <span className="dot">·</span>
-          <span className="trust-bar__item">
-            <svg className="trust-bar__icon" viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" strokeWidth="1.3" />
-              <path d="M5.3 8 L7 9.7 L10.7 6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            ICO-registered
-          </span>
-          <span className="dot">·</span>
-          <span className="trust-bar__item">
-            <svg className="trust-bar__icon" viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" strokeWidth="1.3" />
-              <path d="M5.3 8 L7 9.7 L10.7 6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-            GDPR-compliant
-          </span>
-          <span className="dot">·</span>
-          <span className="trust-bar__item">UK company · Paybacker LTD</span>
-        </div>
-
-        <div className="wrap">
-          <div className="hero-grid">
-            <Reveal className="hero-copy">
-              <span className="eyebrow">0% success fee, ever · Free tier · No card required</span>
-              <h1>
-                <span className="l1">We find the money</span>
-                <span className="l2">you are owed.</span>
-                <span className="l3">You keep all of it.</span>
-              </h1>
-              <p className="hero-sub">
-                Paybacker reads your bank and your inbox to find the charges
-                that should not be there. It writes the letter citing the exact
-                UK statute or regulator rule, links the official source, and
-                keeps the case moving to the ombudsman deadline.
-                <span className="hero-sub__claim">
-                  You keep 100% of anything that comes back. We never take a cut.
-                </span>
-              </p>
-              <div className="hero-cta-row">
-                <Link className="btn btn-mint" href="/auth/signup">
-                  Start free →
-                </Link>
-                {/* Public, no-account case checker. Added as the second
-                    hero CTA because it is the only surface a visitor can
-                    get real value from before signing up. Deliberately
-                    placed after "Start free" and before the Pocket Agent
-                    link so neither the section order nor the Pocket Agent
-                    anchor is disturbed. */}
-                <Link className="btn btn-ghost" href="/check">
-                  Check your case free →
-                </Link>
-                <a className="btn btn-ghost btn-tertiary" href="#pocket-agent">
-                  Meet your Pocket Agent →
-                </a>
-              </div>
-              <p className="hero-cta-note">
-                Checking is free and needs no signup. You will see how strong
-                your case is, the exact UK law that applies, and a full draft
-                letter you can copy.
-              </p>
-              <div className="hero-ticker">
-                <span className="pulse" />
-                <span>
-                  Overcharges found in your bank and inbox. Letters citing the
-                  law in 30 seconds.{' '}
-                  <strong>Free to start, and we never take a cut.</strong>
-                </span>
-              </div>
-            </Reveal>
-
-            {/* Hero visual — the WhatsApp Pocket Agent demo (Demo08 port,
-                May 2026). Replaced the static `<HeroVisual />` 3-card
-                composition because the looping product walkthrough shows
-                people exactly how the product works in the first scroll.
-                `HeroVisual` is still defined above and can be swapped back
-                in if the looping demo causes issues.
-
-                On phones (≤768px) the scaled 980px demo is unreadable, so
-                we swap in a responsive static mock instead. */}
-            <div className="hero-stage desktop-demo">
-              <PocketAgentDemo />
+      <main>
+      <section className="bill-hero" aria-labelledby="home-title">
+        <div className="wrap bill-grid">
+          <div className="bill-copy">
+            <a className="bill-kicker" href="#pocket-agent">
+              <ShieldCheck size={18} aria-hidden /> Meet your Pocket Agent <ArrowRight size={15} aria-hidden />
+            </a>
+            <h1 id="home-title">Spot unfair bills.<br /><span>Keep every penny</span> you recover.</h1>
+            <p>Add a bill or scan your inbox for price rises. Paybacker helps you draft a complaint backed by UK law and track the reply.</p>
+            <div className="bill-actions">
+              <Link className="btn btn-mint" href="/check">
+                Check my case free <ArrowRight size={18} aria-hidden />
+              </Link>
+              <Link className="btn btn-ghost" href="/auth/signup">Start free</Link>
             </div>
-            <div className="mobile-mock">
-              <PocketAgentMobileMock />
-            </div>
+            <p className="bill-note">No account needed to check. No success fees, ever.</p>
           </div>
+          <BillExample />
         </div>
       </section>
-
-      {/* Trust strip removed — same credentials already appear in the
-          compact `.trust-bar` above the hero so the lower block was
-          pure duplication pushing real content further down. */}
 
       {/* ========== Stats (mint wash) ========== */}
       <section className="stats-section section-mint" id="stats">
@@ -1167,17 +838,11 @@ export default function HomepageV3PreviewPage() {
           <Reveal className="section-head">
             <span className="eyebrow">Why Paybacker exists</span>
             <h2>
-              Noticing the overcharge is the easy half.
-              <br className="br-lg" />
-              Getting the money back is the hard half.
+              From a surprise charge to a clear complaint
             </h2>
             <p>
-              Plenty of apps will show you that a bill went up. Almost none will
-              name the rule that governs it, put that in a letter, and still be
-              watching eight weeks later. No gamified streaks, no vague
-              &ldquo;up to&rdquo; claims, and no promises about outcomes: the
-              figures below are sector benchmarks and product facts, nothing
-              more.
+              See the rule behind your complaint, get a draft you can edit and
+              keep track of when to follow up.
             </p>
           </Reveal>
 
@@ -1219,99 +884,13 @@ export default function HomepageV3PreviewPage() {
         </div>
       </section>
 
-      {/* ========== Regulated trust band ==========
-          Honest, in-house SVG badges — no scraped brand marks, no
-          licensing risk. Each one reflects a credential we can
-          document: FCA-authorised bank sync (via Yapily), ICO
-          registration (we hold one), UK-based Open Banking (the
-          network we operate on), and GDPR compliance. Sits between
-          stats and features so the trust signal lands before the
-          product pitch. */}
-      <section className="trust-band section-light" aria-label="Regulated and compliant">
-        <div className="wrap">
-          <div className="trust-band__grid">
-            {/* FCA — shield with tick */}
-            <div className="trust-badge">
-              <svg className="trust-badge__icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-                <path d="M32 4 L56 12 V32 C56 46 45 56 32 60 C19 56 8 46 8 32 V12 Z" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
-                <path d="M21 32 L29 40 L44 24" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <div>
-                <div className="trust-badge__title">FCA-authorised</div>
-                <div className="trust-badge__sub">Bank sync via Yapily — regulated by the FCA</div>
-              </div>
-            </div>
-
-            {/* ICO — document with seal */}
-            <div className="trust-badge">
-              <svg className="trust-badge__icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-                <path d="M16 6 H40 L52 18 V58 H16 Z" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
-                <path d="M40 6 V18 H52" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" />
-                <circle cx="34" cy="40" r="8" stroke="currentColor" strokeWidth="2.5" />
-                <path d="M34 40 L34 48 L30 52 M34 48 L38 52" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              <div>
-                <div className="trust-badge__title">ICO-registered</div>
-                <div className="trust-badge__sub">UK Information Commissioner&rsquo;s Office</div>
-              </div>
-            </div>
-
-            {/* Open Banking — stylised OB mark */}
-            <div className="trust-badge">
-              <svg className="trust-badge__icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-                <circle cx="32" cy="32" r="22" stroke="currentColor" strokeWidth="2.5" />
-                <path d="M32 18 V32 L42 38" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-                <circle cx="32" cy="32" r="3" fill="currentColor" />
-              </svg>
-              <div>
-                <div className="trust-badge__title">Open Banking</div>
-                <div className="trust-badge__sub">Read-only access, never stored longer than needed</div>
-              </div>
-            </div>
-
-            {/* GDPR — EU star circle */}
-            <div className="trust-badge">
-              <svg className="trust-badge__icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-                <circle cx="32" cy="32" r="22" stroke="currentColor" strokeWidth="2.5" />
-                {Array.from({ length: 8 }).map((_, i) => {
-                  const angle = (i * 360) / 8;
-                  return (
-                    <circle
-                      key={i}
-                      cx={32 + 14 * Math.cos((angle * Math.PI) / 180 - Math.PI / 2)}
-                      cy={32 + 14 * Math.sin((angle * Math.PI) / 180 - Math.PI / 2)}
-                      r="2"
-                      fill="currentColor"
-                    />
-                  );
-                })}
-              </svg>
-              <div>
-                <div className="trust-badge__title">GDPR-compliant</div>
-                <div className="trust-badge__sub">Export or delete your data in one click</div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ========== Features intro ========== */}
       <section className="features-intro section-light" id="features">
         <div className="wrap">
           <Reveal className="section-head section-head--center">
-            <span className="eyebrow">How the money actually comes back</span>
-            <h2>
-              Found in your bank. Argued from the statute.
-              <br className="br-lg" />
-              Chased to the ombudsman deadline.
-            </h2>
-            <p>
-              Most complaints fail for the same three reasons: nobody spotted the
-              charge, the letter was a strongly worded email with no provision
-              behind it, and nobody was watching the clock when the company went
-              quiet. Paybacker is built around those three failures rather than
-              around a list of features.
-            </p>
+            <span className="eyebrow">How Paybacker helps</span>
+            <h2>Check the bill. Challenge the charge. Track the reply.</h2>
+            <p>Start with a bill you already have, or connect an email inbox to find
+              subscriptions, renewal notices and price changes.</p>
           </Reveal>
         </div>
       </section>
@@ -1423,7 +1002,7 @@ export default function HomepageV3PreviewPage() {
       </section>
 
       {/* ----- 02 · Compliance pipeline (trust strip between Disputes
-              and Money Hub) ----- */}
+              and Subscriptions) ----- */}
       <section
         className="compliance-pipeline section-light"
         id="compliance"
@@ -1477,40 +1056,6 @@ export default function HomepageV3PreviewPage() {
         </div>
       </section>
 
-      {/* ----- 03 · Money Hub ----- */}
-      <section className="feature-section section-light" id="money-hub">
-        <div className="wrap">
-          <div className="feature-grid">
-            <Reveal className="feature-copy">
-              <h2 className="feature-title">Know where every pound goes</h2>
-              <p className="feature-tagline">
-                Every account, every bill, every trend, in one view.
-              </p>
-              <p>
-                Connect your bank via Open Banking (Yapily, FCA-authorised).
-                Read-only, bank-grade, never stored longer than needed.
-              </p>
-              <ul className="feature-bullets">
-                <li>Transactions auto-categorised across 20+ spend buckets</li>
-                <li>Budgets, savings goals, income tracking, net worth</li>
-                <li>Daily sync on Essential. Unlimited accounts on Pro.</li>
-              </ul>
-              <div className="feature-cta-row">
-                <Link className="btn btn-mint" href="/auth/signup?redirect=%2Fdashboard%2Fmoney-hub">
-                  Connect your bank →
-                </Link>
-              </div>
-            </Reveal>
-            <Reveal className="feature-stage desktop-demo" delay={120}>
-              <MoneyHubDemo />
-            </Reveal>
-            <div className="mobile-mock">
-              <MoneyHubMobileMock />
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* ----- 04 · Subscriptions tracker (alt bg; copy above demo) ----- */}
       <section
         className="feature-section feature-section--alt"
@@ -1524,8 +1069,8 @@ export default function HomepageV3PreviewPage() {
                 Price rises flagged. One tap to start a cancellation.
               </p>
               <p>
-                Auto-detects every subscription, direct debit and recurring
-                charge. Flags price rises, duplicates, and forgotten trials.
+                Find subscriptions in your inbox or add them yourself.
+                Review renewal dates and look for duplicate services.
                 When you&apos;re ready to walk away, we draft the letter, address
                 it to the right team, and track their reply in Disputes for you.
               </p>
@@ -1547,37 +1092,6 @@ export default function HomepageV3PreviewPage() {
             <div className="mobile-mock">
               <SubscriptionsMobileMock />
             </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ----- 05 · Export hub ----- */}
-      <section className="feature-section section-light" id="export">
-        <div className="wrap">
-          <div className="feature-grid">
-            <Reveal className="feature-copy">
-              <h2 className="feature-title">Your numbers, wherever you need them</h2>
-              <p className="feature-tagline">
-                Live-sync to Google Sheets, or one-shot CSV, Excel and PDF.
-              </p>
-              <p>
-                Your money is your data. Export it anywhere, including live
-                spreadsheets that update as your bank moves.
-              </p>
-              <ul className="feature-bullets">
-                <li>Google Sheets export, updated automatically each day</li>
-                <li>CSV, Excel and PDF statements by month or category</li>
-                <li>Accountant-ready annual exports for self-assessment</li>
-              </ul>
-              <div className="feature-cta-row">
-                <Link className="btn btn-mint" href="/auth/signup?redirect=%2Fdashboard%2Fexport">
-                  Export your money →
-                </Link>
-              </div>
-            </Reveal>
-            <Reveal className="feature-stage" delay={120}>
-              <ExportDemo />
-            </Reveal>
           </div>
         </div>
       </section>
@@ -1702,14 +1216,12 @@ export default function HomepageV3PreviewPage() {
 
             <Reveal className="how-step" delay={80}>
               <div className="num">02</div>
-              <h3>Connect your bank and email to find hidden costs.</h3>
-              <p>Open Banking via Yapily. Read-only. Never stored longer than needed.</p>
-              <div className="bank-list">
-                <div className="bank-row"><span className="n">Monzo · main</span><span className="v">Connected</span></div>
-                <div className="bank-row"><span className="n">Barclays · joint</span><span className="v">Connected</span></div>
-                <div className="bank-row"><span className="n">Chase · savings</span><span className="v">Connected</span></div>
-                <div className="bank-row"><span className="n">Gmail · inbox scan</span><span className="v orange">3 hikes</span></div>
-                <div className="bank-row"><span className="n">Outlook · work</span><span className="v orange">1 duplicate</span></div>
+              <h3>Find forgotten subscriptions.</h3>
+              <p>Scan receipts in your inbox, or add the service and renewal date yourself.</p>
+              <div className="inbox-list">
+                <div className="inbox-row"><span className="n">Manual entry</span><span className="v">Available</span></div>
+                <div className="inbox-row"><span className="n">Gmail · inbox scan</span><span className="v orange">3 hikes</span></div>
+                <div className="inbox-row"><span className="n">Outlook · work</span><span className="v orange">1 duplicate</span></div>
               </div>
             </Reveal>
 
@@ -1748,180 +1260,6 @@ export default function HomepageV3PreviewPage() {
               Start free →
             </Link>
           </div>
-        </div>
-      </section>
-
-      {/* ========== Architecture + Competitor comparison (dark) ========== */}
-      <section className="compare-section section-ink" id="compare">
-        <div className="wrap">
-          <Reveal className="section-head section-head--center">
-            <span className="eyebrow on-ink">Capability, not price</span>
-            <h2>Anything can write you a letter now.</h2>
-            <p>
-              A general-purpose AI will produce a complaint that reads well. Three
-              things separate that from a dispute that goes anywhere. It has to
-              know what you were actually charged, which means reading your bank
-              and your inbox rather than asking you to remember. It has to cite
-              law that exists, which is why every citation here comes from a
-              maintained library restricted to official sources and is checked
-              daily rather than generated on the spot. And someone has to still be
-              watching in eight weeks, when the company has said nothing and the
-              ombudsman route opens.
-            </p>
-          </Reveal>
-
-          {/* 3-panel architecture diagram */}
-          <Reveal className="arch-grid">
-            <div className="arch-col arch-col--inputs">
-              <div className="arch-label arch-label--orange">Inputs</div>
-              <ul className="arch-list">
-                <li>UK banks via Yapily</li>
-                <li>Gmail / Outlook inbox scan</li>
-                <li>Manual subscription add</li>
-                <li>WhatsApp + Telegram commands</li>
-                <li>Dispute form (web or chat)</li>
-              </ul>
-            </div>
-
-            <div className="arch-col arch-col--core">
-              <div className="arch-core-card">
-                <div className="arch-label arch-label--mint arch-label--center">
-                  Paybacker Core
-                </div>
-                <ul className="arch-list arch-list--bold">
-                  <li>
-                    <strong>Unified ledger</strong>
-                    <span>every txn, contract, hike</span>
-                  </li>
-                  <li>
-                    <strong>Classifier</strong>
-                    <span>Money Hub categorisation</span>
-                  </li>
-                  <li>
-                    <strong>Flag engine</strong>
-                    <span>hikes, duplicates, trials</span>
-                  </li>
-                  <li>
-                    <strong>Law library</strong>
-                    <span>CRA, Ofcom, Ofgem, UK261, FCA</span>
-                  </li>
-                  <li>
-                    <strong>Deals graph</strong>
-                    <span>53+ UK partners</span>
-                  </li>
-                </ul>
-              </div>
-            </div>
-
-            <div className="arch-col arch-col--outputs">
-              <div className="arch-label arch-label--mint">Outputs</div>
-              <ul className="arch-list">
-                <li>Web app — Money Hub + Disputes</li>
-                <li>WhatsApp Pocket Agent (Pro)</li>
-                <li>Telegram Pocket Agent (free)</li>
-                <li>Complaint letters (copy/email/PDF)</li>
-                <li>Google Sheets live sync</li>
-                <li>Deep-links to cancel / switch</li>
-              </ul>
-            </div>
-          </Reveal>
-
-          {/* Competitor matrix — dark theme, PAYBACKER last */}
-          <Reveal className="compare-table-wrap compare-table-wrap--dark">
-            <table className="compare-table compare-table--dark">
-              <thead>
-                <tr>
-                  <th className="feature">Feature</th>
-                  <th>Emma</th>
-                  <th>Snoop</th>
-                  <th>Lunchflow</th>
-                  <th>Resolver</th>
-                  <th>Which?</th>
-                  <th className="us">Paybacker</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Bank sync (Open Banking)</td>
-                  <td><span className="chk">✓</span></td>
-                  <td><span className="chk">✓</span></td>
-                  <td><span className="chk">✓</span></td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td className="us"><span className="chk">✓</span></td>
-                </tr>
-                <tr>
-                  <td>Subscription flagging (hike/dup/unused)</td>
-                  <td>Basic</td>
-                  <td>Basic</td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td className="us">Full</td>
-                </tr>
-                <tr>
-                  <td>Dispute letters citing UK law</td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td>Templates</td>
-                  <td>Guide</td>
-                  <td className="us">AI + law</td>
-                </tr>
-                <tr>
-                  <td>UK consumer law library cited</td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td>Partial</td>
-                  <td>Partial</td>
-                  <td className="us">5+ statutes</td>
-                </tr>
-                <tr>
-                  <td>WhatsApp + Telegram Pocket Agent</td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td className="us"><span className="chk">✓</span></td>
-                </tr>
-                <tr>
-                  <td>Live Google Sheets export</td>
-                  <td>CSV only</td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="chk">✓</span></td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td className="us">✓ daily</td>
-                </tr>
-                <tr>
-                  <td>Switch-deals that beat your bill</td>
-                  <td>Generic ads</td>
-                  <td>Generic</td>
-                  <td><span className="x">—</span></td>
-                  <td><span className="x">—</span></td>
-                  <td>Guide only</td>
-                  <td className="us">Personalised</td>
-                </tr>
-                <tr>
-                  <td>User in control (no auto-sent emails)</td>
-                  <td><span className="chk">✓</span></td>
-                  <td><span className="chk">✓</span></td>
-                  <td><span className="chk">✓</span></td>
-                  <td>Semi</td>
-                  <td><span className="chk">✓</span></td>
-                  <td className="us"><span className="chk">✓</span></td>
-                </tr>
-              </tbody>
-            </table>
-          </Reveal>
-
-          <p className="compare-footnote compare-footnote--ink">
-            Based on publicly listed features as of April 2026. Spot something
-            we&rsquo;ve missed? Email{' '}
-            <a href="mailto:hello@paybacker.co.uk">hello@paybacker.co.uk</a>.
-          </p>
         </div>
       </section>
 
@@ -1990,7 +1328,6 @@ export default function HomepageV3PreviewPage() {
               <div className="founding" style={{ visibility: 'hidden' }}>—</div>
               <ul>
                 <li>3 AI dispute letters / month</li>
-                <li>2 bank accounts · daily auto-sync</li>
                 <li>1 email inbox · Watchdog reply monitoring</li>
                 <li>Unlimited subscription tracker</li>
                 <li>Telegram Pocket Agent + AI chatbot — free on every plan</li>
@@ -2009,10 +1346,8 @@ export default function HomepageV3PreviewPage() {
               <div className="founding">or £44.99 a year · saves £14.89 · about 25% off</div>
               <ul>
                 <li>Unlimited AI dispute letters</li>
-                <li>3 bank accounts · daily auto-sync</li>
                 <li>3 email inboxes · Watchdog reply monitoring</li>
                 <li>AI cancellation emails + renewal reminders</li>
-                <li>Full spending intelligence + budgets</li>
                 <li>Price-increase alerts by email</li>
                 <li>Telegram Pocket Agent included</li>
               </ul>
@@ -2027,22 +1362,19 @@ export default function HomepageV3PreviewPage() {
               <div className="founding">or £94.99 a year · saves £24.89 · about 21% off</div>
               <ul>
                 <li>Everything in Essential</li>
-                <li>Unlimited bank &amp; email connections</li>
+                <li>Unlimited email connections</li>
                 <li><strong>WhatsApp Pocket Agent</strong> (Pro-only), your AI money agent on chat 24/7:
                   <ul style={{ marginTop: 6 }}>
                     <li>Better-deal alerts when a cheaper tariff is found</li>
                     <li>Instant price-increase alerts</li>
                     <li>Read &amp; reply to merchant correspondence on the move</li>
-                    <li>&ldquo;Did I get paid?&rdquo; balance &amp; transaction queries</li>
-                    <li>Money-received income alerts</li>
                     <li>Bill-due reminders + FCA 8-week clock alerts on open disputes</li>
                     <li>Dispute Agent next-step prompts (approve / override / snooze)</li>
                     <li>Quick search across UK consumer-rights references</li>
                   </ul>
                 </li>
-                <li>Money Hub top merchants + transaction analysis</li>
                 <li>Paybacker MCP (Claude Desktop)</li>
-                <li>CSV / PDF export · priority support</li>
+                <li>Subscription and dispute CSV exports · priority support</li>
               </ul>
               <Link className="btn btn-ghost cta" href="/auth/signup" style={{ justifyContent: 'center' }}>
                 Go Pro →
@@ -2102,12 +1434,12 @@ export default function HomepageV3PreviewPage() {
               </li>
               <li>
                 <strong>Everything in Pro, for each person.</strong> Unlimited AI
-                dispute letters, unlimited bank and email connections, the
-                WhatsApp Pocket Agent, Money Hub and export.
+                dispute letters, unlimited email connections, the
+                WhatsApp Pocket Agent and CSV exports.
               </li>
               <li>
                 <strong>Nobody sees anyone else&rsquo;s money.</strong> Accounts,
-                transactions, budgets and disputes stay completely private to
+                subscriptions, documents and disputes stay completely private to
                 each person. The only thing shared is the bill.
               </li>
               <li>
@@ -2130,34 +1462,6 @@ export default function HomepageV3PreviewPage() {
           <p className="compare-link">
             <Link href="/pricing">See the full feature comparison →</Link>
           </p>
-        </div>
-      </section>
-
-      {/* ========== Developer · MCP ========== */}
-      <section className="mcp-section section-ink" id="mcp">
-        <div className="wrap">
-          <Reveal className="section-head">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-              <span className="pill-pro" style={{ marginBottom: 0 }}>Pro plan</span>
-              <span aria-hidden="true" style={{ color: 'rgba(255,255,255,0.4)', fontSize: 14 }}>·</span>
-              <span className="eyebrow on-ink" style={{ marginBottom: 0 }}>Developer tools — MCP server</span>
-            </div>
-            <h2>
-              Talk to your money
-              <br className="br-lg" />
-              from Claude Desktop.
-            </h2>
-            <p className="sub" style={{ color: 'var(--text-on-ink)' }}>
-              The Paybacker MCP server gives Claude direct read-only access to your
-              transactions, hikes, and savings opportunities. Available on Pro.
-            </p>
-          </Reveal>
-
-          <Reveal className="demo-block">
-            <div className="demo-slot demo-slot--dark">
-              <McpDemo />
-            </div>
-          </Reveal>
         </div>
       </section>
 
@@ -2188,6 +1492,8 @@ export default function HomepageV3PreviewPage() {
         </div>
       </section>
 
+      </main>
+
       {/* ========== Footer ========== */}
       <footer>
         <div className="wrap">
@@ -2215,8 +1521,9 @@ export default function HomepageV3PreviewPage() {
             </div>
             <div className="footer-col">
               <h5>Product</h5>
+              <Link href="/check">Free case check</Link>
               <a href="#disputes">Disputes Centre</a>
-              <a href="#money-hub">Money Hub</a>
+              <a href="#subscriptions">Subscriptions</a>
               <a href="#pocket-agent">Pocket Agent</a>
               <a href="#deals">Deals</a>
               <Link href="/templates">Letter templates</Link>
@@ -2244,11 +1551,7 @@ export default function HomepageV3PreviewPage() {
             <div className="footer-col">
               <h5>Connect</h5>
               <div className="footer-socials" style={{ marginBottom: '14px' }}>
-                <a href="https://x.com/PaybackerUK" aria-label="X" target="_blank" rel="noreferrer noopener">𝕏</a>
-                <a href="https://www.instagram.com/paybacker.co.uk/" aria-label="Instagram" target="_blank" rel="noreferrer noopener">◎</a>
-                <a href="https://www.facebook.com/profile.php?id=61579563073310" aria-label="Facebook" target="_blank" rel="noreferrer noopener">f</a>
-                <a href="https://www.tiktok.com/@paybacker.co.uk" aria-label="TikTok" target="_blank" rel="noreferrer noopener">♪</a>
-                <a href="https://www.linkedin.com/company/112575954/" aria-label="LinkedIn" target="_blank" rel="noreferrer noopener">in</a>
+                <SocialLinks />
               </div>
               <a href="mailto:hello@paybacker.co.uk">hello@paybacker.co.uk</a>
             </div>

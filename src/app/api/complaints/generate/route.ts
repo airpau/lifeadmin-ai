@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
@@ -11,8 +12,6 @@ import { checkIpRateLimit, getClientIp } from '@/lib/rate-limit';
 import {
   checkRefFreshness,
   refreshSingleRef,
-  findFreshSubstitute,
-  freshnessOf,
   freshnessTier,
   tierWarning,
   findTieredSubstitute,
@@ -93,8 +92,8 @@ export async function POST(request: NextRequest) {
         .order('entry_date', { ascending: true });
 
       if (correspondence && correspondence.length > 0) {
-        const letterCount = correspondence.filter((c: any) => c.entry_type === 'ai_letter').length;
-        const entries = correspondence.map((c: any) => {
+        const letterCount = correspondence.filter((c) => c.entry_type === 'ai_letter').length;
+        const entries = correspondence.map((c) => {
           const date = new Date(c.entry_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
           const typeLabel: Record<string, string> = {
             ai_letter: 'Our letter sent',
@@ -321,7 +320,11 @@ export async function POST(request: NextRequest) {
     // Filter out 'general' refs that have a sector-specific applies_to array which doesn't
     // overlap with the current dispute's categories. This prevents gym/fitness legal refs
     // (mislabelled as 'general') from appearing in broadband or energy letters.
-    const relevantRefs = (legalRefs || []).filter(r => {
+    // Substitutes can omit escalation and strength metadata.
+    type SelectedRef = NonNullable<typeof legalRefs>[number];
+    type DraftRef = Omit<SelectedRef, 'escalation_body' | 'strength'> &
+      Partial<Pick<SelectedRef, 'escalation_body' | 'strength'>>;
+    const relevantRefs: DraftRef[] = (legalRefs || []).filter(r => {
       if (r.category !== 'general') return true; // Non-general refs are already scoped correctly
       const appliesTo: string[] = Array.isArray(r.applies_to) ? r.applies_to : [];
       if (appliesTo.length === 0) return true; // Truly general — no sector restriction
@@ -380,7 +383,7 @@ export async function POST(request: NextRequest) {
           if (refreshed) {
             const t = freshnessTier(refreshed);
             if (t) {
-              const idx = relevantRefs.findIndex((r: any) => r.id === staleId);
+              const idx = relevantRefs.findIndex((r) => r.id === staleId);
               if (idx >= 0) {
                 relevantRefs[idx] = { ...relevantRefs[idx], ...refreshed };
               }
@@ -390,14 +393,14 @@ export async function POST(request: NextRequest) {
             }
           }
           // Same-category tiered substitute (tier 1 → 4).
-          const original = relevantRefs.find((r: any) => r.id === staleId);
+          const original = relevantRefs.find((r) => r.id === staleId);
           const category = original?.category;
           if (category) {
             const sub = await findTieredSubstitute(supabase, category, [...usedIds]);
             if (sub) {
-              const idx = relevantRefs.findIndex((r: any) => r.id === staleId);
+              const idx = relevantRefs.findIndex((r) => r.id === staleId);
               if (idx >= 0) {
-                relevantRefs[idx] = { ...sub.ref, applies_to: original?.applies_to || [] } as any;
+                relevantRefs[idx] = { ...sub.ref, applies_to: original?.applies_to || [] };
                 usedIds.add(sub.ref.id);
               }
               const w = tierWarning(sub.ref, sub.tier);
@@ -407,9 +410,9 @@ export async function POST(request: NextRequest) {
             // Category fallback chain (energy → utilities → general etc.).
             const chained = await findChainSubstitute(supabase, category, [...usedIds]);
             if (chained) {
-              const idx = relevantRefs.findIndex((r: any) => r.id === staleId);
+              const idx = relevantRefs.findIndex((r) => r.id === staleId);
               if (idx >= 0) {
-                relevantRefs[idx] = { ...chained.ref, applies_to: original?.applies_to || [] } as any;
+                relevantRefs[idx] = { ...chained.ref, applies_to: original?.applies_to || [] };
                 usedIds.add(chained.ref.id);
               }
               guardrailTierWarnings.push(
@@ -421,7 +424,7 @@ export async function POST(request: NextRequest) {
             }
           }
           // No substitute even via the chain — strip the row and flag a footer note.
-          const idx = relevantRefs.findIndex((r: any) => r.id === staleId);
+          const idx = relevantRefs.findIndex((r) => r.id === staleId);
           if (idx >= 0) relevantRefs.splice(idx, 1);
           guardrailFooterNote = "We couldn't verify the current statute reference for this point. Please confirm before sending.";
           void supabase.from('business_log').insert({
@@ -584,7 +587,7 @@ export async function POST(request: NextRequest) {
 
     // Cross-check: warn if AI cited laws not in our verified refs
     if (legalRefs && legalRefs.length > 0 && result.legalReferences?.length > 0) {
-      const knownLaws = new Set(legalRefs.map((r: any) => r.law_name.toLowerCase()));
+      const knownLaws = new Set(legalRefs.map((r) => r.law_name.toLowerCase()));
       for (const cited of result.legalReferences) {
         const citedLower = cited.toLowerCase();
         const matched = [...knownLaws].some(k => citedLower.includes(k));
@@ -628,12 +631,11 @@ export async function POST(request: NextRequest) {
     // the letter. Run a regex pass over the output, cross-check every
     // detected citation against the fresh pool we fed in, and either
     // substitute (closest fresh law_name) or strip rogues.
-    let postFlightWarnings: string[] = [];
     if (result.letter && relevantRefs.length > 0) {
       const t0 = Date.now();
       const pf = postFlightSanitise(
         result.letter,
-        relevantRefs.map((r: any) => ({ law_name: r.law_name, category: r.category }))
+        relevantRefs.map((r) => ({ law_name: r.law_name, category: r.category }))
       );
       const elapsed = Date.now() - t0;
       if (elapsed > 100) {
@@ -641,7 +643,6 @@ export async function POST(request: NextRequest) {
       }
       if (pf.rogue.length > 0) {
         result.letter = pf.sanitised;
-        postFlightWarnings = pf.warnings;
         console.warn(`[guardrail] post-flight stripped/substituted ${pf.rogue.length} rogue citation(s): ${pf.rogue.join(', ')}`);
         void supabase.from('business_log').insert({
           category: 'legal_intelligence',
@@ -676,7 +677,7 @@ export async function POST(request: NextRequest) {
 
     if (result.legalReferences && result.legalReferences.length > 0) {
       const citedLower = result.legalReferences.map((r: string) => r.toLowerCase());
-      const categorySpecific = allFetchedRefs.filter((r: any) => {
+      const categorySpecific = allFetchedRefs.filter((r) => {
         const lawLower = r.law_name.toLowerCase();
         const sectionLower = (r.section || '').toLowerCase();
         return citedLower.some((cited: string) => {
@@ -685,7 +686,7 @@ export async function POST(request: NextRequest) {
           }
           return cited.includes(lawLower) || lawLower.includes(cited.substring(0, 20));
         });
-      }).sort((a: any, b: any) => {
+      }).sort((a, b) => {
         // prioritise category-specific over 'general'
         if (a.category !== 'general' && b.category === 'general') return -1;
         if (a.category === 'general' && b.category !== 'general') return 1;
@@ -697,7 +698,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const rightsPills = matchedRefs.map((r: any) => ({
+    const rightsPills = matchedRefs.map((r) => ({
       label: `${r.law_name}${r.section ? ` ${r.section}` : ''}`,
       url: r.source_url,
       strength: r.strength,
@@ -758,9 +759,9 @@ export async function POST(request: NextRequest) {
       if (relevantRefs.length > 0 && result.legalReferences && result.legalReferences.length > 0) {
         const citedLower = result.legalReferences.map((r: string) => r.toLowerCase());
         const matchedRefs = relevantRefs
-          .filter((r: any) => citedLower.some((c: string) => c.includes(r.law_name.toLowerCase()) || r.law_name.toLowerCase().includes(c.split(',')[0].trim())));
+          .filter((r) => citedLower.some((c: string) => c.includes(r.law_name.toLowerCase()) || r.law_name.toLowerCase().includes(c.split(',')[0].trim())));
         const usageRows = matchedRefs
-          .map((r: any) => ({
+          .map((r) => ({
             ref_id: r.id,
             product: 'b2c-complaint',
             artefact_id: task?.id ?? null,
@@ -784,7 +785,7 @@ export async function POST(request: NextRequest) {
           try {
             const { recordAction } = await import('@/lib/intelligence');
             await Promise.all(
-              matchedRefs.map((r: any) =>
+              matchedRefs.map((r) =>
                 recordAction({
                   userId: user.id,
                   actor: 'ai',
@@ -804,7 +805,7 @@ export async function POST(request: NextRequest) {
                   metadata: {
                     artefact_id: task?.id ?? null,
                     artefact_kind: 'complaint_letter',
-                    cited_text: usageRows.find((u: any) => u.ref_id === r.id)?.cited_text ?? null,
+                    cited_text: usageRows.find((u) => u.ref_id === r.id)?.cited_text ?? null,
                   },
                 }),
               ),
@@ -905,10 +906,10 @@ export async function POST(request: NextRequest) {
     })();
 
     return NextResponse.json({ ...result, taskId: task?.id, rightsPills, pendingLegalUpdates });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Complaint generation error:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to generate complaint' },
+      { error: errorMessage(error, '') || 'Failed to generate complaint' },
       { status: 500 }
     );
   }

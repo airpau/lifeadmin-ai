@@ -20,6 +20,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import PublicMenu from '@/components/PublicMenu';
 import { createClient } from '@/lib/supabase/client';
 
 type ActiveLink = 'About' | 'Pricing' | 'Blog' | 'Careers';
@@ -119,6 +120,7 @@ export default function PricingNav({ active }: { active: ActiveLink }) {
               <Link className="nav-start" href="/auth/signup">Start Free</Link>
             </>
           )}
+          <PublicMenu links={NAV_LINKS} loggedIn={auth?.loggedIn} />
         </div>
       </nav>
     </div>

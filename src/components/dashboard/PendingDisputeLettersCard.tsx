@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { Mail, CheckCircle, Trash2, Clock, Loader2, ArrowRight } from 'lucide-react';
+import { CheckCircle, Trash2, Clock, Loader2, ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 
 type PendingLetter = {
@@ -24,43 +24,42 @@ export default function PendingDisputeLettersCard() {
   const supabase = createClient();
 
   useEffect(() => {
-    fetchPendingLetters();
-  }, []);
+    async function fetchPendingLetters() {
+      try {
+        const { data: userData } = await supabase.auth.getUser();
+        if (!userData?.user) return;
 
-  const fetchPendingLetters = async () => {
-    try {
-      setLoading(true);
-      const { data: userData } = await supabase.auth.getUser();
-      if (!userData?.user) return;
+        const { data, error } = await supabase
+          .from('pending_dispute_letters')
+          .select(`
+            id,
+            dispute_id,
+            letter_title,
+            letter_text,
+            status,
+            created_at,
+            disputes (
+              provider_name
+            )
+          `)
+          .eq('user_id', userData.user.id)
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false });
 
-      const { data, error } = await supabase
-        .from('pending_dispute_letters')
-        .select(`
-          id,
-          dispute_id,
-          letter_title,
-          letter_text,
-          status,
-          created_at,
-          disputes (
-            provider_name
-          )
-        `)
-        .eq('user_id', userData.user.id)
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      setLetters(data as unknown as PendingLetter[]);
-    } catch (err) {
-      console.error('[PendingDisputeLettersCard] fetch error:', err);
-    } finally {
-      setLoading(false);
+        if (error) throw error;
+        setLetters(data as unknown as PendingLetter[]);
+      } catch (err) {
+        console.error('[PendingDisputeLettersCard] fetch error:', err);
+      } finally {
+        setLoading(false);
+      }
     }
-  };
+    void fetchPendingLetters();
+  }, [supabase]);
 
   const markAsSent = async (letter: PendingLetter) => {
     setProcessingId(letter.id);
+    let recorded = false;
     try {
       const { data: userData } = await supabase.auth.getUser();
       if (!userData?.user) return;
@@ -82,6 +81,7 @@ export default function PendingDisputeLettersCard() {
       });
 
       if (insertErr) throw insertErr;
+      recorded = true;
 
       // Bump dispute status
       const { data: current } = await supabase
@@ -112,16 +112,19 @@ export default function PendingDisputeLettersCard() {
       }
 
       // Mark pending letter as saved
-      await supabase
+      const { error } = await supabase
         .from('pending_dispute_letters')
         .update({ status: 'saved', resolved_at: today.toISOString() })
         .eq('id', letter.id);
+      if (error) throw error;
 
       // Optimistic update
-      setLetters(letters.filter(l => l.id !== letter.id));
+      setLetters(current => current.filter(l => l.id !== letter.id));
     } catch (err) {
       console.error('[PendingDisputeLettersCard] error marking as sent:', err);
-      alert('Failed to save the letter. Please try again.');
+      alert(recorded
+        ? 'The letter is on your timeline, but the draft could not be cleared. Check the timeline before retrying.'
+        : 'Failed to save the letter. Please try again.');
     } finally {
       setProcessingId(null);
     }
@@ -132,14 +135,16 @@ export default function PendingDisputeLettersCard() {
     
     setProcessingId(letterId);
     try {
-      await supabase
+      const { error } = await supabase
         .from('pending_dispute_letters')
         .update({ status: 'discarded', resolved_at: new Date().toISOString() })
         .eq('id', letterId);
+      if (error) throw error;
         
-      setLetters(letters.filter(l => l.id !== letterId));
+      setLetters(current => current.filter(l => l.id !== letterId));
     } catch (err) {
       console.error('[PendingDisputeLettersCard] error discarding:', err);
+      alert('Could not discard the draft. Please try again.');
     } finally {
       setProcessingId(null);
     }
@@ -166,7 +171,7 @@ export default function PendingDisputeLettersCard() {
                   Confirming below logs it to your timeline so we can track the 14-day escalation deadline.
                 </p>
                 <div className="mt-3 bg-white border border-orange-100 p-3 rounded-lg text-sm text-gray-700 line-clamp-2 italic opacity-80">
-                  "{letter.letter_text.substring(0, 150)}..."
+                  &ldquo;{letter.letter_text.slice(0, 150)}{letter.letter_text.length > 150 ? '…' : ''}&rdquo;
                 </div>
               </div>
             </div>
@@ -174,7 +179,7 @@ export default function PendingDisputeLettersCard() {
             <div className="flex flex-wrap sm:flex-col gap-2 shrink-0">
               <button
                 onClick={() => markAsSent(letter)}
-                disabled={processingId === letter.id}
+                disabled={!!processingId}
                 className="flex items-center justify-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
               >
                 {processingId === letter.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
@@ -183,7 +188,7 @@ export default function PendingDisputeLettersCard() {
               
               <button
                 onClick={() => discardDraft(letter.id)}
-                disabled={processingId === letter.id}
+                disabled={!!processingId}
                 className="flex items-center justify-center gap-2 px-4 py-2 bg-white hover:bg-red-50 text-red-600 border border-red-200 text-sm font-medium rounded-lg transition-colors disabled:opacity-50"
               >
                 <Trash2 className="w-4 h-4" />

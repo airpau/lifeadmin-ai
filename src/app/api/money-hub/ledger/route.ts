@@ -23,6 +23,7 @@
  *   - from      ISO date floor (oldest allowed).
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -154,8 +155,8 @@ export async function GET(request: NextRequest) {
         account_name: (b.account_name as string | null) ?? null,
       })),
     });
-  } catch (err: any) {
-    console.error('[money-hub/ledger]', err.message);
-    return NextResponse.json({ error: err.message ?? 'Failed to load' }, { status: 500 });
+  } catch (err) {
+    console.error('[money-hub/ledger]', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err, 'Failed to load') }, { status: 500 });
   }
 }

@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated JS bundles and declaration files. Lint each package's source.
+    "agent-server/dist/**",
+    "extension/dist/**",
+    "mcp-server/dist/**",
+    "packages/paybacker-mcp/dist/**",
   ]),
 ]);
 

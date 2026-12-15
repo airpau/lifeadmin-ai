@@ -7,6 +7,7 @@
  * aggregates with sample size >=5).
  */
 
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 
@@ -127,7 +128,7 @@ export default async function PublicSuccessRates() {
           <p>
             This is the largest UK consumer dispute outcome dataset outside of the
             Financial Ombudsman Service. The moat compounds with usage —
-            <a href="/" className="text-emerald-400 hover:underline ml-1">join Paybacker free</a>
+            <Link href="/" className="text-emerald-400 hover:underline ml-1">join Paybacker free</Link>
             {' '}and your outcomes train the engine for everyone.
           </p>
         </section>

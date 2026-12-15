@@ -52,11 +52,10 @@ async function getMessaging() {
       // may contain either real \n (good) or literal "\\n" (bad). The
       // .replace handles the bad case idempotently.
       if (typeof serviceAccount.private_key === 'string') {
-        serviceAccount.private_key = (serviceAccount.private_key as string).replace(/\\n/g, '\n');
+        serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, '\n');
       }
       cachedApp = initializeApp(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        { credential: cert(serviceAccount as any) },
+        { credential: cert(serviceAccount) },
         'paybacker-fcm',
       );
     }

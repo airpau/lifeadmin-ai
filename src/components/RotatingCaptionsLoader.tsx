@@ -14,7 +14,7 @@ export const DEFAULT_LOADER_CAPTIONS: LoaderCaption[] = [
   { icon: '🔎', text: 'Peering into your inbox...' },
   { icon: '🧾', text: 'Reading the small print so you don\u2019t have to...' },
   { icon: '💷', text: 'Sniffing out overpayments...' },
-  { icon: '📬', text: 'Cross-checking subscriptions vs transactions...' },
+  { icon: '📬', text: 'Checking recurring receipts...' },
   { icon: '🧠', text: 'Putting two and two together...' },
   { icon: '✨', text: 'Almost there \u2014 lining up the results...' },
 ];
@@ -60,33 +60,35 @@ interface RotatingCaptionsLoaderProps {
  * RotatingCaptionsLoader
  *
  * Shared loading UI used wherever the user has to wait for a slow operation
- * (email scans, AI letter generation, bank sync, etc.). Cycles through a set
+ * (email scans, AI letter generation, etc.). Cycles through a set
  * of short captions so the user always feels something is happening.
  *
  * Usage:
  *   <RotatingCaptionsLoader active={scanning} variant="inline" />
  *   <RotatingCaptionsLoader active={generating} variant="card" heading="Drafting your letter" />
  */
-export default function RotatingCaptionsLoader({
-  active,
+export default function RotatingCaptionsLoader({ active, ...props }: RotatingCaptionsLoaderProps) {
+  if (!active) return null;
+  const captions = props.captions?.length ? props.captions : DEFAULT_LOADER_CAPTIONS;
+  return <ActiveCaptions key={`${captions.length}:${props.intervalMs ?? 3500}`} {...props} captions={captions} />;
+}
+
+function ActiveCaptions({
   captions = DEFAULT_LOADER_CAPTIONS,
   intervalMs = 3500,
   variant = 'inline',
   heading,
   className,
-}: RotatingCaptionsLoaderProps) {
+}: Omit<RotatingCaptionsLoaderProps, 'active'>) {
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
-    if (!active) return;
-    setIndex(0);
     const id = setInterval(() => {
       setIndex((prev) => (prev + 1) % captions.length);
     }, intervalMs);
     return () => clearInterval(id);
-  }, [active, captions.length, intervalMs]);
+  }, [captions.length, intervalMs]);
 
-  if (!active) return null;
   const current = captions[index % captions.length];
 
   if (variant === 'card') {

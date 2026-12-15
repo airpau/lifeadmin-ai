@@ -16,6 +16,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { readEvent, markNotificationsRead, markRows, notificationDestination } from '@/components/dashboard/notifications';
 import { useRouter } from 'next/navigation';
 import { Bell, Mail, FileText, Sparkles, X } from 'lucide-react';
 
@@ -55,6 +57,11 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notification[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const request = useRef<AbortController | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const fetchUnreadCount = useCallback(async () => {
@@ -68,72 +75,88 @@ export default function NotificationBell() {
     }
   }, []);
 
-  const fetchList = useCallback(async () => {
+  const fetchList = async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
+    setLoadFailed(false);
+    setSaveFailed(false);
     try {
-      const res = await fetch('/api/notifications?limit=15', { cache: 'no-store' });
-      if (!res.ok) return;
+      const res = await fetch('/api/notifications?limit=15', { cache: 'no-store', signal: controller.signal });
+      if (!res.ok) throw new Error('List unavailable');
       const data = await res.json();
-      setItems(data.notifications ?? []);
+      if (!Array.isArray(data.notifications)) throw new Error('Invalid response');
+      setItems(data.notifications);
+    } catch {
+      if (!controller.signal.aborted) setLoadFailed(true);
     } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // Poll every 60s
-  useEffect(() => {
-    fetchUnreadCount();
-    const i = setInterval(fetchUnreadCount, 60_000);
-    return () => clearInterval(i);
-  }, [fetchUnreadCount]);
-
-  // Refetch list whenever popover opens
-  useEffect(() => {
-    if (open) fetchList();
-  }, [open, fetchList]);
-
-  // Close on outside click
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [open]);
-
-  const handleNotificationClick = async (n: Notification) => {
-    // Optimistic: drop from unread immediately
-    setItems((prev) =>
-      prev.map((p) => (p.id === n.id ? { ...p, read_at: new Date().toISOString() } : p)),
-    );
-    setUnreadCount((c) => Math.max(0, n.read_at ? c : c - 1));
-
-    fetch('/api/notifications/mark-read', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: n.id }),
-    }).catch(() => {});
-
-    if (n.link_url) {
-      setOpen(false);
-      router.push(n.link_url);
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
-  const handleMarkAllRead = async () => {
-    setItems((prev) => prev.map((p) => ({ ...p, read_at: p.read_at ?? new Date().toISOString() })));
-    setUnreadCount(0);
+  // One shared bell for all screen sizes. Pause polling in background tabs.
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) void fetchUnreadCount(); };
+    refresh();
+    const timer = setInterval(refresh, 60_000);
+    const onRead = (event: Event) => {
+      const { id } = (event as CustomEvent<{ id?: string }>).detail;
+      setItems(items => markRows(items, id));
+      setUnreadCount(count => id ? Math.max(0, count - 1) : 0);
+      refresh();
+    };
+    window.addEventListener(readEvent, onRead);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      request.current?.abort();
+      window.removeEventListener(readEvent, onRead);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [fetchUnreadCount]);
+
+  function close() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => {
+      if (!popoverRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open]);
+
+  const markRead = async (id?: string) => {
+    setSaving(true);
+    setSaveFailed(false);
     try {
-      await fetch('/api/notifications/mark-read', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ all: true }),
-      });
+      await markNotificationsRead(id);
     } catch {
-      /* silent */
+      setSaveFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleNotificationClick = (n: Notification) => {
+    if (!n.read_at) void markRead(n.id);
+    const link = notificationDestination(n.link_url, window.location.origin);
+    if (link) {
+      setOpen(false);
+      router.push(link);
     }
   };
 
@@ -141,7 +164,13 @@ export default function NotificationBell() {
     <div className="relative" ref={popoverRef}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        ref={triggerRef}
+        aria-expanded={open}
+        aria-controls={open ? 'dashboard-notifications' : undefined}
+        onClick={() => {
+          if (!open) void fetchList();
+          setOpen(!open);
+        }}
         className="relative p-2 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors min-h-[40px] min-w-[40px] flex items-center justify-center"
         aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ''}`}
       >
@@ -155,14 +184,15 @@ export default function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-[340px] max-w-[calc(100vw-2rem)] card shadow-2xl z-50 overflow-hidden">
+        <div id="dashboard-notifications" className="dash-bell-panel absolute right-0 mt-2 w-[340px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white shadow-xl z-50 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200">
             <h3 className="text-sm font-semibold text-slate-900">Notifications</h3>
             <div className="flex items-center gap-2">
-              {items.some((i) => !i.read_at) && (
+              {!loading && !loadFailed && items.some((i) => !i.read_at) && (
                 <button
                   type="button"
-                  onClick={handleMarkAllRead}
+                  disabled={saving}
+                  onClick={() => markRead()}
                   className="text-xs text-slate-500 hover:text-mint-400 transition-colors"
                 >
                   Mark all read
@@ -170,7 +200,7 @@ export default function NotificationBell() {
               )}
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={close}
                 className="text-slate-500 hover:text-slate-900 p-0.5"
                 aria-label="Close notifications"
               >
@@ -179,13 +209,19 @@ export default function NotificationBell() {
             </div>
           </div>
 
-          <div className="max-h-[70vh] overflow-y-auto">
-            {loading && items.length === 0 ? (
+          {saveFailed && <p role="alert" className="px-4 py-2 text-sm text-red-700">Couldn’t mark as read. Try again.</p>}
+          <div className="max-h-[55dvh] overflow-y-auto">
+            {loadFailed ? (
+              <div className="px-4 py-8 text-center text-sm">
+                <p role="alert">We couldn’t load your notifications.</p>
+                <button type="button" className="mt-3 text-emerald-800 underline" onClick={fetchList}>Try again</button>
+              </div>
+            ) : loading ? (
               <div className="px-4 py-10 text-center text-slate-500 text-sm">Loading…</div>
             ) : items.length === 0 ? (
               <div className="px-4 py-10 text-center">
                 <Bell className="h-8 w-8 text-slate-700 mx-auto mb-2" />
-                <p className="text-slate-500 text-sm">You're all caught up</p>
+                <p className="text-slate-500 text-sm">You’re all caught up</p>
               </div>
             ) : (
               <ul className="divide-y divide-navy-800/70">
@@ -196,6 +232,7 @@ export default function NotificationBell() {
                     <li key={n.id}>
                       <button
                         type="button"
+                        disabled={saving}
                         onClick={() => handleNotificationClick(n)}
                         className={`w-full text-left px-4 py-3 hover:bg-slate-100 transition-colors flex gap-3 ${
                           unread ? 'bg-mint-400/[0.03]' : ''
@@ -237,6 +274,13 @@ export default function NotificationBell() {
               </ul>
             )}
           </div>
+          <Link
+            href="/dashboard/notifications"
+            onClick={() => setOpen(false)}
+            className="block border-t border-slate-200 px-4 py-3 text-center text-sm font-medium text-emerald-800 hover:underline"
+          >
+            View all notifications
+          </Link>
         </div>
       )}
     </div>

@@ -22,7 +22,6 @@ import { COMPANIES } from '@/data/companies';
 import { SOLUTION_SLUGS } from '@/app/solutions/_data/solutions';
 import { DEAL_CATEGORY_SLUGS } from '@/app/deals/_data/categories';
 import { TOOLS } from '@/app/(marketing)/tools/_data/tools';
-import { SWITCHES } from '@/app/(marketing)/switch/_data/switches';
 
 export const BASE_URL = 'https://paybacker.co.uk';
 
@@ -96,9 +95,7 @@ export const CORE_ROUTES: RouteEntry[] = [
   {
     path: '/switch',
     title: 'Moving on from a closed UK money app',
-    // Count derived from the registry so it cannot go stale when a
-    // migration page is added. SWITCHES is imported above.
-    summary: `Honest, source-linked guides for people whose UK money app has closed, covering ${SWITCHES.length} services. What Paybacker replaces, what it does not, and how to reconnect through Open Banking.`,
+    summary: 'Rebuild your list of subscriptions and renewals using receipts and manual entries.',
     changeFrequency: 'weekly',
     priority: 0.85,
   },
@@ -197,7 +194,7 @@ export const LANDING_ROUTES: RouteEntry[] = [
   { path: '/mobile-contract-dispute', title: 'Mobile contract dispute', summary: 'Mid-contract price rises, faulty handsets and penalty-free exit under Ofcom General Conditions C1.14 to C1.17.', changeFrequency: 'monthly', priority: 0.8 },
   { path: '/insurance-complaint', title: 'Insurance complaint', summary: 'FCA claims-handling rules and the free, binding Financial Ombudsman route.', changeFrequency: 'monthly', priority: 0.8 },
   { path: '/parking-appeal', title: 'Parking charge appeal', summary: 'Private parking charges, POPLA and the IAS, and council PCN appeal routes.', changeFrequency: 'monthly', priority: 0.8 },
-  { path: '/hidden-subscriptions', title: 'Find hidden subscriptions', summary: 'Finding forgotten recurring payments across bank and inbox.', changeFrequency: 'monthly', priority: 0.8 },
+  { path: '/hidden-subscriptions', title: 'Find hidden subscriptions', summary: 'Finding subscriptions in emailed receipts.', changeFrequency: 'monthly', priority: 0.8 },
   { path: '/unfair-bank-charges', title: 'Unfair bank charges', summary: 'Overdraft fees, failed direct debit charges and how to challenge them.', changeFrequency: 'monthly', priority: 0.8 },
 ];
 
@@ -234,20 +231,6 @@ export const TOOL_ROUTES: RouteEntry[] = TOOLS.map((t) => ({
   title: t.name,
   summary: t.oneLiner,
   changeFrequency: 'monthly' as const,
-  priority: 0.9,
-}));
-
-/**
- * Migration landing pages. Time-sensitive acquisition surfaces, so they
- * carry a higher priority and a weekly change frequency than an
- * evergreen lander would: the search interest around a closure spikes
- * and then decays, and we want them recrawled while that is happening.
- */
-export const SWITCH_ROUTES: RouteEntry[] = SWITCHES.map((s) => ({
-  path: `/switch/${s.slug}`,
-  title: s.name,
-  summary: `${s.service} closed on ${s.closedOn}. ${s.oneLiner}`,
-  changeFrequency: 'weekly' as const,
   priority: 0.9,
 }));
 
@@ -290,7 +273,6 @@ export function allStaticRoutes(): RouteEntry[] {
   return [
     ...CORE_ROUTES,
     ...TOOL_ROUTES,
-    ...SWITCH_ROUTES,
     ...LANDING_ROUTES,
     ...SOLUTION_ROUTES,
     ...COMPANY_ROUTES,

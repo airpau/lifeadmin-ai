@@ -16,6 +16,9 @@
  * Template source: docs/marketing/templates/cron-content-generator.md
  */
 
+import { messageText } from '../message-text';
+import { errorMessage } from '@/lib/error-message';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -75,7 +78,7 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const drafts: any[] = [];
+  const drafts = [];
   const failures: Array<{ ideaId: string; stage: string; message: string }> = [];
 
   for (const idea of ideas) {
@@ -88,11 +91,11 @@ export async function GET(req: NextRequest) {
           prompt: idea.image_prompt,
           filename: `generated/${idea.target_platform}-${idea.id}.jpg`,
         });
-      } catch (imgErr: any) {
+      } catch (imgErr) {
         failures.push({
           ideaId: idea.id,
           stage: 'image_generation',
-          message: imgErr?.message ?? 'unknown',
+          message: errorMessage(imgErr, 'unknown'),
         });
       }
 
@@ -116,11 +119,11 @@ export async function GET(req: NextRequest) {
       }
 
       drafts.push(draft);
-    } catch (err: any) {
+    } catch (err) {
       failures.push({
         ideaId: idea.id,
         stage: 'caption',
-        message: err?.message ?? 'unknown',
+        message: errorMessage(err, 'unknown'),
       });
     }
   }
@@ -152,7 +155,7 @@ export async function GET(req: NextRequest) {
   });
 }
 
-async function generateCaption(idea: any): Promise<{ caption: string; hashtags: string }> {
+async function generateCaption(idea: { title: string; hook: string; pillar: string; format: string; target_platform: string }): Promise<{ caption: string; hashtags: string }> {
   const res = await anthropic.messages.create({
     model: 'claude-sonnet-4-6',
     max_tokens: 500,
@@ -182,7 +185,7 @@ Return ONLY valid JSON: {"caption": "...", "hashtags": "..."}`,
     ],
   });
 
-  const text = (res.content[0] as any).text as string;
+  const text = messageText(res);
   const parsed = JSON.parse(text);
 
   // Safety filter: if Claude slipped in a banned phrase, retry once with
@@ -199,14 +202,14 @@ Return ONLY valid JSON: {"caption": "...", "hashtags": "..."}`,
         },
       ],
     });
-    const retryText = (retry.content[0] as any).text as string;
+    const retryText = messageText(retry);
     return JSON.parse(retryText);
   }
 
   return parsed;
 }
 
-async function logRun(supabase: any, status: string, output: Record<string, unknown>) {
+async function logRun(supabase: SupabaseClient, status: string, output: Record<string, unknown>) {
   await supabase.from('agent_runs').insert({
     agent_name: 'cron-content-ideas-generator',
     status,

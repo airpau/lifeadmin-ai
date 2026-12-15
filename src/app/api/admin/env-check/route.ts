@@ -46,14 +46,10 @@ const REQUIRED_VARS = [
   // Feature env vars referenced by other parts of the app
   "EMAIL_ENCRYPTION_KEY",
   "RESEND_API_KEY",
-  "YAPILY_APPLICATION_UUID",
-  "YAPILY_APPLICATION_SECRET",
 
-  // Yapily Hosted Pages flow gate (build review, 2026-07-29). Must be
   // exactly "true" or the app silently falls back to the legacy
   // /account-auth-requests flow. The route reports a 4-char prefix, and
   // the prefix of "true" is the whole value — so this is a full readout.
-  "YAPILY_HOSTED_PAGES_ENABLED",
 
   // Awin publisher API. Without it, awin-programme-sync cannot run, and
   // the deals catalogue cannot be checked against the programmes we

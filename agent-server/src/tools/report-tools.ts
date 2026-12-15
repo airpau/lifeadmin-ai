@@ -1,3 +1,5 @@
+import { errorMessage } from '../lib/errors';
+import { defineTool, type ToolDef } from './definition';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { config } from '../config';
@@ -6,14 +8,7 @@ function getSupabase() {
   return createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
-
-const saveReport: ToolDef = {
+const saveReport = defineTool({
   name: 'save_report',
   description: 'Save your analysis report to the database. This is your primary output each run. Other agents (especially Charlie the EA) will read your reports.',
   schema: {
@@ -54,9 +49,9 @@ const saveReport: ToolDef = {
     }
     return `Report saved (id: ${data.id}): "${args.title}"`;
   },
-};
+});
 
-const saveActionItem: ToolDef = {
+const saveActionItem = defineTool({
   name: 'save_action_item',
   description: 'Flag an action item for yourself, another agent, or a human to address. Action items are visible to Charlie (EA) who includes them in the founder briefing.',
   schema: {
@@ -87,9 +82,9 @@ const saveActionItem: ToolDef = {
     }
     return `Action item flagged (id: ${data.id}): "${args.title}" - assigned to ${args.assigned_to || 'human'}`;
   },
-};
+});
 
-const proposeImprovement: ToolDef = {
+const proposeImprovement = defineTool({
   name: 'propose_improvement',
   description: 'Suggest a system improvement that requires founder approval. Config/prompt/schedule changes auto-execute on approval. Code changes create GitHub issues.',
   schema: {
@@ -179,15 +174,15 @@ const proposeImprovement: ToolDef = {
         subject: `[Approve/Reject] ${args.title}`,
         html,
       });
-    } catch (emailErr: any) {
-      return `Proposal saved (id: ${data.id}) but email failed: ${emailErr.message}`;
+    } catch (emailErr) {
+      return `Proposal saved (id: ${data.id}) but email failed: ${errorMessage(emailErr)}`;
     }
 
     return `Proposal created and approval email sent (id: ${data.id}): "${args.title}"`;
   },
-};
+});
 
-const getRecentReports: ToolDef = {
+const getRecentReports = defineTool({
   name: 'get_recent_reports',
   description: 'Get recent reports from other agents. Useful for understanding what other agents have found and coordinating your analysis.',
   schema: {
@@ -227,6 +222,6 @@ const getRecentReports: ToolDef = {
 
     return formatted;
   },
-};
+});
 
 export const reportTools: ToolDef[] = [saveReport, saveActionItem, proposeImprovement, getRecentReports];

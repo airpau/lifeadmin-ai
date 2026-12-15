@@ -18,6 +18,8 @@
  * Template source: docs/marketing/templates/cron-journalist-followup.md
  */
 
+import { messageText } from '../message-text';
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -75,10 +77,10 @@ export async function GET(req: NextRequest) {
         .from('raw_press_queries')
         .update({ parsed: true })
         .eq('id', raw.id);
-    } catch (err: any) {
+    } catch (err) {
       await supabase
         .from('raw_press_queries')
-        .update({ parsed: true, parse_error: err?.message ?? 'unknown' })
+        .update({ parsed: true, parse_error: errorMessage(err, 'unknown') })
         .eq('id', raw.id);
     }
   }
@@ -93,12 +95,12 @@ export async function GET(req: NextRequest) {
   const angleLibrary =
     (angles ?? [])
       .map(
-        (a: any) =>
+        (a) =>
           `TOPIC: ${a.topic}\nQUOTE: ${a.pull_quote}\nCONTEXT: ${a.supporting_context ?? ''}\nLEGISLATION: ${a.legislation_cited ?? ''}\nEVIDENCE: ${a.evidence_numbers ?? ''}`,
       )
       .join('\n---\n') || '(no angles seeded — reseed marketing_angles)';
 
-  const newDrafts: any[] = [];
+  const newDrafts = [];
   for (const q of relevant) {
     try {
       const draft = await draftResponse(q, angleLibrary);
@@ -118,7 +120,7 @@ export async function GET(req: NextRequest) {
         .select()
         .single();
       if (!error) newDrafts.push(data);
-    } catch (err) {
+    } catch {
       // swallow — one bad draft shouldn't kill the run
     }
   }
@@ -201,7 +203,7 @@ function parseDigest(
   ];
 }
 
-async function draftResponse(query: any, angleLibrary: string) {
+async function draftResponse(query: { deadline: string | null; publication: string | null; queryText: string }, angleLibrary: string) {
   const res = await anthropic.messages.create({
     model: 'claude-sonnet-4-6',
     max_tokens: 800,
@@ -232,11 +234,11 @@ Return ONLY valid JSON: {"response": "...", "angleUsed": "topic identifier e.g. 
     ],
   });
 
-  const text = (res.content[0] as any).text as string;
+  const text = messageText(res);
   return JSON.parse(text);
 }
 
-async function draftFollowup(send: any): Promise<string> {
+async function draftFollowup(send: { original_pitch?: string; draft_response?: string; journalist_first_name?: string }): Promise<string> {
   const res = await anthropic.messages.create({
     model: 'claude-sonnet-4-6',
     max_tokens: 300,
@@ -255,5 +257,5 @@ Do NOT say "just following up". Use "bumping in case it got lost" or similar.`,
       },
     ],
   });
-  return (res.content[0] as any).text.trim();
+  return messageText(res).trim();
 }

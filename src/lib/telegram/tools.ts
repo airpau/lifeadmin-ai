@@ -1,56 +1,10 @@
 import type { Tool } from '@anthropic-ai/sdk/resources/messages';
 
 export const telegramTools: Tool[] = [
-  // ============================================================
-  // READ TOOLS — no confirmation needed
-  // ============================================================
-  {
-    name: 'get_spending_summary',
-    description:
-      "Get the user's spending summary grouped by category for a given month. Returns totals per category and comparison to the previous month's spend.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        month: {
-          type: 'string',
-          description:
-            'Month in YYYY-MM format (e.g. 2026-04). Defaults to current month if omitted.',
-        },
-      },
-      required: [],
-    },
-  },
-  {
-    name: 'list_transactions',
-    description:
-      "List individual bank transactions with merchant name, amount, category, and date. Use this when the user asks to see specific transactions, direct debits, payments, or wants to review what they've been charged. Can filter by category, merchant, or date range.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        month: {
-          type: 'string',
-          description: 'Month in YYYY-MM format (e.g. 2026-04). Defaults to current month.',
-        },
-        category: {
-          type: 'string',
-          description: 'Filter by category (e.g. "food", "streaming", "bills"). Optional.',
-        },
-        merchant: {
-          type: 'string',
-          description: 'Filter by merchant name (partial match, case-insensitive). Optional.',
-        },
-        limit: {
-          type: 'number',
-          description: 'Max number of transactions to return. Defaults to 25.',
-        },
-      },
-      required: [],
-    },
-  },
   {
     name: 'get_subscriptions',
     description:
-      "Get the user's subscriptions, regular payments, direct debits, and recurring charges from Money Hub. This is the SAME data shown on the Subscriptions page and Money Hub dashboard. Use this for ANY question about recurring payments, bills, mortgages, loans, insurance, broadband, streaming, gym memberships, etc.",
+      "Show active subscriptions and recurring bills from the Subscriptions page. Filter by status, category or provider.",
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -90,7 +44,7 @@ export const telegramTools: Tool[] = [
   {
     name: 'get_contracts',
     description:
-      "Get the user's active contracts (broadband, mobile, energy, insurance, gym, mortgage, loan etc.) with end dates, costs, interest rates, remaining balance, and provider details. This is the SAME data shown on the Contracts page and Money Hub dashboard.",
+      "Get active contracts, end dates, providers and costs.",
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -103,26 +57,6 @@ export const telegramTools: Tool[] = [
           description: 'Optional: filter by category (e.g. "mortgage", "loan", "broadband", "insurance", "energy").',
         },
       },
-      required: [],
-    },
-  },
-  {
-    name: 'get_financial_overview',
-    description:
-      "Get a complete financial overview of the user's Money Hub — total income, total spending, net position, number of active subscriptions, bank connections, open disputes, and savings. Use this when the user asks for an overview, summary, or \"how am I doing?\" question.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'get_budget_status',
-    description:
-      "Get the user's budget limits vs actual spend for the current month, broken down by category with progress indicators.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
       required: [],
     },
   },
@@ -146,87 +80,6 @@ export const telegramTools: Tool[] = [
       required: [],
     },
   },
-
-  {
-    name: 'get_savings_goals',
-    description:
-      "Get the user's savings goals from Money Hub — name, target amount, current progress, target date, emoji, and id. Use when they ask about savings targets, goals, or how much they've saved towards something. Each row's id can be passed to delete_savings_goal.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'get_savings_challenges',
-    description:
-      "Get the user's active savings challenges — gamified challenges like No-Spend Week, Round-Up Challenge, etc. Shows status, progress, and when started/completed.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'get_bank_connections',
-    description:
-      "Get the user's connected bank accounts — which banks are linked, their status (active/expired/expiring), last sync time, and account names. Revoked and soft-deleted connections are hidden.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'list_spaces',
-    description:
-      "List the user's Money Hub Spaces — the named groupings of bank connections shown on the dashboard (e.g. Everything, Business, Personal). Returns the currently-active Space so you can tell the user which scope their financial answers are coming from.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'set_active_space',
-    description:
-      "Switch the scope of subsequent financial queries to a particular Space. All transaction, spending, and overview tools will then only report on that Space's connections until the user switches away. Use fuzzy name matching (e.g. 'business' matches 'Business expenses'). Pass 'everything' / 'all' / 'clear' to reset to the user's default scope.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        name: {
-          type: 'string',
-          description: 'Space name (fuzzy, case-insensitive). Aliases: "everything", "all", "clear", "reset" return to the default scope.',
-        },
-      },
-      required: ['name'],
-    },
-  },
-  {
-    name: 'get_active_space',
-    description:
-      "Tell the user which Space is currently scoping their financial queries. Use when they ask 'what Space am I in?' / 'what am I looking at?' or before answering an ambiguous figures question, so they can confirm the scope.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'remove_bank_connection',
-    description:
-      "Permanently hide a bank connection the user no longer wants to see — typically a sandbox/test connection they used while exploring. Only call after the user has explicitly confirmed they want to remove it (not just disconnect it). The connection stops appearing in this bot and in Money Hub, but historical transactions are preserved. Matches on bank name or account-name substring (case-insensitive).",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        identifier: {
-          type: 'string',
-          description: 'A bank name or unique substring of a linked account (e.g. "modelo", "sandbox", "mario"). If multiple connections match, the tool will ask you to narrow it down.',
-        },
-      },
-      required: ['identifier'],
-    },
-  },
   {
     name: 'get_verified_savings',
     description:
@@ -234,36 +87,6 @@ export const telegramTools: Tool[] = [
     input_schema: {
       type: 'object' as const,
       properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'get_monthly_trends',
-    description:
-      "Get income vs spending trends over the last 6 months, showing how the user's finances have changed month by month. Use for questions like 'how has my spending changed?' or 'show my trends'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        months: {
-          type: 'number',
-          description: 'Number of months to look back. Defaults to 6.',
-        },
-      },
-      required: [],
-    },
-  },
-  {
-    name: 'get_income_breakdown',
-    description:
-      "Get the user's income breakdown for a month — salary, refunds, transfers in, and other credits, grouped by source.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        month: {
-          type: 'string',
-          description: 'Month in YYYY-MM format. Defaults to current month.',
-        },
-      },
       required: [],
     },
   },
@@ -450,26 +273,6 @@ export const telegramTools: Tool[] = [
     },
   },
   {
-    name: 'get_net_worth',
-    description:
-      "Get the user's net worth breakdown from Money Hub — total assets (property, savings, investments, vehicles) vs total liabilities (mortgages, loans, credit cards), with an overall net worth figure. Each asset/liability row also includes its id, which can be passed to delete_net_worth_entry. Use when they ask about net worth, total assets, total debts, or their financial position.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'get_expected_bills',
-    description:
-      "Get the user's expected bills for the current month — recurring payments predicted to come out this month, which have already been paid, and the total outstanding. Use when they ask what bills are coming up, what's been paid, or what's still due this month.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
     name: 'get_overcharge_assessments',
     description:
       "Get AI-generated overcharge assessments — subscriptions and contracts where the user is likely paying more than the market rate, with confidence score and estimated annual saving if they switch or dispute. Use when they ask if they're overpaying, what they could save, or what overcharges have been detected.",
@@ -608,65 +411,6 @@ export const telegramTools: Tool[] = [
       required: ['query'],
     },
   },
-
-  // ============================================================
-  // WRITE TOOLS — modify user data
-  // ============================================================
-  {
-    name: 'recategorise_transactions',
-    description:
-      'Change the category of bank transactions matching a merchant name. For example, recategorise all "Costa" transactions from "other" to "eating_out", or all "Energie Fitness" credits to "income" with a "Membership income" subcategory. Returns how many transactions were updated.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        merchant_name: {
-          type: 'string',
-          description: 'The merchant name to match (case-insensitive partial match, e.g. "Costa", "Tesco", "Netflix", "Energie Fitness", "Ad").',
-        },
-        new_category: {
-          type: 'string',
-          enum: [
-            'mortgage', 'housing', 'council_tax', 'energy', 'water', 'broadband', 'mobile', 'bills',
-            'groceries', 'eating_out', 'transport', 'travel', 'shopping', 'entertainment',
-            'streaming', 'software', 'health', 'personal_care', 'insurance', 'loans', 'savings',
-            'fees', 'tax', 'education', 'family', 'pets', 'charity', 'gambling',
-            'income', 'transfers', 'other',
-          ],
-          description: "Canonical Tier-1 category to assign. Use 'income' for any money coming IN (salary, freelance, rent, membership income, ad revenue, refunds). Use 'transfers' ONLY for movements between the user's own accounts — never for third-party income.",
-        },
-        user_subcategory: {
-          type: 'string',
-          description: "Optional Tier-2 subcategory label (≤50 chars) for tracking a specific source under the parent — e.g. 'Energie Fitness membership' under 'income', 'Tesco shop' under 'groceries'. If the subcategory hasn't been used before, call upsert_user_subcategory(parent_category=new_category, name=this) first so it's registered for re-use.",
-        },
-      },
-      required: ['merchant_name', 'new_category'],
-    },
-  },
-  {
-    name: 'set_budget',
-    description:
-      'Create or update a monthly SPENDING LIMIT budget for a category. This limits how much the user wants to spend per month — it is NOT a savings goal. Use when the user says "set a budget for travel", "limit my groceries spending to £300", "budget £400 for eating out". If the user says "save for" or "savings goal" or "save £X towards Y", use create_savings_goal instead.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        category: {
-          type: 'string',
-          enum: [
-            'broadband', 'council_tax', 'food', 'insurance', 'loan', 'mobile', 'mortgage',
-            'streaming', 'software', 'transport', 'utility', 'other', 'fitness', 'music',
-            'gaming', 'storage', 'healthcare', 'security', 'charity', 'education', 'pets',
-            'parking', 'travel', 'gambling', 'bills', 'fee', 'water', 'motoring', 'property_management',
-          ],
-          description: 'The spending category to set a budget for.',
-        },
-        monthly_limit: {
-          type: 'number',
-          description: 'The monthly budget limit in GBP (e.g. 200 for £200/month).',
-        },
-      },
-      required: ['category', 'monthly_limit'],
-    },
-  },
   {
     name: 'recategorise_subscription',
     description:
@@ -742,24 +486,9 @@ export const telegramTools: Tool[] = [
     },
   },
   {
-    name: 'delete_budget',
-    description:
-      'Remove a budget limit for a spending category.',
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        category: {
-          type: 'string',
-          description: 'The spending category to remove the budget for.',
-        },
-      },
-      required: ['category'],
-    },
-  },
-  {
     name: 'update_alert_preferences',
     description:
-      "Update the user's Pocket Agent notification preferences. Use this when the user wants to turn off/on specific alerts, mute morning or evening summaries, stop budget notifications, etc. Examples: 'stop sending me budget alerts', 'turn off morning summary', 'mute all alerts', 'only send me price increase alerts'.",
+      "Update Pocket Agent reminders, alerts and quiet hours.",
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -773,7 +502,7 @@ export const telegramTools: Tool[] = [
         },
         proactive_alerts: {
           type: 'boolean',
-          description: 'Enable/disable all proactive alerts (price increases, budget overruns, etc). Master switch.',
+          description: 'Enable/disable all proactive alerts (price increases and renewal reminders). Master switch.',
         },
         price_increase_alerts: {
           type: 'boolean',
@@ -782,10 +511,6 @@ export const telegramTools: Tool[] = [
         contract_expiry_alerts: {
           type: 'boolean',
           description: 'Enable/disable alerts when a contract is about to expire.',
-        },
-        budget_overrun_alerts: {
-          type: 'boolean',
-          description: 'Enable/disable alerts when spending exceeds a budget limit.',
         },
         renewal_reminders: {
           type: 'boolean',
@@ -815,56 +540,6 @@ export const telegramTools: Tool[] = [
       type: 'object' as const,
       properties: {},
       required: [],
-    },
-  },
-  {
-    name: 'create_savings_goal',
-    description:
-      "Create a new savings goal in Money Hub. The goal will appear on the dashboard immediately. Use when the user says things like \"I want to save for a holiday\", \"set a savings target of £500\", or \"create a goal for a new car\".",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        goal_name: {
-          type: 'string',
-          description: 'Name for the savings goal (e.g. "Holiday Fund", "Emergency Fund", "New Car").',
-        },
-        target_amount: {
-          type: 'number',
-          description: 'The target savings amount in GBP (e.g. 2000 for £2,000).',
-        },
-        target_date: {
-          type: 'string',
-          description: 'Optional target date in YYYY-MM-DD format (e.g. "2026-12-01").',
-        },
-        emoji: {
-          type: 'string',
-          description: 'Optional emoji for the goal (e.g. "✈️" for holiday, "🚗" for car, "🏠" for house). Defaults to 🎯.',
-        },
-      },
-      required: ['goal_name', 'target_amount'],
-    },
-  },
-  {
-    name: 'update_savings_goal',
-    description:
-      "Update the progress on an existing savings goal — set the current amount saved, or add to it. Use when the user says \"I saved £200 towards my holiday fund\" or \"update my car savings to £1500\".",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        goal_name: {
-          type: 'string',
-          description: 'Name of the savings goal to update (partial match, case-insensitive).',
-        },
-        amount_saved: {
-          type: 'number',
-          description: 'Set the current_amount to this exact value (e.g. 1500 means they now have £1500 saved). Use this OR add_amount, not both.',
-        },
-        add_amount: {
-          type: 'number',
-          description: 'Add this amount to the current saved amount (e.g. 200 adds £200 to whatever is already saved). Use this OR amount_saved, not both.',
-        },
-      },
-      required: ['goal_name'],
     },
   },
   {
@@ -1032,21 +707,6 @@ export const telegramTools: Tool[] = [
     },
   },
   {
-    name: 'get_upcoming_payments',
-    description:
-      "Get the user's upcoming subscription payments, bills, and loan payments due within the next 7 days (or a custom number of days). Returns provider name, amount, due date, and payment type. Use this when the user asks what's due this week, upcoming payments, payment schedule, or what they owe soon.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        days: {
-          type: 'number',
-          description: 'Number of days ahead to look. Defaults to 7.',
-        },
-      },
-      required: [],
-    },
-  },
-  {
     name: 'generate_cancellation_email',
     description:
       'Generate a formal cancellation letter for a subscription, contract, or service citing the correct UK consumer law for that category. Returns a ready-to-send email subject and body. Use when the user wants to cancel a specific provider — this generates the letter with the right legal references (Ofcom for broadband/mobile, Ofgem for energy, FCA for insurance/mortgage, etc.).',
@@ -1083,7 +743,7 @@ export const telegramTools: Tool[] = [
       properties: {
         subject: {
           type: 'string',
-          description: 'Short subject line for the ticket (e.g. "Bank connection not syncing", "Incorrect charge on account").',
+          description: 'Short subject line for the ticket (e.g. "Inbox not syncing", "Incorrect charge on account").',
         },
         description: {
           type: 'string',
@@ -1091,7 +751,7 @@ export const telegramTools: Tool[] = [
         },
         category: {
           type: 'string',
-          enum: ['billing', 'technical', 'account', 'bank_connection', 'email_scan', 'general'],
+          enum: ['billing', 'technical', 'account', 'email_scan', 'general'],
           description: 'Category for the support ticket. Defaults to general.',
         },
         priority: {
@@ -1101,127 +761,6 @@ export const telegramTools: Tool[] = [
         },
       },
       required: ['subject', 'description'],
-    },
-  },
-  {
-    name: 'recategorise_transaction',
-    description:
-      "Change the category of a specific bank transaction by its ID. The change is immediately reflected in the Money Hub dashboard (writes to user_category, and optionally user_subcategory). First use list_transactions to find the transaction ID, then use this tool. NEVER raise a support ticket for a categorisation request — this tool fixes it instantly.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        transaction_id: {
-          type: 'string',
-          description: 'The unique ID of the transaction to recategorise (shown in list_transactions output — full 36-char UUID).',
-        },
-        new_category: {
-          type: 'string',
-          enum: [
-            'mortgage', 'housing', 'council_tax', 'energy', 'water', 'broadband', 'mobile', 'bills',
-            'groceries', 'eating_out', 'transport', 'travel', 'shopping', 'entertainment',
-            'streaming', 'software', 'health', 'personal_care', 'insurance', 'loans', 'savings',
-            'fees', 'tax', 'education', 'family', 'pets', 'charity', 'gambling',
-            'income', 'transfers', 'other',
-          ],
-          description: "Canonical Tier-1 category. Use 'income' for any money coming IN from outside (salary, freelance, rent received, membership income, ad revenue, refunds). Use 'transfers' ONLY for movements between the user's own accounts — never for third-party payments to the user.",
-        },
-        user_subcategory: {
-          type: 'string',
-          description: "Optional Tier-2 subcategory label (≤50 chars) to record alongside the parent category — e.g. 'Energie Fitness membership' under 'income'. If this subcategory hasn't been used before for this parent, call upsert_user_subcategory first so it's registered for re-use.",
-        },
-      },
-      required: ['transaction_id', 'new_category'],
-    },
-  },
-  {
-    name: 'upsert_user_subcategory',
-    description:
-      "Define (or re-use) a custom Tier-2 subcategory under one of the canonical parent categories — e.g. 'Membership income' under 'income', 'Energie Fitness' under 'income', 'School fees' under 'family'. Idempotent: calling with an existing (parent, name) pair returns the existing subcategory ID. Call this BEFORE recategorise_transaction / recategorise_transactions whenever the user wants to track a specific source they haven't named before. This is how the user builds up their own taxonomy without raising support tickets.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        parent_category: {
-          type: 'string',
-          enum: [
-            'mortgage', 'housing', 'council_tax', 'energy', 'water', 'broadband', 'mobile', 'bills',
-            'groceries', 'eating_out', 'transport', 'travel', 'shopping', 'entertainment',
-            'streaming', 'software', 'health', 'personal_care', 'insurance', 'loans', 'savings',
-            'fees', 'tax', 'education', 'family', 'pets', 'charity', 'gambling',
-            'income', 'transfers', 'other',
-          ],
-          description: 'The canonical Tier-1 parent category this subcategory hangs under.',
-        },
-        name: {
-          type: 'string',
-          description: 'The subcategory label as the user described it (≤50 chars). Title-case it sensibly, e.g. "Energie Fitness membership", "Stripe / Glofox", "School fees".',
-        },
-        emoji: {
-          type: 'string',
-          description: "Optional one-character emoji for the dashboard chip, e.g. '🏋️', '💼', '🏠'.",
-        },
-      },
-      required: ['parent_category', 'name'],
-    },
-  },
-  {
-    name: 'list_user_subcategories',
-    description:
-      "List the user's existing custom subcategories, optionally filtered to one parent category. Use this before upsert_user_subcategory to check whether a similar label already exists (avoid creating 'Energie Fitness' AND 'Energie Fitness membership' for the same thing).",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        parent_category: {
-          type: 'string',
-          enum: [
-            'mortgage', 'housing', 'council_tax', 'energy', 'water', 'broadband', 'mobile', 'bills',
-            'groceries', 'eating_out', 'transport', 'travel', 'shopping', 'entertainment',
-            'streaming', 'software', 'health', 'personal_care', 'insurance', 'loans', 'savings',
-            'fees', 'tax', 'education', 'family', 'pets', 'charity', 'gambling',
-            'income', 'transfers', 'other',
-          ],
-          description: 'Optional parent to filter by. Omit to list every custom subcategory the user has defined.',
-        },
-      },
-      required: [],
-    },
-  },
-
-  // ============================================================
-  // PROACTIVE INTELLIGENCE TOOLS — on-demand equivalents of cron alerts
-  // ============================================================
-  {
-    name: 'get_weekly_outlook',
-    description:
-      "Get a week-ahead financial lookahead: bills due this week, total outgoings, and contracts/subscriptions ending in the next 30 days. Uses the same get_expected_bills RPC as the Money Hub dashboard. Use when the user asks 'what's due this week?', 'any bills coming up?', or 'what should I expect financially?'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'get_monthly_recap',
-    description:
-      "Get a full financial recap for a given month: total income, total spending, savings rate, top 5 spending categories, and net position. Uses get_monthly_spending_total, get_monthly_spending, and get_monthly_income_total RPCs — the same source as the Money Hub dashboard. Use when the user asks 'how was my March?', 'show my monthly summary', or 'what did I spend last month?'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        month: {
-          type: 'string',
-          description: 'Month in YYYY-MM format (e.g. 2026-03). Defaults to previous month if omitted.',
-        },
-      },
-      required: [],
-    },
-  },
-  {
-    name: 'get_unused_subscriptions',
-    description:
-      "Find active subscriptions that have had no matching bank transactions in the last 90 days — potential zombie subscriptions the user is paying for but not using. Use when the user asks 'what am I not using?', 'any subscriptions I should cancel?', or 'find unused payments'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
     },
   },
   {
@@ -1246,7 +785,7 @@ export const telegramTools: Tool[] = [
   },
 
   // ============================================================
-  // MONEY HUB WRITE TOOLS — subscription updates, FAC management
+  // SUBSCRIPTION TOOLS — subscription updates, FAC management
   // ============================================================
   {
     name: 'update_subscription',
@@ -1279,7 +818,7 @@ export const telegramTools: Tool[] = [
   {
     name: 'dismiss_action_item',
     description:
-      "Dismiss one or more items from the Financial Action Centre (scanner findings, opportunity alerts, money hub alerts) by provider name. Use when the user says things like 'dismiss Creation Financial from action centre', 'remove Patreon from my scanner', or 'I don't need to action that'. Searches tasks, email_scan_findings, and money_hub_alerts tables.",
+      "Dismiss one or more items from the Financial Action Centre (scanner findings, opportunity alerts) by provider name. Use when the user says things like 'dismiss Creation Financial from action centre', 'remove Patreon from my scanner', or 'I don't need to action that'. Searches tasks and inbox findings.",
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -1289,31 +828,8 @@ export const telegramTools: Tool[] = [
         },
         item_type: {
           type: 'string',
-          enum: ['task', 'finding', 'alert', 'any'],
+          enum: ['task', 'finding', 'any'],
           description: "Which type of action item to dismiss. Defaults to 'any' (searches all sources).",
-        },
-      },
-      required: ['provider_name'],
-    },
-  },
-  {
-    name: 'mark_bill_paid',
-    description:
-      "Manually mark an expected bill as paid for the current month. Use when the user says things like 'mark Paratus as paid', 'I paid the council tax', or 'that bill has been paid'. Useful when a payment was made from a bank account not connected to Paybacker (cash, other bank). The bill will show as ✅ in expected bills for this month.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        provider_name: {
-          type: 'string',
-          description: 'The bill provider name (e.g. "Paratus", "Council Tax", "Gym").',
-        },
-        amount: {
-          type: 'number',
-          description: 'Amount paid in GBP (optional — recorded for reference).',
-        },
-        paid_date: {
-          type: 'string',
-          description: 'Date paid in YYYY-MM-DD format (e.g. "2026-04-10"). Defaults to today.',
         },
       },
       required: ['provider_name'],
@@ -1338,18 +854,17 @@ export const telegramTools: Tool[] = [
   {
     name: 'set_notification_schedule',
     description:
-      "Schedule a notification for the user. Use when they say things like 'send me a morning summary at 9am', 'budget alerts only when I'm over 90%', 'remind me 60 days before contracts end'. ONLY usable on schedulable events (morning_summary, evening_summary, payday_summary, weekly_digest, monthly_recap, unused_subscription, deal_alert, targeted_deal — these take a cron expression; renewal_reminder, contract_expiry, dispute_reminder — these take lead_time_days; budget_alert — takes a threshold). For system-managed events (price_increase, dispute_reply, money_recovered, etc.) you must use enable_notification or disable_notification instead. If the user is on Free tier, this returns an upgrade prompt. If Essential, you can set timing/lead-time. Custom prompts (style preferences) require Pro.",
+      "Schedule a reminder, renewal, dispute update or subscription summary.",
     input_schema: {
       type: 'object' as const,
       properties: {
         event: {
           type: 'string',
           enum: [
-            'morning_summary', 'evening_summary', 'payday_summary',
-            'weekly_digest', 'monthly_recap', 'unused_subscription',
+            'morning_summary', 'evening_summary',
+            'weekly_digest', 'monthly_recap',
             'deal_alert', 'targeted_deal',
             'renewal_reminder', 'contract_expiry', 'dispute_reminder',
-            'budget_alert',
           ],
           description: 'The event being scheduled.',
         },
@@ -1362,13 +877,9 @@ export const telegramTools: Tool[] = [
           items: { type: 'number' },
           description: 'Days-before triggers for lead_time events (renewal_reminder, contract_expiry, dispute_reminder). E.g. [60, 14] for 60d and 14d ahead.',
         },
-        threshold_percent: {
-          type: 'number',
-          description: 'Threshold percentage for budget_alert (e.g. 90 for "alert when 90% of budget reached"). 0-200.',
-        },
         custom_prompt: {
           type: 'string',
-          description: 'Pro-only: a style preference passed to the agent when generating this notification. E.g. "Keep it punchy, focus on what\'s overspending." Up to 500 chars.',
+          description: 'Pro-only: a style preference passed to the agent when generating this notification. E.g. "Keep it punchy, focus on upcoming renewals." Up to 500 chars.',
         },
       },
       required: ['event'],
@@ -1596,36 +1107,6 @@ export const telegramTools: Tool[] = [
     },
   },
   {
-    name: 'get_top_merchants',
-    description: "Get the user's top spending merchants for a given month or all-time. Returns merchants ranked by total spend with transaction counts. Use when the user asks 'who am I spending the most with', 'top 10 merchants', 'where does my money go'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        month: { type: 'string', description: "YYYY-MM format. Omit for all-time." },
-        limit: { type: 'number', description: 'How many merchants to return (default 10).' },
-      },
-      required: [],
-    },
-  },
-  {
-    name: 'get_savings_rate',
-    description: "Get the user's monthly savings rate as a percentage of income, including average over the last 3 / 6 / 12 months. Use when the user asks 'what's my savings rate', 'am I saving enough', 'what % of my income am I saving'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'detect_price_increases',
-    description: "Run the price-increase detector now to find recurring charges that have gone up since the user's last sync. Returns any new alerts found. Use when the user says 'check for price rises', 'have any of my bills gone up', 'run the price detection'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
     name: 'get_contract_alerts',
     description: "Get upcoming contract end-date alerts (mortgages, broadband, mobile, energy, insurance contracts ending within the alert window). Returns each contract's provider, end date, days remaining, and matched switch deals.",
     input_schema: {
@@ -1644,15 +1125,6 @@ export const telegramTools: Tool[] = [
       properties: {
         reward_id: { type: 'string', description: "Specific reward UUID. Omit to first list available rewards." },
       },
-      required: [],
-    },
-  },
-  {
-    name: 'bank_sync_now',
-    description: "Trigger an immediate bank sync — pulls fresh transactions from all connected banks now instead of waiting for the next scheduled cycle. Use when the user says 'sync my bank now', 'pull fresh transactions', 'have any new transactions come in'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
       required: [],
     },
   },
@@ -1864,18 +1336,6 @@ export const telegramTools: Tool[] = [
     },
   },
   {
-    name: 'tag_transaction',
-    description: "Add a custom tag/label to a single transaction for the user's own filtering (e.g. 'business expense', 'tax deductible', 'one-off').",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        transaction_id: { type: 'string', description: 'Transaction UUID.' },
-        tag: { type: 'string', description: 'Tag string (max 32 chars).' },
-      },
-      required: ['transaction_id', 'tag'],
-    },
-  },
-  {
     name: 'pause_alerts_until',
     description: "Pause all proactive Pocket Agent alerts (price increases, contract renewals, dispute follow-ups) until a specific date. Use when the user is on holiday or just wants peace and quiet.",
     input_schema: {
@@ -1914,15 +1374,6 @@ export const telegramTools: Tool[] = [
       type: 'object' as const,
       properties: { query: { type: 'string', description: 'Search keyword(s).' } },
       required: ['query'],
-    },
-  },
-  {
-    name: 'get_transaction_detail',
-    description: "Get the full detail of a specific transaction by ID — date, amount, raw bank description, merchant, category, recategorisation history, linked subscription.",
-    input_schema: {
-      type: 'object' as const,
-      properties: { transaction_id: { type: 'string' } },
-      required: ['transaction_id'],
     },
   },
   {
@@ -2000,15 +1451,6 @@ export const telegramTools: Tool[] = [
     },
   },
   {
-    name: 'set_monthly_budget',
-    description: "Set the user's TOP-LEVEL monthly spending budget (different from per-category set_budget). Used as the headline savings target.",
-    input_schema: {
-      type: 'object' as const,
-      properties: { amount: { type: 'number', description: 'Monthly budget in £.' } },
-      required: ['amount'],
-    },
-  },
-  {
     name: 'record_negotiation_outcome',
     description: "Manually record savings the user achieved by negotiating with a provider (e.g. 'I called Sky and got £10/mo off' → record £120/yr saved). Adds to total_money_recovered.",
     input_schema: {
@@ -2020,15 +1462,6 @@ export const telegramTools: Tool[] = [
       },
       required: ['provider', 'annual_saving'],
     },
-  },
-
-  // ============================================================
-  // PHASE 3c — browser-handoff URL-return tools
-  // ============================================================
-  {
-    name: 'start_bank_connection',
-    description: "Return a URL the user can click to connect a UK bank via TrueLayer/Yapily. Bank OAuth needs a browser redirect so we hand off rather than try to do it in chat.",
-    input_schema: { type: 'object' as const, properties: {}, required: [] },
   },
   {
     name: 'start_email_connection',
@@ -2099,21 +1532,6 @@ export const telegramTools: Tool[] = [
     },
   },
   {
-    name: 'renew_bank_consent',
-    description:
-      "Return the URL where the user can renew Open Banking consent for a connected bank (UK 90-day cycle). Bank consent renewal needs a browser hand-off — we surface the dashboard URL rather than try to do the OAuth re-auth in chat. If multiple banks are connected, pass `bank_name` to disambiguate.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        bank_name: {
-          type: 'string',
-          description: 'Optional: filter by bank name (partial match, case-insensitive, e.g. "Barclays", "Monzo"). If omitted and only one connection needs renewal, that one is used.',
-        },
-      },
-      required: [],
-    },
-  },
-  {
     name: 'dismiss_contract_alert',
     description:
       "Clear a contract end-date / renewal alert from the dashboard. Use when the user says 'dismiss that alert', 'I've dealt with the EE renewal one', etc. Sets `dismissed_at = now()` and status='dismissed' on the contract_renewal_alerts row. Get the id from get_contract_alerts (each row's output now includes its id).",
@@ -2126,16 +1544,6 @@ export const telegramTools: Tool[] = [
         },
       },
       required: ['alert_id'],
-    },
-  },
-  {
-    name: 'dismiss_bank_prompt',
-    description:
-      "Dismiss the dashboard 'connect a bank' banner for the current user. Use when the user says they don't want to be nagged about connecting a bank account. Sets profile.bank_prompt_dismissed_at = now().",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
     },
   },
 
@@ -2370,45 +1778,6 @@ export const telegramTools: Tool[] = [
       required: ['provider_name', 'issue_description'],
     },
   },
-  {
-    name: 'generate_report',
-    description:
-      "Generate a Pro financial report. 'annual' produces a full rolling-12-month report (saved to /dashboard/insights/annual); 'on_demand' produces a fresh financial-health snapshot (not saved). Pro plan only — Free / Essential users get an upgrade nudge. Use when the user asks 'generate my annual report', 'how am I doing this month', 'give me a financial summary'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        type: {
-          type: 'string',
-          enum: ['annual', 'on_demand'],
-          description: "'annual' = full year recap saved to DB; 'on_demand' = quick current-state snapshot.",
-        },
-        period_start: {
-          type: 'string',
-          description: "Optional ISO date — currently informational only; the underlying report-generator picks its own window.",
-        },
-        period_end: {
-          type: 'string',
-          description: "Optional ISO date — currently informational only.",
-        },
-      },
-      required: ['type'],
-    },
-  },
-  {
-    name: 'list_reports',
-    description:
-      "List the user's saved financial reports (annual + any other report_types stored on annual_reports). Returns date, type, and the URL where the user can open it. Use when the user asks 'show me my reports', 'what reports have I generated', 'open my annual report'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        limit: {
-          type: 'number',
-          description: 'Max rows to return (default 10).',
-        },
-      },
-      required: [],
-    },
-  },
 
   // ============================================================
   // SUBSCRIPTION + CONTRACT WRITE PARITY (2026-05-03)
@@ -2417,12 +1786,6 @@ export const telegramTools: Tool[] = [
     name: 'compare_all_subscription_prices',
     description:
       "Run a price-comparison sweep across every active subscription the user has. Saves cheaper alternatives to the deals dashboard. Use this when the user asks 'find me a cheaper deal', 'compare my bills', 'am I overpaying', etc.",
-    input_schema: { type: 'object' as const, properties: {}, required: [] },
-  },
-  {
-    name: 'scan_all_subscriptions',
-    description:
-      "Run a bank-transaction-based subscription detection sweep. Looks at the user's recent bank activity and surfaces any recurring payments that aren't yet tracked as subscriptions. Use when the user asks 'find my hidden subscriptions', 'scan my bank for recurring payments', 'detect missing subs'.",
     input_schema: { type: 'object' as const, properties: {}, required: [] },
   },
   {
@@ -2471,145 +1834,6 @@ export const telegramTools: Tool[] = [
       type: 'object' as const,
       properties: {},
       required: [],
-    },
-  },
-
-  // ============================================================
-  // Money Hub write parity (2026-05-03) — bot-side counterparts to
-  // /api/money-hub/{net-worth,goals,forecast,detect-liabilities}.
-  // Each handler talks to Supabase in-process via the admin client —
-  // never HTTP-fetches our own API (PR #463 was for this mistake).
-  // ============================================================
-  {
-    name: 'add_net_worth_entry',
-    description:
-      "Add an asset or liability to the user's Money Hub Net Worth. Use when the user says things like \"add my house worth £350k\", \"track my £5k credit card balance\", or \"log my pension at £42,000\". Mirrors the Money Hub Net Worth page.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        kind: {
-          type: 'string',
-          enum: ['asset', 'liability'],
-          description: 'Whether this is an asset (something you own) or a liability (something you owe).',
-        },
-        label: {
-          type: 'string',
-          description: 'Friendly name for the entry (e.g. "Family home", "Barclaycard", "Workplace pension").',
-        },
-        value_gbp: {
-          type: 'number',
-          description: 'Value in GBP. Assets: estimated value. Liabilities: outstanding balance.',
-        },
-        category: {
-          type: 'string',
-          description: 'Optional sub-type. Assets: "property", "savings", "investment", "pension", "vehicle", "crypto", "other". Liabilities: "mortgage", "loan", "credit_card", "car_finance", "overdraft", "student_loan", "other". Defaults to "other".',
-        },
-      },
-      required: ['kind', 'label', 'value_gbp'],
-    },
-  },
-  {
-    name: 'delete_net_worth_entry',
-    description:
-      "Remove an asset or liability from the user's Money Hub Net Worth by id. Get the id from get_net_worth.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        entry_id: {
-          type: 'string',
-          description: 'The id of the asset/liability row to delete.',
-        },
-        kind: {
-          type: 'string',
-          enum: ['asset', 'liability'],
-          description: 'Whether the entry is an asset or a liability — required so we hit the right table.',
-        },
-      },
-      required: ['entry_id', 'kind'],
-    },
-  },
-  {
-    name: 'delete_savings_goal',
-    description:
-      "Remove a savings goal from Money Hub by id. Use when the user wants to drop a goal entirely (separate from updating progress on it).",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        goal_id: {
-          type: 'string',
-          description: 'The id of the savings goal to delete. Get it from get_savings_goals.',
-        },
-      },
-      required: ['goal_id'],
-    },
-  },
-  {
-    name: 'get_cashflow_forecast',
-    description:
-      "Get a forward-looking cashflow forecast — projected income, projected spending, expected bills still to land, and net position. Mirrors the Money Hub forecast widget. Use for questions like 'how is my month going to land?', 'can I afford X this month?', 'what bills are still due?'.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        days: {
-          type: 'number',
-          enum: [30, 60, 90],
-          description: 'Forecast horizon in days. Defaults to 30.',
-        },
-      },
-      required: [],
-    },
-  },
-  {
-    name: 'detect_liabilities',
-    description:
-      "Run the bank-transaction-based liability detector to find recurring debt payments (loans, credit cards, car finance) that aren't yet tracked in Net Worth. Returns the list of detected lenders (each row includes a lender_key) so the user can add them via add_net_worth_entry, or dismiss them via dismiss_detected_liability (pass lender_key as liability_id). Mirrors the Money Hub \"Detect liabilities\" action.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {},
-      required: [],
-    },
-  },
-  {
-    name: 'dismiss_detected_liability',
-    description:
-      "Dismiss a detected liability so it no longer appears in detect_liabilities results. Use when the user says \"ignore that one\", \"that's not a debt\", or \"don't keep flagging this\". Pass the lender_key from detect_liabilities as liability_id.",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        liability_id: {
-          type: 'string',
-          description: 'The lender_key of the detected liability to dismiss (returned by detect_liabilities).',
-        },
-        lender_name: {
-          type: 'string',
-          description: 'Display name of the lender being dismissed (returned by detect_liabilities as "lender").',
-        },
-      },
-      required: ['liability_id', 'lender_name'],
-    },
-  },
-  {
-    name: 'set_money_threshold',
-    description:
-      "Set the minimum amount for money-in or upcoming-bill alerts. Use when the user says 'only notify me when I get paid more than £100', 'don't alert me for bills under £200', 'remind me 3 days before bills are due', 'alert me 14 days before any bill'. For 'money_received' set `amount` (the minimum credit value). For 'large_upcoming_bill' set `amount` (minimum bill size to flag) and/or `days_ahead` (how many days before the bill is due).",
-    input_schema: {
-      type: 'object' as const,
-      properties: {
-        kind: {
-          type: 'string',
-          enum: ['money_received', 'large_upcoming_bill'],
-          description: 'Which threshold the user is configuring.',
-        },
-        amount: {
-          type: 'number',
-          description: 'Threshold amount in £. For money_received: minimum credit to alert on. For large_upcoming_bill: minimum bill size to flag.',
-        },
-        days_ahead: {
-          type: 'number',
-          description: 'Only for large_upcoming_bill — how many days before the bill is due to alert. Must be 1-30.',
-        },
-      },
-      required: ['kind'],
     },
   },
 ];

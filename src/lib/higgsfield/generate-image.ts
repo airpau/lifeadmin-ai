@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 /**
  * Higgsfield image generation.
  *
@@ -148,8 +149,8 @@ export async function generateImageHiggsfield(
 
     console.error(`[higgsfield] timed out after ${timeoutMs}ms waiting on ${submit.request_id}`);
     return null;
-  } catch (err: any) {
-    console.error('[higgsfield] error:', err?.message);
+  } catch (err) {
+    console.error('[higgsfield] error:', errorMessage(err));
     return null;
   }
 }

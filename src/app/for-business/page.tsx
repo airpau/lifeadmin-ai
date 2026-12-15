@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import type { CSSProperties } from 'react';
 import BuyButtons from './BuyButtons';
 import './styles.css';
 
@@ -245,7 +244,7 @@ export default function ForBusinessPage() {
       {/* ── What's Inside ─────────────────────────────────── */}
       <section className="m-business-section">
         <div className="m-business-wrap">
-          <span className="m-business-eyebrow">What's inside</span>
+          <span className="m-business-eyebrow">What&apos;s inside</span>
           <h2>The legislation index, encoded.</h2>
           <ul className="m-business-legislation">
             {COVERED_LEGISLATION.map((l) => (
@@ -268,7 +267,7 @@ export default function ForBusinessPage() {
       {/* ── Who It's For ──────────────────────────────────── */}
       <section className="m-business-section m-business-section--alt">
         <div className="m-business-wrap">
-          <span className="m-business-eyebrow">Who it's for</span>
+          <span className="m-business-eyebrow">Who it&apos;s for</span>
           <h2>Built for product, claims, CX and compliance teams shipping UK consumer surfaces.</h2>
           <div className="m-business-segment-grid">
             <Segment
@@ -354,7 +353,7 @@ export default function ForBusinessPage() {
             </ProblemCard>
             <ProblemCard title="Weekly email digest">
               Per-customer Monday digest with last 7 days of usage, errors, p95 latency, and
-              per-key breakdown. Toggle off in the portal if you'd rather not receive.
+              per-key breakdown. Toggle off in the portal if you&apos;d rather not receive.
             </ProblemCard>
           </div>
           <p className="m-business-footnote m-business-footnote--center">

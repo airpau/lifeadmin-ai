@@ -3,11 +3,11 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Pricing - Free, Essential and Pro Plans | Paybacker',
   description:
-    'Compare Paybacker plans. Free plan includes 3 AI letters and one-time bank scan. Essential at £4.99/month adds daily sync. Pro at £9.99/month adds AI assistant.',
+    'Compare Paybacker plans. Start with three dispute letters each month and one email inbox for free. Upgrade for more inboxes, renewal reminders or WhatsApp alerts.',
   openGraph: {
     title: 'Pricing - Free, Essential and Pro Plans | Paybacker',
     description:
-      'Compare Paybacker plans. Free plan includes 3 AI letters and one-time bank scan. Essential at £4.99/month adds daily sync. Pro at £9.99/month adds AI assistant.',
+      'Compare Paybacker plans. Start with three dispute letters each month and one email inbox for free. Upgrade for more inboxes, renewal reminders or WhatsApp alerts.',
     url: 'https://paybacker.co.uk/pricing',
     siteName: 'Paybacker',
     type: 'website',
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     card: 'summary',
     title: 'Pricing - Free, Essential and Pro Plans | Paybacker',
     description:
-      'Compare Paybacker plans. Free plan includes 3 AI letters and one-time bank scan. Essential at £4.99/month adds daily sync. Pro at £9.99/month adds AI assistant.',
+      'Compare Paybacker plans. Start with three dispute letters each month and one email inbox for free. Upgrade for more inboxes, renewal reminders or WhatsApp alerts.',
     images: ['/logo.png'],
   },
   alternates: {

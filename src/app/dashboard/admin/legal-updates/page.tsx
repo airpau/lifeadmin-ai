@@ -2,11 +2,11 @@
 
 export const dynamic = 'force-dynamic';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import {
-  Shield, CheckCircle, XCircle, Clock, RefreshCw, ExternalLink,
-  Loader2, ArrowLeft, Search, Filter, AlertTriangle, Zap, FileText,
+  Shield, CheckCircle, XCircle, RefreshCw, ExternalLink,
+  Loader2, ArrowLeft, Search, AlertTriangle, Zap, FileText,
   ChevronDown, ChevronUp, Edit3,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -90,24 +90,9 @@ export default function LegalUpdatesAdminPage() {
   const [scanning, setScanning] = useState(false);
   const [scanResult, setScanResult] = useState<string | null>(null);
 
-  const supabase = createClient();
+  const [supabase] = useState(createClient);
 
-  useEffect(() => {
-    const load = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user || user.email !== ADMIN_EMAIL) {
-        setAuthorized(false);
-        setLoading(false);
-        return;
-      }
-      setAuthorized(true);
-      await fetchItems();
-    };
-    load();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const fetchItems = async () => {
+  const fetchItems = useCallback(async () => {
     setLoading(true);
     const { data, error } = await supabase
       .from('legal_update_queue')
@@ -133,7 +118,21 @@ export default function LegalUpdatesAdminPage() {
       });
     }
     setLoading(false);
-  };
+  }, [supabase]);
+
+  useEffect(() => {
+    const load = async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user || user.email !== ADMIN_EMAIL) {
+        setAuthorized(false);
+        setLoading(false);
+        return;
+      }
+      setAuthorized(true);
+      await fetchItems();
+    };
+    load();
+  }, [supabase, fetchItems]);
 
   const runScan = async () => {
     setScanning(true);

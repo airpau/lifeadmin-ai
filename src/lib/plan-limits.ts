@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { isAtLeast, type PlanTier } from '@/lib/tier-rank';
+import { normalizeTier } from '@/lib/tier-utils';
 import { resolveHouseholdTier } from '@/lib/household';
 
 // PlanTier now lives in the dependency-free @/lib/tier-rank so the Stripe
@@ -11,21 +12,10 @@ export type { PlanTier } from '@/lib/tier-rank';
 export interface PlanLimits {
   complaintsPerMonth: number | null; // null = unlimited
   scanRunsPerMonth: number | null;
-  // null = unlimited. Enforced at the connect endpoints (yapily/google/microsoft).
+  // Zero while the bank integration is retired on every tier.
   maxBanks: number | null;
+  // null = unlimited. Enforced by the mailbox connection endpoints.
   maxEmails: number | null;
-  /**
-   * How far back an inbox scan looks, in days.
-   *
-   * Every scanned message costs us an Anthropic call, so depth is the
-   * single largest variable cost on the free tier. Free is capped at 90
-   * days; paid tiers keep the full 2-year sweep the product has always
-   * described (`FULL_EMAIL_SCAN_DAYS` in src/lib/email-scan-window.ts).
-   *
-   * Enforced server-side in every scan path via
-   * `resolveEmailScanWindow(userId)`, which reads getEffectiveTier so an
-   * active onboarding trial gets the paid window.
-   */
   /**
    * How far back an inbox scan reads.
    *
@@ -40,8 +30,7 @@ export interface PlanLimits {
    * to change.
    */
   emailScanDays: number;
-  // Custom Account Spaces. Default "Everything" Space is always free; this
-  // caps user-created Spaces. Pro-only feature — free/essential get 1.
+  // Account spaces are unavailable on every tier.
   maxSpaces: number | null;
   /**
    * Max number of active dispute→email-thread links (Watchdog feature).
@@ -79,8 +68,7 @@ export interface PlanLimits {
    *
    * The agent cron (`/api/cron/dispute-agent`) caps at 100 disputes per
    * run. When more than 100 are due, this decides who gets looked at in
-   * this tick and who waits six hours. Same ordering is applied to the
-   * bank-sync queue. This is the entire mechanism behind "priority
+   * this tick and who waits six hours. This is the entire mechanism behind "priority
    * dispute handling" — there is no separate fast lane, and we should not
    * claim one.
    */
@@ -178,7 +166,6 @@ export interface PlanLimits {
  * Price / month              £0     £4.99      £9.99  £14.99     £19.99
  * Price / year               —      £44.99     £94.99 £149.99    £199.99
  * Seats                      1      1          1      4          1
- * Bank connections           2      3          ∞      ∞          ∞
  * Email connections          1      3          ∞      ∞          ∞
  * Inbox scan history         90d    2 years    2y     2y         2y
  * AI letters / month         3      ∞          ∞      ∞          ∞
@@ -186,15 +173,11 @@ export interface PlanLimits {
  * Dispute thread links       1      5          ∞      ∞          ∞
  * Renewal reminders          —      ✓          ✓      ✓          ✓
  * AI cancellation emails     —      ✓          ✓      ✓          ✓
- * Money Hub full categories  top 5  full       full   full       full
- * Money Hub budgets / goals  —      ✓          ✓      ✓          ✓
- * Money Hub top merchants    —      —          ✓      ✓          ✓
  * Price-increase alerts      in-app +email     +TG    +TG        +TG
  * Export (CSV / PDF)         —      —          ✓      ✓          ✓
  * Paybacker Assistant (MCP)  —      —          ✓      ✓          ✓
  * Pocket Agent (Telegram)    ✓      ✓          ✓      ✓          ✓
  * WhatsApp Pocket Agent      —      —          ✓      ✓          ✓
- * On-demand bank sync        —      —          ✓      ✓          ✓
  * Priority support ticket    —      —          ✓      ✓          ✓
  * Dispute queue priority     3      2          1      1          0
  * Ombudsman packs included   —      —          —      —          ✓
@@ -237,20 +220,20 @@ export interface PlanLimits {
  */
 const PRO_FEATURES: string[] = [
   'complaints', 'scanner', 'email_scanner', 'opportunity_scanner', 'subscriptions',
-  'cancellation_emails', 'renewal_reminders', 'full_spending', 'budgets_goals',
-  'open_banking', 'unlimited_banks', 'transaction_analysis', 'priority_support',
-  'pocket_agent', 'watchdog_auto', 'watchdog_telegram_instant', 'top_merchants',
+  'cancellation_emails', 'renewal_reminders',
+  'priority_support',
+  'pocket_agent', 'watchdog_auto', 'watchdog_telegram_instant',
   'export', 'mcp', 'price_alert_telegram', 'whatsapp_pocket_agent',
 ];
 
 export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
   free: {
     complaintsPerMonth: 3,
-    scanRunsPerMonth: 1, // one-time bank scan, email scan, opportunity scan
-    maxBanks: 2,
+    scanRunsPerMonth: 1, // one-time email and opportunity scans
+    maxBanks: 0,
     maxEmails: 1,
     emailScanDays: 90,
-    maxSpaces: 1,
+    maxSpaces: 0,
     disputeThreadLinks: 1,
     watchdogSyncIntervalMinutes: null, // manual only
     whatsappPocketAgent: false,
@@ -272,11 +255,11 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
   },
   essential: {
     complaintsPerMonth: null,
-    scanRunsPerMonth: 4, // monthly re-scans (bank daily auto, email/opportunity monthly)
-    maxBanks: 3,
+    scanRunsPerMonth: 4, // monthly re-scans
+    maxBanks: 0,
     maxEmails: 3,
     emailScanDays: 90,
-    maxSpaces: 1,
+    maxSpaces: 0,
     disputeThreadLinks: 5,
     watchdogSyncIntervalMinutes: 60,
     whatsappPocketAgent: false,
@@ -294,15 +277,15 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     warrantyReminders: true,
     documentDigest: true,
     packSharing: false,
-    features: ['complaints', 'scanner', 'email_scanner', 'opportunity_scanner', 'subscriptions', 'cancellation_emails', 'renewal_reminders', 'full_spending', 'budgets_goals', 'watchdog_auto'],
+    features: ['complaints', 'scanner', 'email_scanner', 'opportunity_scanner', 'subscriptions', 'cancellation_emails', 'renewal_reminders', 'watchdog_auto'],
   },
   pro: {
     complaintsPerMonth: null,
     scanRunsPerMonth: null, // unlimited everything
-    maxBanks: null,
+    maxBanks: 0,
     maxEmails: null,
     emailScanDays: 90,
-    maxSpaces: null,
+    maxSpaces: 0,
     disputeThreadLinks: null,
     watchdogSyncIntervalMinutes: 30,
     whatsappPocketAgent: true,
@@ -334,10 +317,10 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
   household: {
     complaintsPerMonth: null,
     scanRunsPerMonth: null,
-    maxBanks: null,
+    maxBanks: 0,
     maxEmails: null,
     emailScanDays: 90,
-    maxSpaces: null,
+    maxSpaces: 0,
     disputeThreadLinks: null,
     watchdogSyncIntervalMinutes: 30,
     whatsappPocketAgent: true,
@@ -409,7 +392,7 @@ export async function checkUsageLimit(
     .eq('id', userId)
     .single();
 
-  const storedTier = (profile?.subscription_tier as PlanTier) ?? 'free';
+  const storedTier = normalizeTier(profile?.subscription_tier);
   const onboardingTrialActive = !!profile?.trial_ends_at
     && new Date(profile.trial_ends_at) > new Date()
     && !profile?.trial_converted_at
@@ -509,7 +492,7 @@ export async function getEffectiveTier(userId: string): Promise<PlanTier> {
     .eq('id', userId)
     .single();
 
-  const storedTier = (profile?.subscription_tier as PlanTier) ?? 'free';
+  const storedTier = normalizeTier(profile?.subscription_tier);
 
   const onboardingTrialActive = !!profile?.trial_ends_at
     && new Date(profile.trial_ends_at) > new Date()
@@ -553,7 +536,7 @@ export async function hasIncludedEscalationPacks(userId: string): Promise<boolea
  */
 export async function canUseWhatsApp(userId: string): Promise<boolean> {
   const tier = await getEffectiveTier(userId);
-  return PLAN_LIMITS[tier].whatsappPocketAgent === true;
+  return PLAN_LIMITS[tier]?.whatsappPocketAgent === true;
 }
 
 /**
@@ -610,7 +593,7 @@ export async function checkFreeScanGate(userId: string): Promise<FreeScanGateRes
 export async function checkWatchdogLinkLimit(userId: string): Promise<UsageCheckResult> {
   const admin = getAdmin();
   const tier = await getEffectiveTier(userId);
-  const limit = PLAN_LIMITS[tier].disputeThreadLinks;
+  const limit = (PLAN_LIMITS[tier] ?? PLAN_LIMITS.free).disputeThreadLinks;
 
   if (limit === null) {
     return { allowed: true, used: 0, limit: null, tier, upgradeRequired: false };

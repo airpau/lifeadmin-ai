@@ -513,14 +513,14 @@ export async function generateOnDemandReportData(
   thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
 
   const [
-    profileRes,
+    , // profile
     activeSubsRes,
     transactionsRes,
     disputesRes,
     priceAlertsRes,
     renewalsRes,
     bankConnsRes,
-    emailConnsRes,
+    , // email connections
     pendingTasksRes,
     allPriceAlertsRes,
     budgetsRes,
@@ -605,14 +605,12 @@ export async function generateOnDemandReportData(
       .eq('user_id', userId),
   ]);
 
-  const profile = profileRes.data;
   const activeSubs = activeSubsRes.data || [];
   const transactions = ((transactionsRes.data || []) as TxRow[]).filter(isCountableTransaction);
   const disputes = disputesRes.data || [];
   const priceAlerts = priceAlertsRes.data || [];
   const renewals = renewalsRes.data || [];
   const bankConns = bankConnsRes.data || [];
-  const emailConns = emailConnsRes.data || [];
   const allPriceAlerts = allPriceAlertsRes.data || [];
   const budgets = budgetsRes.data || [];
   const liabilities = liabilitiesRes.data || [];
@@ -910,7 +908,7 @@ export async function generateAnnualReportData(
     bankConnsRes,
     emailConnsRes,
     allPriceAlertsRes,
-    pendingTasksRes,
+    , // pending tasks
     telegramSessionRes,
     whatsappSessionRes,
     legalRefUsagesRes,

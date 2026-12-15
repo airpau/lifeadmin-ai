@@ -150,13 +150,13 @@ function build(template: NurtureTemplate, ctx: NurtureContext): BuiltEmail {
       ? [
           'Unlimited bill scanning and complaint letters',
           'AI-drafted ombudsman escalations when companies ignore you',
-          'Auto-cancellation emails for unused subscriptions',
-          'Bank-linked overcharge detection across every direct debit',
+          'Cancellation email drafts for subscriptions you no longer use',
+          'Repeat inbox scans for new bills and subscriptions',
         ]
       : [
-          'Unlimited bill scanning — never miss a refund opportunity',
+          'Repeat bill scans to look for refund opportunities',
           'AI complaint letters drafted in your voice',
-          'Subscription tracker that flags price hikes and unused services',
+          'Subscription tracker with renewal dates and reminders',
           'UK consumer-rights references baked into every letter',
         ];
     return {

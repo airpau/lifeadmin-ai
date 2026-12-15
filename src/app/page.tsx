@@ -39,12 +39,12 @@ import HomepageContent from './preview/homepage/page';
 export const metadata: Metadata = {
   title: 'Paybacker: find what you are owed on UK bills, and keep 100% of it',
   description:
-    'Paybacker reads your bank and your inbox to find charges that should not be there, drafts the dispute letter citing the exact UK statute or regulator rule with a link to the official source, and tracks the case to the ombudsman deadline. No success fee at any tier, while services that work on a percentage commonly take 25% to 35% of what you recover. Free tier available.',
+    'Paybacker checks emailed bills to find charges that should not be there, drafts the dispute letter citing the exact UK statute or regulator rule with a link to the official source, and tracks the case to the ombudsman deadline. No success fee at any tier, while services that work on a percentage commonly take 25% to 35% of what you recover. Free tier available.',
   alternates: { canonical: 'https://paybacker.co.uk' },
   openGraph: {
     title: 'Paybacker: find what you are owed on UK bills, and keep 100% of it',
     description:
-      'We find the overcharge in your bank and inbox, write the letter that cites the actual law, and chase it to the ombudsman deadline. You keep every penny that comes back, because we never take a cut.',
+      'We find the overcharge in your emailed bills, write the letter that cites the actual law, and chase it to the ombudsman deadline. You keep every penny that comes back, because we never take a cut.',
     url: 'https://paybacker.co.uk',
     siteName: 'Paybacker',
     type: 'website',

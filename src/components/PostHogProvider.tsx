@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, Suspense, useCallback } from 'react';
+import { useEffect, Suspense } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { hasConsent } from '@/lib/consent';
@@ -37,9 +37,15 @@ function trackEvent(event: string, properties?: Record<string, unknown>) {
   }).catch(() => {});
 }
 
+declare global {
+  interface Window {
+    __pbTrack?: typeof trackEvent;
+  }
+}
+
 // Export for use in other components
 if (typeof window !== 'undefined') {
-  (window as any).__pbTrack = trackEvent;
+  window.__pbTrack = trackEvent;
 }
 
 export { trackEvent };

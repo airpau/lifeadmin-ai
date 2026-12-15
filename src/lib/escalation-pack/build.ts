@@ -81,8 +81,23 @@ export interface BuiltPack {
   model: string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Dispute = Record<string, any>;
+interface Dispute {
+  id: string;
+  reminder_count?: number | null;
+  first_letter_sent_at?: string | null;
+  created_at?: string | null;
+  issue_type?: string | null;
+  dispute_type?: string | null;
+  merchant_industry?: string | null;
+  provider_type?: string | null;
+  provider_name?: string | null;
+  issue_summary?: string | null;
+  disputed_amount?: number | null;
+  recovered_amount_gbp?: number | null;
+  desired_outcome?: string | null;
+  account_number?: string | null;
+  transaction_date?: string | null;
+}
 
 /**
  * Pull the dispute's correspondence and turn it into a numbered bundle.
@@ -93,8 +108,7 @@ type Dispute = Record<string, any>;
  * record.
  */
 export async function buildEvidencePack(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   disputeId: string,
   userId: string,
 ): Promise<EvidenceItem[]> {
@@ -107,7 +121,7 @@ export async function buildEvidencePack(
     .order('created_at', { ascending: true })
     .limit(60);
 
-  return (data ?? []).map((row: Dispute, i: number) => ({
+  return (data ?? []).map((row, i) => ({
     seq: i + 1,
     entry_type: row.entry_type,
     label: EVIDENCE_TYPE_LABEL[row.entry_type] ?? 'Correspondence',
@@ -140,7 +154,7 @@ function evidenceToThreadContext(items: EvidenceItem[]): string {
  * can only make the eligibility date EARLIER, never later, and the pack
  * always shows the authoritative scheme text alongside.
  */
-export function computeDeadlines(dispute: Dispute): { eligibleFrom: string | null; actByReminder: string | null } {
+export function computeDeadlines(dispute: Pick<Dispute, 'created_at' | 'first_letter_sent_at'>): { eligibleFrom: string | null; actByReminder: string | null } {
   const anchorRaw = dispute.first_letter_sent_at || dispute.created_at;
   if (!anchorRaw) return { eligibleFrom: null, actByReminder: null };
 
@@ -159,8 +173,7 @@ export function computeDeadlines(dispute: Dispute): { eligibleFrom: string | nul
  * it controls entitlement redemption ordering.
  */
 export async function buildEscalationPack(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: SupabaseClient,
   dispute: Dispute,
   userId: string,
 ): Promise<BuiltPack> {

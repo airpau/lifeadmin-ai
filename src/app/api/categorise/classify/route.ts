@@ -48,13 +48,11 @@ export async function POST(request: NextRequest) {
     description,
     amount,
     is_business_account = false,
-    transaction_id,
   } = body as {
     merchant_name?: string;
     description?: string;
     amount?: number;
     is_business_account?: boolean;
-    transaction_id?: string;
   };
 
   if (!merchant_name && !description) {

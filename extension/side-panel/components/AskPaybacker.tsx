@@ -38,7 +38,7 @@ export function AskPaybacker() {
       const { answer, sources } = await askPaybacker(question)
       setMessages(prev => [...prev, { role: 'assistant', content: answer, sources }])
       await logAuditEvent('question_asked', { question })
-    } catch (e) {
+    } catch {
       setMessages(prev => [...prev, {
         role: 'assistant',
         content: 'Sorry, I could not reach Paybacker right now. Please check your connection and try again.',
@@ -65,7 +65,7 @@ export function AskPaybacker() {
               <div className="text-3xl mb-2">💬</div>
               <div className="font-semibold text-sm mb-1">Ask Paybacker anything</div>
               <div className="text-xs text-gray-400">
-                I have full context of your transactions and email history.
+                Ask about your bills, subscriptions and renewal notices.
               </div>
             </div>
             <div className="space-y-2">

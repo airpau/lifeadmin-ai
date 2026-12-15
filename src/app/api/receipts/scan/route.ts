@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -139,8 +140,8 @@ export async function POST(request: NextRequest) {
         .select('id')
         .single();
       receiptId = receipt?.id;
-    } catch (dbErr: any) {
-      console.error('DB save error (non-blocking):', dbErr.message);
+    } catch (dbErr) {
+      console.error('DB save error (non-blocking):', errorMessage(dbErr));
     }
 
     // Always return the extracted data regardless of storage/DB success

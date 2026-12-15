@@ -62,6 +62,7 @@ interface EmailConnectionSummary {
   email_address: string;
   provider_type: string;
   status: string;
+  archived_at?: string | null;
 }
 
 interface Props {
@@ -150,9 +151,9 @@ export default function WatchdogCard({ disputeId, providerName, onChanged }: Pro
   // to the search until the user re-auths.
   const hasStaleEmail =
     emailConnections !== null &&
-    emailConnections.some((c) => c.status !== 'active' && !(c as any).archived_at);
+    emailConnections.some((c) => c.status !== 'active' && !c.archived_at);
   const staleConnections =
-    emailConnections?.filter((c) => c.status !== 'active' && !(c as any).archived_at) ?? [];
+    emailConnections?.filter((c) => c.status !== 'active' && !c.archived_at) ?? [];
 
   // When a thread is linked, find the specific connection backing it so we can
   // surface a reconnect CTA if that connection's tokens have died. Falls back
@@ -232,7 +233,8 @@ export default function WatchdogCard({ disputeId, providerName, onChanged }: Pro
         setCandidates([]);
         return;
       }
-      const rows: Candidate[] = (data.threads ?? []).map((t: any) => ({
+      const threads: Array<Omit<Candidate, 'inboxEmail'> & { emailAddress?: string }> = data.threads ?? [];
+      const rows: Candidate[] = threads.map(t => ({
         connectionId: t.connectionId,
         inboxEmail: t.emailAddress,
         inInboxes: Array.isArray(t.inInboxes) ? t.inInboxes : undefined,
@@ -364,7 +366,7 @@ export default function WatchdogCard({ disputeId, providerName, onChanged }: Pro
             </h3>
           </div>
           <p className="text-xs text-slate-500 mt-1 ml-9">
-            We'll watch your inbox for replies from {providerName} and drop them into the timeline automatically.
+            We&apos;ll watch your inbox for replies from {providerName} and drop them into the timeline automatically.
           </p>
         </div>
       </div>
@@ -388,7 +390,7 @@ export default function WatchdogCard({ disputeId, providerName, onChanged }: Pro
                   needs reconnecting
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  We can't fetch new replies until the connection is restored. Replies sent since then will import automatically once you reconnect.
+                  We can&apos;t fetch new replies until the connection is restored. Replies sent since then will import automatically once you reconnect.
                 </p>
                 <a
                   href="/dashboard/profile"
@@ -460,7 +462,7 @@ export default function WatchdogCard({ disputeId, providerName, onChanged }: Pro
             <div className="flex items-start gap-2">
               <Sparkles className="h-4 w-4 text-mint-400 flex-shrink-0 mt-0.5" />
               <p className="text-sm text-slate-700">
-                Link an email thread so we can auto-import {providerName}'s replies.
+                Link an email thread so we can auto-import {providerName}&apos;s replies.
               </p>
             </div>
             <button
@@ -543,7 +545,7 @@ export default function WatchdogCard({ disputeId, providerName, onChanged }: Pro
                       : `${staleConnections.length} inboxes aren\'t being searched`}
                   </p>
                   <p className="text-xs text-amber-800 mb-2">
-                    {staleConnections.map((c) => c.email_address).join(', ')} — the connection has expired, so we can\'t see into it. Reconnect to include these threads in the search.
+                    {staleConnections.map((c) => c.email_address).join(', ')} — the connection has expired, so we can&apos;t see into it. Reconnect to include these threads in the search.
                   </p>
                   <a
                     href="/dashboard/profile"
@@ -611,7 +613,7 @@ export default function WatchdogCard({ disputeId, providerName, onChanged }: Pro
                   </div>
                 ) : (
                   <div className="bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg p-4 text-sm">
-                    <p className="font-semibold mb-1">Can't search your inbox</p>
+                    <p className="font-semibold mb-1">Can&apos;t search your inbox</p>
                     <p>{candidatesError}</p>
                   </div>
                 )

@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * WhatsApp morning-brief helper.
  *
@@ -76,8 +77,7 @@ function isIntentionalTemplateSkip(err: unknown): boolean {
   return /pending Meta resubmission|approval_status|template not.*approved/i.test(msg);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type AdminClient = any;
+export type AdminClient = SupabaseClient;
 
 export type DispatchChannel = 'in_window' | 'template';
 export interface DispatchOutcome {
@@ -229,7 +229,6 @@ export async function dispatchWhatsAppMorningBrief(
       .replace(/\r\n/g, '\n')
       .replace(/\n+/g, ' · ')
       // Strip control chars except \n and \t — we then handle \t below.
-      // eslint-disable-next-line no-control-regex
       .replace(/[ --]/g, '')
       .replace(/\t/g, ' ') // tabs → single space
       .replace(/ {4,}/g, '   ') // collapse 4+ spaces to 3

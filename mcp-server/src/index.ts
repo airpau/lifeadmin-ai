@@ -9,6 +9,7 @@ import {
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
+import { subscriptionCounts } from "./subscription-counts.js";
 
 // Constants
 // PROJECT_DIR can be overridden via env var so this MCP works on any machine
@@ -330,7 +331,7 @@ const TOOLS = [
   {
     name: "get_finance_snapshot",
     description:
-      "Returns a structured snapshot of Paybacker's financial state from Supabase: user counts by tier (free/essential/pro — 'plus' is the legacy alias for 'essential'), active paying users, estimated MRR + ARR, signups (last 7d/30d), active onboarding trials, trial conversions / expiries (7d/30d), recent plan downgrade events, subscriptions expiring soon, and upcoming payments. Read-only. Use this on every finance-analyst session before reasoning about revenue health.",
+      "Returns a structured snapshot of Paybacker's financial state from Supabase: user counts by tier (free/essential/pro — 'plus' is the legacy alias for 'essential'), active paying users, estimated MRR + ARR, signups (last 7d/30d), active onboarding trials, trial conversions / expiries (7d/30d), recent plan downgrade events, subscriptions expiring soon, and active tracked bills due in the next seven UK calendar days including today. Read-only. Use this on every finance-analyst session before reasoning about revenue health.",
     inputSchema: {
       type: "object" as const,
       properties: {
@@ -728,14 +729,7 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
         "content-type": "application/json",
       };
 
-      // Filter out test/demo accounts so MRR reflects real users.
-      // Test pattern: email ILIKE 'test+%' OR ILIKE '%@example.com' OR ILIKE 'googletest%'
-      const testEmailFilter =
-        "or=(email.ilike.test+%25,email.ilike.%25@example.com,email.ilike.googletest%25)";
-
-      // We do two queries: one with the test filter to subtract, one without.
-      // Supabase REST doesn't support NOT(or=…) cleanly, so we fetch all profiles' tier
-      // + email and aggregate locally — fast for our size and trivial to filter.
+      // Exclude test and demo accounts locally with isTestEmail before calculating MRR.
       const profilesUrl = `${url}/rest/v1/profiles?select=id,email,subscription_tier,trial_ends_at,trial_converted_at,trial_expired_at,stripe_subscription_id,onboarded_at,created_at&limit=10000`;
       const profilesRes = await fetch(profilesUrl, { headers });
       if (!profilesRes.ok) {
@@ -837,34 +831,9 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
         // leave as 'unavailable'
       }
 
-      let expiringSoon: number | string = "unavailable";
-      try {
-        const exRes = await fetch(
-          `${url}/rest/v1/subscriptions_expiring_soon?select=id`,
-          { headers: { ...headers, prefer: "count=exact" } },
-        );
-        if (exRes.ok) {
-          const cr = exRes.headers.get("content-range");
-          expiringSoon = cr ? parseInt(cr.split("/")[1] ?? "0", 10) : 0;
-        }
-      } catch {
-        // leave as 'unavailable'
-      }
-
-      let upcomingPayments7d: number | string = "unavailable";
-      try {
-        const sevenDaysAhead = new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
-        const upRes = await fetch(
-          `${url}/rest/v1/upcoming_payments?select=id&due_date=lte.${encodeURIComponent(sevenDaysAhead)}`,
-          { headers: { ...headers, prefer: "count=exact" } },
-        );
-        if (upRes.ok) {
-          const cr = upRes.headers.get("content-range");
-          upcomingPayments7d = cr ? parseInt(cr.split("/")[1] ?? "0", 10) : 0;
-        }
-      } catch {
-        // leave as 'unavailable'
-      }
+      const contracts = await subscriptionCounts(
+        { url, key }, now, allProfiles.filter(p => isTestEmail(p.email)).map(p => p.id),
+      );
 
       const snapshot = {
         generated_at: new Date().toISOString(),
@@ -903,10 +872,7 @@ async function handleTool(name: string, args: Record<string, unknown>): Promise<
         churn: {
           plan_downgrade_events_7d: planDowngradeEvents7d,
         },
-        contracts: {
-          subscriptions_expiring_soon: expiringSoon,
-          upcoming_payments_next_7d: upcomingPayments7d,
-        },
+        contracts,
         notes: {
           test_email_filter:
             "Excluded emails matching: test+%, %@example.com, googletest%",

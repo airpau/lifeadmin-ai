@@ -10,7 +10,7 @@
 // Auth: authenticated Supabase session (cookies).
 // Response: text/csv attachment, UTF-8 with BOM so Excel opens pound signs cleanly.
 
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { buildCsv, buildAccountMap, type BankConnLike, type ExportTx } from '@/lib/export/transactions-export'
@@ -19,7 +19,7 @@ import { buildCsv, buildAccountMap, type BankConnLike, type ExportTx } from '@/l
 // anyone with more than 1000 transactions silently gets only their OLDEST 1000.
 const DB_PAGE_SIZE = 1000
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const cookieStore = await cookies()
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

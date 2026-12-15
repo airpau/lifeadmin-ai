@@ -1,175 +1,133 @@
-// src/__tests__/e2e/_harness.ts
-//
-// Hermetic test harness for the compliance-engine E2E suite.
-//
-// These tests must NOT hit the real network or a real Supabase. The
-// harness provides:
-//
-//   1. `mockFetch(routes)` — installs `globalThis.fetch` that resolves
-//      against an in-memory route table keyed by URL prefix. Records
-//      every call so tests can assert "legislation.gov.uk was hit".
-//
-//   2. `inMemorySupabase()` — a chainable stub of the Supabase client
-//      used by the freshness gate + dispute resolvers. Tracks inserted
-//      rows for `legal_ref_freshness_audit`, `legal_ref_corrections`,
-//      `legal_references` updates, and `disputes` so tests can assert
-//      side-effects without DB I/O.
-//
-//   3. `tryLoadFreshnessGate()` — dynamic-imports the freshness gate
-//      module from its expected location. Returns null when the
-//      module isn't on master yet; tests treat that as a graceful
-//      skip with a clear message rather than a hard failure. This is
-//      the explicit "degrade gracefully if not" contract from the PR
-//      brief — master may not yet ship the gate, but the same tests
-//      run green once the in-flight PR lands.
-//
-// Run an individual test:
-//   node --experimental-strip-types --test src/__tests__/e2e/<file>.test.ts
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { hashLegislationDoc, parseLegislationXml } from '../../lib/legal-data/legislation-gov-uk';
 
-export type FetchRoute = {
-  match: (url: string) => boolean;
-  respond: (url: string, init?: RequestInit) => Promise<Response> | Response;
-};
-
-export interface FetchRecorder {
-  calls: Array<{ url: string; init?: RequestInit }>;
-  restore: () => void;
-}
-
-const originalFetch = globalThis.fetch;
-
-export function mockFetch(routes: FetchRoute[]): FetchRecorder {
-  const recorder: FetchRecorder = {
-    calls: [],
-    restore: () => {
-      globalThis.fetch = originalFetch;
-    },
-  };
-  globalThis.fetch = (async (input: any, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input?.url ?? String(input);
-    recorder.calls.push({ url, init });
-    for (const route of routes) {
-      if (route.match(url)) return route.respond(url, init);
-    }
-    // Default deny — surface unexpected outbound calls loudly.
-    throw new Error(`[mockFetch] unmocked outbound request: ${url}`);
-  }) as typeof fetch;
-  return recorder;
-}
-
-// Minimal supabase-js–shaped stub. Covers `from(table).select/insert/update/upsert/eq/in/order/limit/single` chains used by the gate + B2C/B2B paths.
-export interface MemTable {
-  rows: any[];
-}
-
-export interface InMemorySupabase {
-  client: any;
-  tables: Record<string, MemTable>;
-  inserts: Record<string, any[]>;
-  updates: Record<string, any[]>;
-}
-
-export function inMemorySupabase(seed: Record<string, any[]> = {}): InMemorySupabase {
-  const tables: Record<string, MemTable> = {};
-  const inserts: Record<string, any[]> = {};
-  const updates: Record<string, any[]> = {};
-  for (const [k, v] of Object.entries(seed)) tables[k] = { rows: [...v] };
-
-  function tableRef(name: string) {
-    if (!tables[name]) tables[name] = { rows: [] };
-    if (!inserts[name]) inserts[name] = [];
-    if (!updates[name]) updates[name] = [];
-    let filtered = [...tables[name].rows];
-
-    const builder: any = {
-      select: (_cols?: string) => builder,
-      insert: (row: any) => {
-        const rows = Array.isArray(row) ? row : [row];
-        inserts[name].push(...rows);
-        tables[name].rows.push(...rows);
-        return {
-          select: () => ({ single: async () => ({ data: rows[0], error: null }) }),
-          then: (cb: any) => cb({ data: rows, error: null }),
-        };
-      },
-      upsert: (row: any) => {
-        const rows = Array.isArray(row) ? row : [row];
-        inserts[name].push(...rows);
-        tables[name].rows.push(...rows);
-        return Promise.resolve({ data: rows, error: null });
-      },
-      update: (patch: any) => {
-        updates[name].push(patch);
-        const updateBuilder: any = {
-          eq: (col: string, val: any) => {
-            for (const r of tables[name].rows) {
-              if (r[col] === val) Object.assign(r, patch);
-            }
-            return Promise.resolve({ data: null, error: null });
-          },
-        };
-        return updateBuilder;
-      },
-      eq: (col: string, val: any) => {
-        filtered = filtered.filter((r) => r[col] === val);
-        return builder;
-      },
-      in: (col: string, vals: any[]) => {
-        filtered = filtered.filter((r) => vals.includes(r[col]));
-        return builder;
-      },
-      order: () => builder,
-      limit: (n: number) => {
-        filtered = filtered.slice(0, n);
-        return builder;
-      },
-      single: async () => ({ data: filtered[0] ?? null, error: null }),
-      maybeSingle: async () => ({ data: filtered[0] ?? null, error: null }),
-      then: (cb: any) => cb({ data: filtered, error: null }),
-    };
-    return builder;
-  }
-
-  return {
-    client: { from: tableRef, auth: { getUser: async () => ({ data: { user: { id: 'test-user' } } }) } },
-    tables,
-    inserts,
-    updates,
-  };
-}
-
-// Try to dynamic-load the freshness-gate module. Returns null when it
-// doesn't exist on this branch — callers should skip-with-message.
-export async function tryLoadFreshnessGate(): Promise<{
-  loadFreshLegalRefs: (...args: any[]) => Promise<any>;
-} | null> {
-  // Candidate module paths the in-flight PR may use.
-  const candidates = [
-    '@/lib/legal-refs-freshness',
-    '@/lib/legal-refs-freshness-gate',
-    '../../lib/legal-refs-freshness',
-    '../../lib/legal-refs-freshness-gate',
-  ];
-  for (const c of candidates) {
-    try {
-      const mod = await import(c);
-      if (mod && typeof mod.loadFreshLegalRefs === 'function') {
-        return mod as any;
-      }
-    } catch {
-      /* keep trying */
-    }
-  }
-  return null;
-}
-
-// Sample fresh legislation.gov.uk XML payload used across tests.
-export const FRESH_CRA2015_XML = `<?xml version="1.0"?>
-<Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
-  <Metadata><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">Consumer Rights Act 2015 (FRESH-2026-05)</dc:title></Metadata>
-  <Body>
-    <P1>Section 49 — Service to be performed with reasonable care and skill (FRESH).</P1>
-  </Body>
+export const SOURCE = 'https://www.legislation.gov.uk/ukpga/2015/15/section/49';
+export const CURRENT = 'Service to be performed with reasonable care and skill (FRESH-2026-05).';
+export const OLD = 'STALE-2024 cached service-care text';
+export const XML = `<?xml version="1.0"?>
+<Legislation>
+  <Metadata><dc:title>Consumer Rights Act 2015</dc:title></Metadata>
+  <Body><P1 id="section-49"><Pnumber>49</Pnumber><P1para><Text>${CURRENT}</Text></P1para></P1></Body>
 </Legislation>`;
+export const THIRTY_DAYS_AGO = new Date(Date.now() - 30 * 86400_000).toISOString();
 
-export const STALE_CACHED_TEXT = 'Section 49 — Service to be performed with reasonable care and skill (STALE-2024).';
+export async function statuteRow(xml = XML) {
+  const doc = parseLegislationXml(xml, SOURCE);
+  assert.ok(doc.sectionText);
+  return {
+    id: 'ref-cra-49',
+    law_name: doc.title,
+    section: 's.49',
+    category: 'energy',
+    summary: doc.sectionText,
+    full_text: doc.sectionText,
+    source_url: SOURCE,
+    source_xml_hash: await hashLegislationDoc(doc),
+    verification_status: 'verified',
+    last_verified: THIRTY_DAYS_AGO,
+    is_stale: false,
+  };
+}
+
+type Row = Record<string, unknown>;
+const DB = 'https://compliance.test';
+
+// Exercise the real Supabase client and provider SDKs. Only their HTTP
+// boundaries are replaced, including inserts into the usage and audit tables.
+export function fixtures(t: TestContext, ref: Row, xml: string | Error = XML) {
+  const env = {
+    NEXT_PUBLIC_SUPABASE_URL: DB,
+    SUPABASE_SERVICE_ROLE_KEY: 'test-service-key',
+    ANTHROPIC_API_KEY: 'test-model-key',
+    ANTHROPIC_RESEARCH_API_KEY: 'test-research-key',
+    ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
+    TELEGRAM_BOT_TOKEN: '',
+    RESEND_API_KEY: '',
+  };
+  const previous = Object.keys(env).map(key => [key, process.env[key]] as const);
+  Object.assign(process.env, env);
+  const original = globalThis.fetch;
+  const unexpected: string[] = [];
+  const calls: string[] = [];
+  const prompts: string[] = [];
+  const tables: Record<string, Row[]> = {
+    legal_references: [{ ...ref }],
+    legal_ref_corrections: [],
+    legal_ref_freshness_audit: [],
+    legal_ref_usages: [],
+    b2b_api_usage: [],
+    b2b_api_keys: [],
+    b2b_idempotency_keys: [],
+  };
+
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    calls.push(request.url);
+    if (request.url === SOURCE + '/data.xml') {
+      if (xml instanceof Error) throw xml;
+      return new Response(xml, { headers: { 'Content-Type': 'application/xml' } });
+    }
+    if (url.origin === DB && url.pathname.startsWith('/rest/v1/')) {
+      const table = url.pathname.slice('/rest/v1/'.length);
+      const rows = tables[table] ??= [];
+      const matches = rows.filter(row => {
+        for (const [column, value] of url.searchParams) {
+          if (value.startsWith('eq.') && String(row[column]) !== value.slice(3)) return false;
+          if (value.startsWith('in.(') && !value.slice(4, -1).split(',').includes(String(row[column]))) return false;
+        }
+        return true;
+      });
+      if (request.method === 'POST') {
+        const inserted: Row | Row[] = await request.json();
+        rows.push(...(Array.isArray(inserted) ? inserted : [inserted]));
+        return new Response(null, { status: 201 });
+      }
+      if (request.method === 'PATCH') {
+        const changes: Row = await request.json();
+        for (const row of matches) Object.assign(row, changes);
+      }
+      if (request.method === 'HEAD') {
+        return new Response(null, { headers: { 'Content-Range': `*/${matches.length}` } });
+      }
+      return Response.json(request.headers.get('accept')?.includes('vnd.pgrst.object') ? matches[0] : matches);
+    }
+
+    if (url.origin === 'https://api.anthropic.com' && url.pathname === '/v1/messages') {
+      const payload: { messages: { content: string }[] } = await request.json();
+      const prompt = payload.messages[0].content;
+      prompts.push(prompt);
+      const result = prompt.includes('Verify this UK legal citation')
+        ? { valid: true, current_url: SOURCE, superseded_by: null, confidence: 'high', notes: 'Fixture verified' }
+        : {
+            letter: `Under the Consumer Rights Act 2015, s.49, ${prompt.includes(CURRENT) ? CURRENT : OLD}`,
+            legalReferences: ['Consumer Rights Act 2015, s.49'],
+            estimatedSuccess: 80,
+            nextSteps: ['Review the bill'],
+            escalationPath: 'Ombudsman',
+          };
+      return Response.json({
+        id: 'test-message', type: 'message', role: 'assistant', stop_reason: 'end_turn',
+        usage: { input_tokens: 20, output_tokens: 10 },
+        content: [{ type: 'text', text: JSON.stringify(result), citations: [{ url: SOURCE }] }],
+      });
+    }
+
+    unexpected.push(request.url);
+    throw new Error('Unexpected outbound request in compliance test');
+  };
+
+  t.after(async () => {
+    await setImmediate();
+    globalThis.fetch = original;
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    assert.deepEqual(unexpected, [], 'no unmocked requests');
+  });
+
+  return { tables, calls, prompts };
+}

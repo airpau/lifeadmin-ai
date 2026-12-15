@@ -8,11 +8,22 @@ function Popup() {
   const [authStatus, setAuthStatus] = useState<{ google: boolean; microsoft: boolean } | null>(null)
   const [scanning, setScanning] = useState(false)
 
+  const [error, setError] = useState('')
+
   useEffect(() => {
-    chrome.runtime.sendMessage({ type: 'GET_AUTH_STATUS' }).then(setAuthStatus)
-    chrome.storage.local.get('paybacker_alerts').then(result => {
-      setAlerts((result.paybacker_alerts as EmailAlert[]) ?? [])
+    let active = true
+    Promise.all([
+      chrome.runtime.sendMessage({ type: 'GET_AUTH_STATUS' }),
+      chrome.storage.local.get('paybacker_alerts'),
+    ]).then(([status, result]) => {
+      if (!active) return
+      if (typeof status?.google !== 'boolean') throw new Error('Sign-in unavailable')
+      setAuthStatus(status)
+      setAlerts(Array.isArray(result.paybacker_alerts) ? result.paybacker_alerts : [])
+    }).catch(() => {
+      if (active) setError('Unable to load your account. Open the panel to retry.')
     })
+    return () => { active = false }
   }, [])
 
   async function openSidePanel() {
@@ -25,10 +36,17 @@ function Popup() {
 
   async function triggerScan() {
     setScanning(true)
-    await chrome.runtime.sendMessage({ type: 'RUN_SCAN' })
-    const result = await chrome.storage.local.get('paybacker_alerts')
-    setAlerts((result.paybacker_alerts as EmailAlert[]) ?? [])
-    setScanning(false)
+    setError('')
+    try {
+      const response = await chrome.runtime.sendMessage({ type: 'RUN_SCAN' })
+      if (!response?.success) throw new Error('Scan unavailable')
+      const result = await chrome.storage.local.get('paybacker_alerts')
+      setAlerts(Array.isArray(result.paybacker_alerts) ? result.paybacker_alerts : [])
+    } catch {
+      setError('Couldn’t refresh alerts. Try again.')
+    } finally {
+      setScanning(false)
+    }
   }
 
   const actionableAlerts = alerts.filter(a => a.actionRequired)
@@ -55,7 +73,7 @@ function Popup() {
       )}
 
       {/* Alert summary */}
-      {actionableAlerts.length > 0 ? (
+      {error ? <p role="alert" className="text-amber text-xs mb-4">{error}</p> : actionableAlerts.length > 0 ? (
         <div className="bg-amber/10 border border-amber/30 rounded-lg p-3 mb-4">
           <div className="text-amber text-sm font-semibold">
             {actionableAlerts.length} alert{actionableAlerts.length !== 1 ? 's' : ''} need attention

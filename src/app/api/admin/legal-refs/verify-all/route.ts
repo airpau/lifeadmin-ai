@@ -15,7 +15,7 @@
  * pass at <5 s/row finishes well inside `maxDuration = 800`.
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/server';
 import { checkUkLegalAuthority } from '@/lib/legal-refs-authority';
@@ -104,7 +104,7 @@ async function askPerplexity(
   prompt: string,
   userId: string | null,
 ): Promise<PerplexityVerdict | null> {
-  const res = await tryResearchWeb<any>({
+  const res = await tryResearchWeb<Record<string, unknown>>({
     prompt,
     system: SYSTEM_PROMPT,
     parse: 'json_object',
@@ -151,7 +151,7 @@ function deriveStatus(verdict: PerplexityVerdict): string {
   return 'needs_review';
 }
 
-export async function POST(_request: NextRequest) {
+export async function POST() {
   let userId: string | null = null;
   try {
     const supabase = await createClient();
@@ -168,7 +168,7 @@ export async function POST(_request: NextRequest) {
   const admin = getAdmin();
   const { data: refs, error } = await admin
     .from('legal_references')
-    .select('id, law_name, section, source_url, source_type, summary, category, created_at');
+    .select('id, law_name, section, source_url, source_type, summary, category, created_at, verification_status');
 
   if (error || !refs) {
     return NextResponse.json({ error: error?.message || 'Failed to read refs' }, { status: 500 });
@@ -246,13 +246,13 @@ export async function POST(_request: NextRequest) {
         ref_id: ref.id,
         verifier: 'claude-web-search',
         triggered_by: userId ? 'manual-admin' : 'unknown',
-        before_status: (ref as any).verification_status ?? null,
+        before_status: ref.verification_status ?? null,
         after_status: status,
-        before_url: (ref as any).source_url ?? null,
+        before_url: ref.source_url ?? null,
         after_url: (update.source_url as string | undefined) ?? (verdict.current_url ?? null),
         changes: { auto_corrected: autoCorrected },
         cost_gbp: 0.005 * 0.79,
-        perplexity_response: verdict as any,
+        perplexity_response: verdict,
         notes: notes || null,
       });
 

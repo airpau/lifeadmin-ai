@@ -112,7 +112,7 @@ export default function Page() {
       ]}
       cta={{
         title: 'One of these rises is probably challengeable. Finding out is the slow part.',
-        body: 'Paybacker watches your bank feed for the moment a bill changes, tells you which rises carry a right to exit or challenge, drafts the letter citing the right condition, and runs the eight-week clock so you know when the ombudsman opens up. Free plan, no card needed.',
+        body: 'Add subscriptions by hand or review your email receipts. Track renewals, check for price rises and draft a complaint if a charge looks wrong.',
       }}
     disclaimer={MONEY_DISCLAIMER}
     />

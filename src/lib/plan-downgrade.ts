@@ -1,27 +1,4 @@
-/**
- * Plan-downgrade grace-period helpers.
- *
- * Flow:
- *   1. Stripe webhook (or manual tier change) detects tier drop.
- *   2. openDowngradeEvent() creates a plan_downgrade_events row with
- *      a 14-day grace_ends_at, snapshots current counts, and fires the
- *      initial "you have 14 days" notification.
- *   3. Daily cron calls processActiveEvents():
- *      - Sends T-7 and T-1 reminders for active events.
- *      - Archives overflow and marks 'auto_archived' when grace_ends_at < now.
- *      - Resolves to 'upgraded_back' if the user is back above the drop
- *        tier, or 'user_pruned' if they've already cleared the excess.
- *
- * Archive rules:
- *   - Bank / email connections: set archived_at. Sync cron ignores them.
- *     Transactions + past emails are retained so users don't lose data.
- *   - Account Spaces: delete extras. Default "Everything" stays; non-
- *     default Spaces created most-recently are removed first.
- *
- * "Correct number" = PLAN_LIMITS[to_tier].maxBanks / maxEmails / maxSpaces.
- * Oldest records (by connected_at / created_at) win.
- */
-
+/** Plan downgrades only affect active email connections. */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PLAN_LIMITS, type PlanTier } from '@/lib/plan-limits';
 import { sendNotification } from '@/lib/notifications/dispatch';
@@ -39,12 +16,8 @@ export function isDowngrade(from: PlanTier, to: PlanTier): boolean {
 }
 
 export interface GraceSnapshot {
-  banks: number;
   emails: number;
-  spaces: number;
-  max_banks: number | null;
   max_emails: number | null;
-  max_spaces: number | null;
 }
 
 async function countOverCap(
@@ -53,22 +26,11 @@ async function countOverCap(
   toTier: PlanTier,
 ): Promise<GraceSnapshot> {
   const limits = PLAN_LIMITS[toTier];
-  const [banksRes, emailsRes, spacesRes] = await Promise.all([
-    supabase.from('bank_connections').select('id', { count: 'exact', head: true })
-      .eq('user_id', userId).eq('status', 'active').is('archived_at', null),
-    supabase.from('email_connections').select('id', { count: 'exact', head: true })
-      .eq('user_id', userId).eq('status', 'active').is('archived_at', null),
-    supabase.from('account_spaces').select('id', { count: 'exact', head: true })
-      .eq('user_id', userId),
-  ]);
-  return {
-    banks: banksRes.count ?? 0,
-    emails: emailsRes.count ?? 0,
-    spaces: spacesRes.count ?? 0,
-    max_banks: limits.maxBanks,
-    max_emails: limits.maxEmails,
-    max_spaces: limits.maxSpaces,
-  };
+  const { count, error } = await supabase.from('email_connections')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId).eq('status', 'active').is('archived_at', null);
+  if (error) throw error;
+  return { emails: count ?? 0, max_emails: limits.maxEmails };
 }
 
 function isOver(count: number, limit: number | null): boolean {
@@ -98,11 +60,9 @@ export async function openDowngradeEvent(
   if (existing) return { opened: false, eventId: existing.id, reason: 'already_open' };
 
   const snapshot = await countOverCap(supabase, userId, toTier);
-  const overBanks = isOver(snapshot.banks, snapshot.max_banks);
   const overEmails = isOver(snapshot.emails, snapshot.max_emails);
-  const overSpaces = isOver(snapshot.spaces, snapshot.max_spaces);
 
-  if (!overBanks && !overEmails && !overSpaces) {
+  if (!overEmails) {
     // User is within the new caps — no grace period needed.
     await supabase.from('plan_downgrade_events').insert({
       user_id: userId,
@@ -142,9 +102,7 @@ function buildMessage(
   graceEndsAt: Date,
 ): { subject: string; html: string; telegram: string; pushTitle: string; pushBody: string } {
   const reasons: string[] = [];
-  if (isOver(snap.banks, snap.max_banks))   reasons.push(`${snap.banks} banks (${toTier} allows ${snap.max_banks})`);
   if (isOver(snap.emails, snap.max_emails)) reasons.push(`${snap.emails} email accounts (${toTier} allows ${snap.max_emails})`);
-  if (isOver(snap.spaces, snap.max_spaces)) reasons.push(`${snap.spaces} Spaces (${toTier} allows ${snap.max_spaces})`);
   const date = graceEndsAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
   const subject = `Your Paybacker plan has changed — action needed by ${date}`;
   const html = `
@@ -159,7 +117,7 @@ function buildMessage(
     </ul>
     <p style="color:#334155;font-size:15px;line-height:1.55;margin:0 0 20px">
       You have until <strong>${date}</strong> to pick which accounts to keep.
-      If you do nothing, we\'ll keep your <strong>oldest-connected</strong> accounts active and archive the rest (transactions are preserved — sync just pauses).
+      If you do nothing, we\'ll keep your <strong>oldest-connected</strong> accounts active and archive the rest (your saved findings are preserved).
     </p>
     <div style="display:flex;gap:12px;margin:16px 0 24px">
       <a href="https://paybacker.co.uk/pricing" style="background:#059669;color:#FFF;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px;font-size:14px;display:inline-block">Upgrade to keep everything</a>
@@ -193,39 +151,14 @@ async function sendInitialNotification(
   });
 }
 
-/**
- * Archive the over-cap overflow. Keeps the OLDEST rows by connected_at
- * for banks, created_at for emails, and is_default + created_at for
- * Spaces. Returns the IDs that were archived so callers can log them.
- */
+/** Keep the oldest inboxes active, preserving existing records. */
 async function archiveOverflow(
   supabase: SupabaseClient,
   userId: string,
   toTier: PlanTier,
-): Promise<{ bank_connection_ids: string[]; email_connection_ids: string[]; space_ids: string[] }> {
+): Promise<{ email_connection_ids: string[] }> {
   const limits = PLAN_LIMITS[toTier];
-  const archivedBanks: string[] = [];
   const archivedEmails: string[] = [];
-  const deletedSpaces: string[] = [];
-
-  if (limits.maxBanks !== null) {
-    const { data: banks } = await supabase
-      .from('bank_connections')
-      .select('id, connected_at')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .is('archived_at', null)
-      .order('connected_at', { ascending: true });
-    const overflow = (banks ?? []).slice(limits.maxBanks);
-    if (overflow.length > 0) {
-      const ids = overflow.map((b) => b.id);
-      await supabase
-        .from('bank_connections')
-        .update({ archived_at: new Date().toISOString(), archived_reason: 'plan_downgrade' })
-        .in('id', ids);
-      archivedBanks.push(...ids);
-    }
-  }
 
   if (limits.maxEmails !== null) {
     const { data: emails } = await supabase
@@ -246,30 +179,7 @@ async function archiveOverflow(
     }
   }
 
-  if (limits.maxSpaces !== null) {
-    // Default Space is protected; delete non-default extras starting
-    // from the most-recently-created.
-    const { data: spaces } = await supabase
-      .from('account_spaces')
-      .select('id, is_default, created_at')
-      .eq('user_id', userId)
-      .order('is_default', { ascending: false })
-      .order('created_at', { ascending: true });
-    const kept = (spaces ?? []).slice(0, limits.maxSpaces);
-    const overflow = (spaces ?? []).slice(limits.maxSpaces).filter((s) => !s.is_default);
-    if (overflow.length > 0) {
-      const ids = overflow.map((s) => s.id);
-      await supabase.from('account_spaces').delete().in('id', ids);
-      deletedSpaces.push(...ids);
-    }
-    void kept;
-  }
-
-  return {
-    bank_connection_ids: archivedBanks,
-    email_connection_ids: archivedEmails,
-    space_ids: deletedSpaces,
-  };
+  return { email_connection_ids: archivedEmails };
 }
 
 export async function processActiveEvents(supabase: SupabaseClient): Promise<{
@@ -317,7 +227,7 @@ export async function processActiveEvents(supabase: SupabaseClient): Promise<{
         continue;
       }
       const snap = await countOverCap(supabase, ev.user_id, currentTier);
-      if (!isOver(snap.banks, snap.max_banks) && !isOver(snap.emails, snap.max_emails) && !isOver(snap.spaces, snap.max_spaces)) {
+      if (!isOver(snap.emails, snap.max_emails)) {
         await supabase
           .from('plan_downgrade_events')
           .update({ resolved_at: now.toISOString(), resolution: 'user_pruned' })
@@ -338,17 +248,17 @@ export async function processActiveEvents(supabase: SupabaseClient): Promise<{
           })
           .eq('id', ev.id);
         // One final notification telling them what happened
-        const totalArchived = log.bank_connection_ids.length + log.email_connection_ids.length + log.space_ids.length;
+        const totalArchived = log.email_connection_ids.length;
         if (totalArchived > 0) {
           await sendNotification(supabase, {
             userId: ev.user_id,
             event: 'support_reply',
             email: {
               subject: 'Paybacker: extras have been archived',
-              html: `<p>Your ${currentTier}-plan grace period ended. We kept your oldest-connected accounts active and archived ${totalArchived} extras. Transactions are preserved — sync is paused. Upgrade at paybacker.co.uk/pricing to re-activate.</p>`,
+              html: `<p>Your ${currentTier}-plan grace period ended. We kept your oldest-connected accounts active and archived ${totalArchived} extras. Saved findings are preserved. Upgrade at paybacker.co.uk/pricing to re-activate.</p>`,
             },
-            telegram: { text: `ℹ️ Your grace period ended. ${totalArchived} extras archived — transactions preserved. [Upgrade](https://paybacker.co.uk/pricing) to re-activate.` },
-            push: { title: 'Paybacker: extras archived', body: `${totalArchived} accounts archived — transactions preserved` },
+            telegram: { text: `ℹ️ Your grace period ended. ${totalArchived} extras archived — saved findings preserved. [Upgrade](https://paybacker.co.uk/pricing) to re-activate.` },
+            push: { title: 'Paybacker: extras archived', body: `${totalArchived} accounts archived — saved findings preserved` },
             bypassQuietHours: true,
           });
         }

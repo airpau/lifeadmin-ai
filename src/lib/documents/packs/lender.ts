@@ -30,8 +30,7 @@
 import { byDateDesc, daysAgo, docText, monthLabel, monthOf, monthsBefore, packDate } from '@/lib/documents/packs/common';
 import type { PackContext, PackDefinition, PackDocument } from '@/lib/documents/packs/types';
 
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface LenderParams {}
+export type LenderParams = Record<string, never>;
 
 /** Days back that count as "within the last three months". */
 export const RECENT_DAYS = 92;

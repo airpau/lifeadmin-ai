@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { sendOnboardingEmail } from '@/lib/email/onboarding-sequence';
@@ -73,9 +74,9 @@ export async function GET(request: NextRequest) {
           gaps.push({ email: user.email, signed_up: user.created_at, fixed: false });
           console.error(`Email monitor: failed to send welcome to ${user.email}`);
         }
-      } catch (err: any) {
+      } catch (err) {
         gaps.push({ email: user.email, signed_up: user.created_at, fixed: false });
-        console.error(`Email monitor: error for ${user.email}:`, err.message);
+        console.error(`Email monitor: error for ${user.email}:`, errorMessage(err));
       }
     }
   }

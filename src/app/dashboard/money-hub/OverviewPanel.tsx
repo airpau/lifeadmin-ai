@@ -1,5 +1,6 @@
 'use client';
 
+import type { HubSnapshot } from './types';
 import { fmtNum } from '@/lib/format';
 import { TrendingUp, TrendingDown, Target, Wallet, BarChart3 } from 'lucide-react';
 import { useState } from 'react';
@@ -96,7 +97,7 @@ function getSpendMeta(key: string) {
   return { label: titleCaseLabel(key), icon: '📋', color: '#475569' };
 }
 
-export default function OverviewPanel({ data, refreshData, selectedMonth, activeSpaceId, activeSpaceType }: { data: any, refreshData?: () => void, selectedMonth?: string, activeSpaceId?: string | null, activeSpaceType?: 'personal' | 'business' | 'mixed' | null }) {
+export default function OverviewPanel({ data, refreshData, selectedMonth, activeSpaceId, activeSpaceType }: { data: HubSnapshot, refreshData?: () => void, selectedMonth?: string, activeSpaceId?: string | null, activeSpaceType?: 'personal' | 'business' | 'mixed' | null }) {
   const [drillIncomeType, setDrillIncomeType] = useState<string | null>(null);
   const [drillSpendingCategory, setDrillSpendingCategory] = useState<string | null>(null);
   const [showAllIncome, setShowAllIncome] = useState(false);
@@ -114,7 +115,7 @@ export default function OverviewPanel({ data, refreshData, selectedMonth, active
   const incomeEntries = Object.entries(incomeBreakdown || {})
     .map(([type, amount]) => ({
       type,
-      amount: amount as number,
+      amount,
       ...(INCOME_LABELS[type] || INCOME_LABELS.other),
     }))
     .filter(e => e.amount > 0)
@@ -123,7 +124,7 @@ export default function OverviewPanel({ data, refreshData, selectedMonth, active
   const totalIncomeFromBreakdown = incomeEntries.reduce((s, e) => s + e.amount, 0);
 
   const spendingCategories = spending?.categories || [];
-  const totalSpentFromBreakdown = spending?.totalSpent || spendingCategories.reduce((s: number, c: any) => s + c.total, 0);
+  const totalSpentFromBreakdown = spending?.totalSpent || spendingCategories.reduce((s: number, c) => s + c.total, 0);
 
   const VISIBLE_ROWS = 6;
   const visibleIncomeEntries = showAllIncome ? incomeEntries : incomeEntries.slice(0, VISIBLE_ROWS);
@@ -131,7 +132,7 @@ export default function OverviewPanel({ data, refreshData, selectedMonth, active
 
   // Monthly trends max for bar scaling
   const trendsMax = monthlyTrends.length > 0
-    ? Math.max(...monthlyTrends.flatMap((t: any) => [t.income, t.outgoings]), 1)
+    ? Math.max(...monthlyTrends.flatMap((t) => [t.income, t.outgoings]), 1)
     : 1;
 
   return (
@@ -334,7 +335,7 @@ export default function OverviewPanel({ data, refreshData, selectedMonth, active
 
             {spendingCategories.length > 0 ? (
               <div className="space-y-2">
-                {visibleSpendingCategories.map((c: any) => {
+                {visibleSpendingCategories.map((c) => {
                   const meta = getSpendMeta(c.category);
                   const pct = totalSpentFromBreakdown > 0 ? (c.total / totalSpentFromBreakdown) * 100 : 0;
                   return (
@@ -390,7 +391,7 @@ export default function OverviewPanel({ data, refreshData, selectedMonth, active
           {/* pt-14 reserves room for the tooltip so it stays inside the card
               instead of being clipped above it (it used to sit at -top-16). */}
           <div className="flex items-end gap-2 pt-14">
-            {monthlyTrends.map((t: any, i: number) => {
+            {monthlyTrends.map((t, i: number) => {
               const monthLabel = new Date(t.month + '-15').toLocaleDateString('en-GB', { month: 'short' });
               const incomeH = (t.income / trendsMax) * 100;
               const outH = (t.outgoings / trendsMax) * 100;

@@ -121,7 +121,7 @@ export async function GET(request: NextRequest) {
         const rateCheck = await canSendEmail(supabase, userId, 'price_increase_alert');
         const emailAllowed = isPaid && rateCheck.allowed;
 
-        const { subject, html } = buildPriceIncreaseEmail(userName, newIncreases as any);
+        const { subject, html } = buildPriceIncreaseEmail(userName, newIncreases);
         const headline = newIncreases.length === 1
           ? `💸 *${newIncreases[0].merchantNormalized}* went up £${(newIncreases[0].newAmount - newIncreases[0].oldAmount).toFixed(2)} (+${newIncreases[0].increasePct}%)`
           : `💸 *${newIncreases.length} price increases detected* on your bills`;

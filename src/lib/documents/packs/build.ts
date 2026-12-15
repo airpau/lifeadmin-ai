@@ -41,8 +41,7 @@ import { renderPackIndexPdf, type IndexExhibit, type IndexFileRow } from '@/lib/
 import type { PackPreview } from '@/lib/documents/packs/load';
 import type { AnyPackDefinition, PackDocument } from '@/lib/documents/packs/types';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 /**
  * Most source bytes one pack may hold: 95 MB, so the ZIP plus the index

@@ -1,12 +1,7 @@
+import { errorMessage } from '../lib/errors';
+import { defineTool, type ToolDef } from './definition';
 import { config } from '../config';
 import { researchWeb } from '../lib/web-research';
-
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
 
 /**
  * `focus` used to be passed to the provider as `search_focus`, which is
@@ -21,7 +16,7 @@ const FOCUS_HINTS: Record<string, string> = {
   news: 'Focus on recent news coverage and dated reporting.',
 };
 
-const webResearch: ToolDef = {
+const webResearch = defineTool({
   name: 'web_research',
   description: 'Research a topic using live web search. Use for regulatory changes, competitor analysis, market trends, and compliance updates. Returns current, real-time information.',
   schema: {
@@ -32,7 +27,7 @@ const webResearch: ToolDef = {
     },
     required: ['query'],
   },
-  handler: async (args: any) => {
+  handler: async (args) => {
     if (!config.ANTHROPIC_API_KEY) {
       return 'ANTHROPIC_API_KEY not configured. Cannot perform web research.';
     }
@@ -60,10 +55,10 @@ const webResearch: ToolDef = {
         : '';
 
       return res.content + sources;
-    } catch (err: any) {
-      return `Research failed: ${err.message}`;
+    } catch (err) {
+      return `Research failed: ${errorMessage(err)}`;
     }
   },
-};
+});
 
 export const researchTools: ToolDef[] = [webResearch];

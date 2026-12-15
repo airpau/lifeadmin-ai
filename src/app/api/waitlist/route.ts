@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
       .select('*', { count: 'exact', head: true });
 
     return NextResponse.json({ success: true, message: 'Successfully joined waitlist', count }, { status: 201 });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Waitlist API error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

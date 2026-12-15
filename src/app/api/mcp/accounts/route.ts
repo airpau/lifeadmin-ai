@@ -203,7 +203,8 @@ export async function GET(req: NextRequest) {
 
   const enriched = accounts.map((acc, i) => {
     // Drop the raw provider id from the response — masked ref only.
-    const { account_id: _rawId, ...safe } = acc;
+    const safe: Partial<typeof acc> = { ...acc };
+    delete safe.account_id;
     return { ...safe, ...activity[i] };
   });
 

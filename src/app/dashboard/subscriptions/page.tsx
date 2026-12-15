@@ -1,45 +1,34 @@
 'use client';
 
 
+import { errorMessage } from '@/lib/error-message';
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { CreditCard, Calendar, TrendingDown, X, Mail, Copy, CheckCircle, Plus, Loader2, Inbox, Sparkles, Pencil, Building2, RefreshCw, Wifi, WifiOff, AlertTriangle, MoreHorizontal, FileText, Upload, Bell, CalendarClock, Shield, Phone, Trash2, MessageCircle, ChevronDown, ChevronUp } from 'lucide-react';
+import BillDialog from '@/components/dashboard/BillDialog';
+import type { Opportunity } from '@/lib/gmail';
+import { suggestedBill } from '@/components/dashboard/overview';
+import { CreditCard, TrendingDown, X, Mail, Copy, CheckCircle, Plus, Loader2, Inbox, Sparkles, Pencil, AlertTriangle, MoreHorizontal, FileText, Upload, Bell, CalendarClock, Shield, Phone, Trash2, MessageCircle } from 'lucide-react';
 import Image from 'next/image';
 import { capture } from '@/lib/posthog';
 import { formatGBP } from '@/lib/format';
-import UpgradeTrigger from '@/components/UpgradeTrigger';
 import ShareWinModal from '@/components/share/ShareWinModal';
 import CreditScoreWarning from '@/components/subscriptions/CreditScoreWarning';
 import { shouldShowShareModal, hasSharedThisSession } from '@/lib/share-triggers';
 import { isCreditProduct } from '@/lib/credit-product-detector';
 import ComparisonCard from '@/components/subscriptions/ComparisonCard';
 import { cleanMerchantName } from '@/lib/merchant-utils';
-import { countActiveSubscriptions, isHiddenBySystem } from '@/lib/subscriptions/active-count';
+import { cancellationSavings, monthlySubscriptionCost, subscriptionTotals } from '@/lib/subscriptions/billing';
+import { applySubscriptionChanges } from '@/lib/subscriptions/bulk';
+import { isHiddenBySystem, isFinanceProvider } from '@/lib/subscriptions/active-count';
 import { SORTED_CATEGORIES, SUBSCRIPTION_FILTER_CATEGORIES, categoryMatchesFilterGroup, getCategoryLabel, getCategoryColor, getCategoryBgColor, getCategoryIcon, resolveSubscriptionCategory } from '@/lib/category-config';
 import { createClient } from '@/lib/supabase/client';
-import BankPickerModal, { connectBankDirect } from '@/components/BankPickerModal';
 import ScanWindowNotice, { type ScanWindowNoticeData } from '@/components/scanner/ScanWindowNotice';
-import { isAtLeastPro, type PlanTier } from '@/lib/tier-rank';
 
-// Rotating copy for the Inbox Scan loading card. British tone, mix of
-// concrete progress and light humour. Tokens: {N}, {X} are replaced at render.
-const SCAN_COPY: string[] = [
-  "Reading your inbox… don't worry, we won't tell anyone about the Wordle subscription",
-  "Scanning {N} emails from your inbox…",
-  "Asking Claude to spot a subscription",
-  "Cross-checking with your bank feed",
-  "Searching for '£' the way HMRC searches for missing taxes",
-  "Found {X} so far — keep going",
-  "Filtering out that one Just Eat receipt from 2024",
-  "Ignoring the 47 Boots Advantage Card emails",
-  "Calculating how much of your salary is on streaming",
-  "Looking for free trials that became paid plans (you signed up in February, didn't you?)",
-  "Counting price increases — this might sting",
-  "Unearthing the fitness app you used twice in January",
-  "Checking renewal dates so you don't get auto-billed",
-  "Sniffing out forgotten direct debits",
-  "One more sweep — finalising results",
+const SCAN_COPY = [
+  'Scanning your connected inboxes for bills…',
+  'Looking for recurring payments and renewal dates…',
+  'Checking for subscriptions and free trials…',
 ];
 
 interface ContractAlert {
@@ -71,8 +60,7 @@ interface Subscription {
   status: 'active' | 'pending_cancellation' | 'cancelled' | 'expired' | 'dismissed' | 'flagged';
   account_email: string | null;
   cancel_requested_at: string | null;
-  source?: 'manual' | 'email' | 'bank' | 'bank_and_email';
-  bank_description?: string | null;
+  source?: string;
   notes?: string | null;
   contract_type?: string | null;
   contract_end_date?: string | null;
@@ -90,30 +78,23 @@ interface Subscription {
   needs_review?: boolean;
   /** Written by some writers instead of `category`; used as a display fallback. */
   category_normalized?: string | null;
-  /** Bank detector verdict (migration 20261014120000). */
+  /** Recurrence verdict (migration 20261014120000). */
   detection_status?: 'confirmed' | 'needs_review' | 'dismissed_by_system' | null;
   detection_reason?: string | null;
 }
 
-interface BankConnection {
-  id: string;
-  provider_id: string | null;
-  status: string;
-  last_synced_at: string | null;
-  last_manual_sync_at: string | null;
-  connected_at: string;
-  account_ids: string[] | null;
-  bank_name: string | null;
-  account_display_names: string[] | null;
-}
-
-interface BankTierInfo {
-  tier: PlanTier;
-  maxConnections: number | null; // null = unlimited
-  manualSyncAllowed: boolean;
-  manualSyncDailyLimit: number;
-  manualSyncCooldownHours: number;
-  manualSyncsToday: number;
+type Comparisons = React.ComponentProps<typeof ComparisonCard>['comparisons'];
+type DetectedSubscription = Pick<Subscription, 'provider_name' | 'category' | 'amount' | 'billing_cycle'>;
+type CancellationResult =
+  | { sub: Subscription; email: CancellationEmail; error?: never }
+  | { sub: Subscription; email: null; error: string };
+interface CancellationContact {
+  method?: string;
+  email?: string;
+  phone?: string;
+  url?: string;
+  tips?: string;
+  last_verified_at?: string;
 }
 
 interface CancellationEmail {
@@ -123,18 +104,18 @@ interface CancellationEmail {
 
 const BILLING_CYCLES = ['monthly', 'quarterly', 'yearly', 'one-time'];
 
-/** Normalise a raw bank merchant name (e.g. "DELIVEROO PLUS SUBS") to a clean display name */
+/** Normalise a merchant name (e.g. "DELIVEROO PLUS SUBS") to a clean display name */
 function normaliseProviderName(raw: string | null | undefined): string {
-  // Defensive guard — sub.provider_name can be NULL on rows imported
-  // straight from bank_transactions where merchant_name was missing.
-  // The recurring-payments page renders provider_name + .charAt(0)
-  // for an avatar fallback, which crashed with "Cannot read properties
-  // of null" before this guard (Paul, 2026-04-28).
   if (raw == null) return 'Unknown';
   const cleaned = cleanMerchantName(raw);
   return cleaned && cleaned.length > 0 ? cleaned : 'Unknown';
 }
 const STATUTORY_KEYWORDS = ['council', 'testvalley', 'winchester', 'lbh', 'l.b.hounslow', 'dvla', 'hmrc'];
+
+function duplicateKey(s: Subscription) {
+  const name = s.provider_name?.trim().toLowerCase();
+  return name ? JSON.stringify([name, s.billing_cycle, Number(s.amount)]) : s.id;
+}
 
 function isStatutoryService(name: string): boolean {
   const lower = name.toLowerCase();
@@ -147,22 +128,24 @@ const PROVIDER_TYPES = ['energy', 'broadband', 'mobile', 'tv', 'insurance', 'mor
 export default function SubscriptionsPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [showBankPicker, setShowBankPicker] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const totals = subscriptionTotals(subscriptions);
+  const [scanError, setScanError] = useState('');
   // Archive view toggle. Bot's archive_subscription tool sets
   // archived_at; rows stay in the table but are hidden from the
   // default view. Toggle is only rendered when there's at least
   // one archived row, otherwise it's just clutter.
   const [archivedFilter, setArchivedFilter] = useState<'active' | 'archived'>('active');
-  // Rows the bank detector judged to be one-off payments are hidden by
+  // Rows classified as one-off payments are hidden by
   // default (never deleted). This toggle shows them so the user can
   // restore any it got wrong.
   const [showSystemHidden, setShowSystemHidden] = useState(false);
-  const [userTier, setUserTier] = useState('free');
-  const [tierLoaded, setTierLoaded] = useState(false);
   const [unrecognisedSub, setUnrecognisedSub] = useState<Subscription | null>(null);
   const [fraudStep, setFraudStep] = useState<'initial' | 'fraud_guidance'>('initial');
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [changeError, setChangeError] = useState<string | null>(null);
+  const [bulkSaving, setBulkSaving] = useState(false);
   const [selectedSub, setSelectedSub] = useState<Subscription | null>(null);
   const [cancelInfo, setCancelInfo] = useState<{
     email?: string;
@@ -178,22 +161,17 @@ export default function SubscriptionsPage() {
   const [generating, setGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
+  const [addOrigin, setAddOrigin] = useState<{ findingId: string | null; taskId: string | null } | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [addingSubscription, setAddingSubscription] = useState(false);
   const [detectingFromInbox, setDetectingFromInbox] = useState(false);
   const [cancellationError, setCancellationError] = useState<string | null>(null);
-  const [rpcTotals, setRpcTotals] = useState<{
-    monthly_total: number; subscriptions_monthly: number; subscriptions_count: number;
-    mortgages_monthly: number; mortgages_count: number;
-    loans_monthly: number; loans_count: number;
-    council_tax_monthly: number; council_tax_count: number;
-  } | null>(null);
-  const [detectedSubs, setDetectedSubs] = useState<any[]>([]);
+  const [detectedSubs, setDetectedSubs] = useState<DetectedSubscription[]>([]);
   const [scanSummary, setScanSummary] = useState<Array<{ provider_email: string; provider_type: string; count: number; emailsScanned?: number; error?: string }>>([]);
   // Depth notice for capped (free-tier) scans. Null for paid tiers.
   const [scanWindowNotice, setScanWindowNotice] = useState<ScanWindowNoticeData | null>(null);
   const [scanCopyIdx, setScanCopyIdx] = useState(0);
-  const [providerCancelInfo, setProviderCancelInfo] = useState<Record<string, { method?: string; email?: string; phone?: string; url?: string; tips?: string; last_verified_at?: string } | null>>({});
+  const [providerCancelInfo, setProviderCancelInfo] = useState<Record<string, CancellationContact | null>>({});
   const [openCancelPill, setOpenCancelPill] = useState<string | null>(null);
   const [editSub, setEditSub] = useState<Subscription | null>(null);
   const [editForm, setEditForm] = useState({
@@ -244,22 +222,8 @@ export default function SubscriptionsPage() {
   const [billToast, setBillToast] = useState<string | null>(null);
   const [shareModal, setShareModal] = useState<{ open: boolean; amount: number; provider: string }>({ open: false, amount: 0, provider: '' });
   const [creditWarning, setCreditWarning] = useState<{ open: boolean; productType: string; providerName: string; warningContent: string; sub: Subscription | null }>({ open: false, productType: '', providerName: '', warningContent: '', sub: null });
-  const [bankConnections, setBankConnections] = useState<BankConnection[]>([]);
-  const [bankLoading, setBankLoading] = useState(true);
-  const [syncing, setSyncing] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
-  const [connectionsCollapsed, setConnectionsCollapsed] = useState(true);
-  const [bankToast, setBankToast] = useState<string | null>(null);
-  const [bankTierInfo, setBankTierInfo] = useState<BankTierInfo>({
-    tier: 'free',
-    maxConnections: 1,
-    manualSyncAllowed: false,
-    manualSyncDailyLimit: 0,
-    manualSyncCooldownHours: 0,
-    manualSyncsToday: 0,
-  });
-  const [subComparisons, setSubComparisons] = useState<Record<string, any[]>>({});
-  const [bankPromptDismissed, setBankPromptDismissed] = useState(false);
+  const [changeToast, setChangeToast] = useState<string | null>(null);
+  const [subComparisons, setSubComparisons] = useState<Record<string, Comparisons>>({});
 
   // Fetch contract renewal alerts
   const fetchContractAlerts = useCallback(async () => {
@@ -276,84 +240,51 @@ export default function SubscriptionsPage() {
 
   const fetchSubscriptions = useCallback(async () => {
     try {
-      const [subsRes, totalsRes] = await Promise.all([
-        fetch('/api/subscriptions'),
-        (async () => {
-          const sb = createClient();
-          const { data: { user } } = await sb.auth.getUser();
-          if (!user) return null;
-          const { data } = await sb.rpc('get_subscription_total', { p_user_id: user.id });
-          return data;
-        })(),
-      ]);
-      if (subsRes.ok) {
-        const raw: Array<Subscription & { cancellation_info?: any }> = await subsRes.json();
-        // Resolve every row to ONE canonical category key up front, so the
-        // pill, the filter chips, grouping, sorting and the edit form all
-        // agree. Raw values arrived as 'Streaming', 'loans', 'Internet',
-        // or NULL with only category_normalized set, which rendered as
-        // "Uncategorised", split duplicate groups, and left the edit
-        // dropdown showing the raw key instead of the label.
-        const data = raw.map((s) => ({
-          ...s,
-          category: resolveSubscriptionCategory(s.category, s.category_normalized),
-        }));
-        setSubscriptions(data);
-        // Seed providerCancelInfo from inline cancellation_info attached
-        // by /api/subscriptions. Prevents an N+1 follow-up fetch per
-        // provider — the lazy-load useEffect below now only fires for
-        // providers whose info is genuinely missing server-side.
-        const seeded: Record<string, any> = {};
-        for (const sub of data) {
-          if (sub?.provider_name && sub.cancellation_info) {
-            seeded[sub.provider_name] = sub.cancellation_info;
-          }
-        }
-        if (Object.keys(seeded).length > 0) {
-          setProviderCancelInfo((prev) => ({ ...prev, ...seeded }));
+      const subsRes = await fetch('/api/subscriptions');
+      if (!subsRes.ok) throw new Error('Subscription list unavailable');
+      setLoadFailed(false);
+      const raw: Array<Subscription & { cancellation_info?: CancellationContact | null }> = await subsRes.json();
+      // Resolve every row to ONE canonical category key up front, so the
+      // pill, the filter chips, grouping, sorting and the edit form all
+      // agree. Raw values arrived as 'Streaming', 'loans', 'Internet',
+      // or NULL with only category_normalized set, which rendered as
+      // "Uncategorised", split duplicate groups, and left the edit
+      // dropdown showing the raw key instead of the label.
+      const data = raw.map((s) => ({
+        ...s,
+        category: resolveSubscriptionCategory(s.category, s.category_normalized),
+      }));
+      setSubscriptions(data);
+      // Seed providerCancelInfo from inline cancellation_info attached
+      // by /api/subscriptions. Prevents an N+1 follow-up fetch per
+      // provider — the lazy-load useEffect below now only fires for
+      // providers whose info is genuinely missing server-side.
+      const seeded: Record<string, CancellationContact | null> = {};
+      for (const sub of data) {
+        if (sub?.provider_name && sub.cancellation_info) {
+          seeded[sub.provider_name] = sub.cancellation_info;
         }
       }
-      if (totalsRes) {
-        setRpcTotals(totalsRes);
+      if (Object.keys(seeded).length > 0) {
+        setProviderCancelInfo((prev) => ({ ...prev, ...seeded }));
       }
     } catch (error) {
+      setLoadFailed(true);
       console.error('Error fetching subscriptions:', error);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const [expiredBanks, setExpiredBanks] = useState<BankConnection[]>([]);
-  const fetchBankConnection = useCallback(async () => {
-    try {
-      const res = await fetch('/api/bank/connection');
-      if (res.ok) {
-        const data = await res.json();
-        setBankConnections(data.connections || []);
-        setExpiredBanks(data.expired || []);
-        setBankTierInfo({
-          tier: data.tier || 'free',
-          maxConnections: data.maxConnections,
-          manualSyncAllowed: data.manualSyncAllowed ?? false,
-          manualSyncDailyLimit: data.manualSyncDailyLimit ?? 0,
-          manualSyncCooldownHours: data.manualSyncCooldownHours ?? 0,
-          manualSyncsToday: data.manualSyncsToday ?? 0,
-        });
-      }
-    } catch (error) {
-      console.error('Error fetching bank connection:', error);
-    } finally {
-      setBankLoading(false);
-    }
-  }, []);
-
   const fetchComparisons = useCallback(async () => {
     try {
-      const res = await fetch('/api/subscriptions/compare', { method: 'POST' });
+      const res = await fetch('/api/subscriptions/compare?all=1');
       if (res.ok) {
         const data = await res.json();
-        if (data.comparisons) {
-          setSubComparisons(data.comparisons);
+        if (Array.isArray(data.subscriptions)) {
+          setSubComparisons(Object.fromEntries(data.subscriptions.map(
+            (row: { subscriptionId: string; comparisons: Comparisons }) => [row.subscriptionId, row.comparisons]
+          )));
         }
       }
     } catch {} // Non-critical
@@ -368,25 +299,21 @@ export default function SubscriptionsPage() {
     const cat = searchParams.get('category');
     if (cat) setFilterCategory(cat);
 
-    // Auto-open bank picker if redirected from profile
-    const connectBank = searchParams.get('connectBank');
-    if (connectBank === 'true') {
-      if (!connectBankDirect()) setShowBankPicker(true);
-      const cleanUrl = new URL(window.location.href);
-      cleanUrl.searchParams.delete('connectBank');
-      window.history.replaceState({}, '', cleanUrl.toString());
-    }
-
     const isNew = searchParams.get('new');
     if (isNew === '1') {
       const provider = searchParams.get('provider');
       const amount = searchParams.get('amount');
+      const frequency = searchParams.get('billing_cycle');
+      const findingId = searchParams.get('findingId');
+      const taskId = searchParams.get('taskId');
+      setAddOrigin({ findingId, taskId });
       
       setNewSub(prev => ({
         ...prev,
         provider_name: provider || '',
-        amount: amount || '',
-        category: 'streaming',
+        ...suggestedBill(amount, frequency),
+        category: findingId || taskId ? 'other' : 'streaming',
+        source: findingId ? 'email' : 'manual',
       }));
       setShowAddForm(true);
       // Clean up the URL to prevent re-opening on refresh
@@ -394,6 +321,9 @@ export default function SubscriptionsPage() {
       newUrl.searchParams.delete('new');
       newUrl.searchParams.delete('provider');
       newUrl.searchParams.delete('amount');
+      newUrl.searchParams.delete('billing_cycle');
+      newUrl.searchParams.delete('findingId');
+      newUrl.searchParams.delete('taskId');
       window.history.replaceState({}, '', newUrl.toString());
     }
   }, [searchParams]);
@@ -408,47 +338,9 @@ export default function SubscriptionsPage() {
 
   useEffect(() => {
     fetchSubscriptions();
-    fetchBankConnection();
     fetchComparisons();
     fetchContractAlerts();
-    // Fetch tier for upgrade trigger
-    const supabase = createClient();
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (!user) return;
-      supabase.from('profiles').select('subscription_tier, bank_prompt_dismissed_at').eq('id', user.id).single()
-        .then(({ data }) => {
-          if (data?.subscription_tier) setUserTier(data.subscription_tier);
-          setTierLoaded(true);
-          if (data?.bank_prompt_dismissed_at) {
-            const dismissedAt = new Date(data.bank_prompt_dismissed_at).getTime();
-            const daysSince = (Date.now() - dismissedAt) / 86_400_000;
-            setBankPromptDismissed(daysSince < 30);
-          }
-        });
-    });
-
-    const storedDismissed = localStorage.getItem('bank_prompt_dismissed_at');
-    if (storedDismissed) {
-      const dismissedAt = new Date(storedDismissed).getTime();
-      const daysSince = (Date.now() - dismissedAt) / 86_400_000;
-      setBankPromptDismissed(daysSince < 30);
-    }
-  }, [fetchSubscriptions, fetchBankConnection, fetchComparisons, fetchContractAlerts]);
-
-  useEffect(() => {
-    if (searchParams.get('connected') === 'true') {
-      // Present tense, because it is. The initial 12-month pull is
-      // fired and NOT awaited by the Yapily callback, so when this
-      // toast appears the sync has just started. The old copy read
-      // "We've synced your last 12 months of transactions" over a page
-      // that was still empty, which was simply untrue at the moment the
-      // user read it.
-      setBankToast('Bank connected. We’re pulling in your last 12 months of transactions, this takes a minute or two.');
-      capture('bank_connected');
-      const t = setTimeout(() => setBankToast(null), 8000);
-      return () => clearTimeout(t);
-    }
-  }, [searchParams]);
+  }, [fetchSubscriptions, fetchComparisons, fetchContractAlerts]);
 
   // Lazy-load provider_cancellation_info rows for all displayed subscriptions.
   // Batched on the client so the list page renders fast and only fetches each
@@ -459,7 +351,7 @@ export default function SubscriptionsPage() {
     if (toFetch.length === 0) return;
     let cancelled = false;
     (async () => {
-      const updates: Record<string, any> = {};
+      const updates: Record<string, CancellationContact | null> = {};
       for (const p of toFetch.slice(0, 50)) {
         try {
           const res = await fetch(`/api/subscriptions/cancellation-info?provider=${encodeURIComponent(p)}`);
@@ -482,22 +374,7 @@ export default function SubscriptionsPage() {
     return () => clearInterval(id);
   }, [detectingFromInbox]);
 
-  // Filter out loans, mortgages, credit cards from subscriptions view
-  // These are shown in Money Hub / Spending Insights instead
-  const DEBT_KEYWORDS = ['mortgage', 'loan', 'finance', 'lendinvest', 'skipton', 'santander loan', 'natwest loan', 'novuna', 'ca auto', 'auto finance', 'funding circle', 'zopa'];
-  const CREDIT_CARD_KEYWORDS = ['barclaycard', 'mbna', 'halifax credit', 'hsbc bank visa', 'virgin money', 'capital one', 'american express', 'amex', 'securepay', 'credit card'];
-  const COUNCIL_TAX_KEYWORDS = ['council', 'testvalley', 'winchester city', 'hounslow', 'lbh', 'l.b.'];
-
-  const isFinancePayment = (name: string) => {
-    const lower = name.toLowerCase();
-    return DEBT_KEYWORDS.some(kw => lower.includes(kw)) ||
-      CREDIT_CARD_KEYWORDS.some(kw => lower.includes(kw));
-  };
-
-  // Subscriptions = everything except loans, mortgages, credit cards
-  // Deduplicate by normalised name + amount band (e.g. "LBH" and "L.B.Hounslow"
-  // collapse to one, but two separate council-tax DDs at different amounts stay
-  // as distinct entries).
+  // Match the overview totals without hiding similarly priced plans.
   const baseSubscriptions = (() => {
     // Apply archived filter first — rows the bot sent to
     // archive_subscription have archived_at set; default view
@@ -506,12 +383,7 @@ export default function SubscriptionsPage() {
       (archivedFilter === 'archived' ? !!s.archived_at : !s.archived_at) &&
       (showSystemHidden || !isHiddenBySystem(s)),
     );
-    const filtered = archiveFiltered.filter(s => !isFinancePayment(s.provider_name));
-    const dedupKey = (s: Subscription) => {
-      const normName = cleanMerchantName(s.provider_name).toLowerCase();
-      const band = Math.round(Math.log(Math.max(Math.abs(parseFloat(String(s.amount)) || 0), 0.01)) / Math.log(1.1));
-      return `${normName}|${band}`;
-    };
+    const filtered = archiveFiltered.filter(s => !isFinanceProvider(s.provider_name));
     // When a key collides, the ACTIVE row wins. /api/subscriptions returns
     // created_at desc, so "first seen wins" handed the slot to whichever
     // duplicate was created most recently — often a cancelled one. The card
@@ -519,7 +391,7 @@ export default function SubscriptionsPage() {
     // kept counting towards the "N active" figure and the monthly total.
     const winners = new Map<string, Subscription>();
     for (const s of filtered) {
-      const key = dedupKey(s);
+      const key = duplicateKey(s);
       const existing = winners.get(key);
       if (!existing || (existing.status !== 'active' && s.status === 'active')) {
         winners.set(key, s);
@@ -532,7 +404,7 @@ export default function SubscriptionsPage() {
   const systemHiddenCount = subscriptions.filter(
     (s) => isHiddenBySystem(s) && s.status === 'active' && !s.archived_at,
   ).length;
-  const hiddenFinanceCount = subscriptions.filter(s => s.status === 'active' && isFinancePayment(s.provider_name)).length;
+  const hiddenFinanceCount = subscriptions.filter(s => s.status === 'active' && isFinanceProvider(s.provider_name)).length;
 
   const displaySubscriptions = (() => {
     let result = [...baseSubscriptions];
@@ -546,15 +418,9 @@ export default function SubscriptionsPage() {
     }
 
     result.sort((a, b) => {
-      if (sortBy === 'price_desc') {
-        const amtA = a.billing_cycle === 'yearly' ? a.amount / 12 : a.amount;
-        const amtB = b.billing_cycle === 'yearly' ? b.amount / 12 : b.amount;
-        return (amtB || 0) - (amtA || 0);
-      }
-      if (sortBy === 'price_asc') {
-        const amtA = a.billing_cycle === 'yearly' ? a.amount / 12 : a.amount;
-        const amtB = b.billing_cycle === 'yearly' ? b.amount / 12 : b.amount;
-        return (amtA || 0) - (amtB || 0);
+      if (sortBy === 'price_desc' || sortBy === 'price_asc') {
+        const diff = monthlySubscriptionCost(a) - monthlySubscriptionCost(b);
+        return sortBy === 'price_desc' ? -diff : diff;
       }
       if (sortBy === 'category') return (a.category || '').localeCompare(b.category || '');
       if (sortBy === 'date_added') return new Date(b.last_used_date || 0).getTime() - new Date(a.last_used_date || 0).getTime();
@@ -576,56 +442,49 @@ export default function SubscriptionsPage() {
   const [groupAmountOverrides, setGroupAmountOverrides] = useState<Record<string, string>>({});
   const duplicateGroups = (() => {
     const groups: Record<string, Subscription[]> = {};
-    subscriptions.filter(s => !isFinancePayment(s.provider_name) && s.status === 'active').forEach(s => {
-      const key = `${cleanMerchantName(s.provider_name).toLowerCase()}|${s.category}`;
+    subscriptions.filter(s => !isFinanceProvider(s.provider_name) && s.status === 'active' && !isHiddenBySystem(s) && !s.archived_at).forEach(s => {
+      const key = duplicateKey(s);
       if (!groups[key]) groups[key] = [];
       groups[key].push(s);
     });
     return Object.values(groups).filter(g => g.length > 1);
   })();
 
-  // Sort group so the best entry to keep is first:
-  // 1. Prefer bank-sourced (bank/bank_and_email) — real transaction data
-  // 2. Prefer non-zero amount over zero
-  // 3. Then highest amount wins
-  const rankForKeep = (s: Subscription) => {
-    const bankScore = (s.source === 'bank' || s.source === 'bank_and_email') ? 2 : 0;
-    const nonZeroScore = (s.amount && s.amount > 0) ? 1 : 0;
-    return bankScore + nonZeroScore;
-  };
+  // Prefer a priced entry with confirmed details when merging duplicates.
+  const rankForKeep = (s: Subscription) => (Number(s.amount) > 0 ? 2 : 0) + (s.needs_review ? 0 : 1);
 
   const handleMergeDuplicates = async (singleGroup?: Subscription[], groupKey?: string) => {
     setMergingDuplicates(true);
-    let deletedCount = 0;
-    const groups = singleGroup ? [singleGroup] : duplicateGroups;
-    for (const group of groups) {
-      const sorted = [...group].sort((a, b) => rankForKeep(b) - rankForKeep(a) || b.amount - a.amount);
-      const keep = sorted[0];
-      const duplicates = sorted.slice(1);
-
-      // Apply amount override if user edited it
-      const key = groupKey || `${cleanMerchantName(group[0].provider_name).toLowerCase()}|${group[0].category}`;
-      const overrideVal = groupAmountOverrides[key];
-      if (overrideVal !== undefined) {
-        const parsed = parseFloat(overrideVal);
-        if (!isNaN(parsed) && parsed !== keep.amount) {
-          await fetch(`/api/subscriptions/${keep.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ amount: parsed }),
-          });
+    setChangeError(null);
+    const groups = singleGroup ? [singleGroup] : activeDuplicateGroups;
+    try {
+      for (const group of groups) {
+        const [keep, ...duplicates] = [...group].sort((a, b) => rankForKeep(b) - rankForKeep(a) || b.amount - a.amount);
+        const key = groupKey || duplicateKey(group[0]);
+        const overrideVal = groupAmountOverrides[key];
+        if (overrideVal !== undefined) {
+          const amount = Number(overrideVal);
+          if (!overrideVal.trim() || !Number.isFinite(amount) || amount < 0) throw new Error('Invalid amount');
+          if (amount !== keep.amount) {
+            const saved = await fetch(`/api/subscriptions/${keep.id}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ amount }),
+            });
+            if (!saved.ok) throw new Error('Amount was not saved');
+          }
+        }
+        for (const dup of duplicates) {
+          const removed = await fetch(`/api/subscriptions/${dup.id}`, { method: 'DELETE' });
+          if (!removed.ok) throw new Error('Duplicate was not removed');
         }
       }
-
-      for (const dup of duplicates) {
-        await fetch(`/api/subscriptions/${dup.id}`, { method: 'DELETE' });
-        deletedCount++;
-      }
-    }
-    if (deletedCount > 0) {
+    } catch {
+      setChangeError('Merge stopped. Check the remaining subscriptions and amounts before trying again.');
+    } finally {
       await fetchSubscriptions();
+      setMergingDuplicates(false);
     }
-    setMergingDuplicates(false);
   };
 
   const handleDismissGroup = (key: string) => {
@@ -637,40 +496,10 @@ export default function SubscriptionsPage() {
   };
 
   const activeDuplicateGroups = duplicateGroups.filter(g => {
-    const key = `${cleanMerchantName(g[0].provider_name).toLowerCase()}|${g[0].category}`;
+    const key = duplicateKey(g[0]);
     return !dismissedGroups.has(key);
   });
 
-  const statutoryTotalMonthly = baseSubscriptions
-    .filter(s => s.status === 'active' && s.billing_cycle !== 'one-time' && isStatutoryService(normaliseProviderName(s.provider_name)))
-    .reduce((sum, s) => {
-      let monthlyAmt = parseFloat(String(s.amount)) || 0;
-      if (s.billing_cycle === 'yearly') monthlyAmt = monthlyAmt / 12;
-      else if (s.billing_cycle === 'quarterly') monthlyAmt = monthlyAmt / 3;
-      return sum + monthlyAmt;
-    }, 0);
-
-  const flexibleTotalMonthly = baseSubscriptions
-    .filter(s => s.status === 'active' && s.billing_cycle !== 'one-time' && !isStatutoryService(normaliseProviderName(s.provider_name)))
-    .reduce((sum, s) => {
-      let monthlyAmt = parseFloat(String(s.amount)) || 0;
-      if (s.billing_cycle === 'yearly') monthlyAmt = monthlyAmt / 12;
-      else if (s.billing_cycle === 'quarterly') monthlyAmt = monthlyAmt / 3;
-      return sum + monthlyAmt;
-    }, 0);
-
-  const totalMonthly = statutoryTotalMonthly + flexibleTotalMonthly;
-
-  // Total across ALL subscriptions (including hidden finance payments) for annual cost
-  const allActiveMonthly = subscriptions
-    .filter(s => s.status === 'active')
-    .reduce((sum, s) => {
-      let monthlyAmt = parseFloat(String(s.amount)) || 0;
-      if (s.billing_cycle === 'yearly') monthlyAmt = monthlyAmt / 12;
-      else if (s.billing_cycle === 'quarterly') monthlyAmt = monthlyAmt / 3;
-      return sum + monthlyAmt;
-    }, 0);
-  const allActiveCount = subscriptions.filter(s => s.status === 'active').length;
 
   const handleToggleBulk = (id: string) => {
     const newSet = new Set(selectedForBulk);
@@ -681,6 +510,7 @@ export default function SubscriptionsPage() {
 
   const handleDetectFromInbox = async () => {
     setDetectingFromInbox(true);
+    setScanError('');
     setDetectedSubs([]);
     setScanSummary([]);
     setScanWindowNotice(null);
@@ -694,33 +524,37 @@ export default function SubscriptionsPage() {
         if (Array.isArray(data.summary)) setScanSummary(data.summary);
         // Null on paid tiers — the component renders nothing.
         setScanWindowNotice(data.scanWindowNotice ?? null);
-        const tracked = subscriptions.map((s) => s.provider_name.toLowerCase());
-        const subsOnly = (data.opportunities || []).filter((o: any) => o.type === 'subscription' || o.type === 'forgotten_subscription');
+        const tracked = subscriptions.map((s) => (s.provider_name || '').toLowerCase());
+        const opportunities: Opportunity[] = data.opportunities ?? [];
+        const subsOnly = opportunities.filter((o) => o.type === 'subscription' || o.type === 'forgotten_subscription');
         const novel = subsOnly
-          .filter((s: any) => s.provider && !tracked.includes(String(s.provider).toLowerCase()))
-          .map((s: any) => ({
+          .filter((s) => s.provider && !tracked.includes(String(s.provider).toLowerCase()))
+          .map((s) => ({
             provider_name: s.provider,
             category: s.category || 'other',
             amount: Number(s.paymentAmount || s.amount || 0),
-            billing_cycle: s.paymentFrequency || 'monthly',
+            billing_cycle: s.paymentFrequency || 'monthly' as const,
           }));
         setDetectedSubs(novel);
         // Refresh persisted subscriptions (the scan endpoints write into the table)
         await fetchSubscriptions();
+      } else {
+        setScanError(res.status === 400
+          ? 'To scan for bills, connect a Gmail or Outlook inbox. You can also add a bill manually.'
+          : 'We couldn’t scan your inbox. Check your email connections and try again.');
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
+      setScanError('We couldn’t scan your inbox. Check your connection and try again.');
     } finally {
       setDetectingFromInbox(false);
     }
   };
 
-  const handleAddDetected = (detected: any) => {
+  const handleAddDetected = (detected: DetectedSubscription) => {
     setNewSub({
       provider_name: detected.provider_name,
       category: detected.category || 'other',
-      amount: detected.amount ? detected.amount.toString() : '',
-      billing_cycle: detected.billing_cycle || 'monthly',
+      ...suggestedBill(detected.amount?.toString() ?? null, detected.billing_cycle),
       next_billing_date: '',
       account_email: '',
       usage_frequency: 'sometimes',
@@ -736,13 +570,13 @@ export default function SubscriptionsPage() {
       alert_before_days: '30',
       source: 'email',
     });
-    setDetectedSubs((prev) => prev.filter((s) => s.provider_name !== detected.provider_name));
     setShowAddForm(true);
   };
 
   const handleAddSubscription = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddingSubscription(true);
+    setChangeError(null);
     try {
       const res = await fetch('/api/subscriptions', {
         method: 'POST',
@@ -769,44 +603,50 @@ export default function SubscriptionsPage() {
           source: newSub.source || 'manual',
         }),
       });
-      if (res.ok) {
-        await fetchSubscriptions();
-        setShowAddForm(false);
-        setNewSub({
-          provider_name: '',
-          category: 'streaming',
-          amount: '',
-          billing_cycle: 'monthly',
-          next_billing_date: '',
-          account_email: '',
-          usage_frequency: 'sometimes',
-          contract_type: '',
-          contract_end_date: '',
-          contract_start_date: '',
-          contract_term_months: '',
-          auto_renews: true,
-          early_exit_fee: '',
-          provider_type: '',
-          current_tariff: '',
-          alerts_enabled: true,
-          alert_before_days: '30',
-          source: 'manual',
-        });
-        
-        // Auto-dismiss the task that triggered this
-        const taskId = searchParams.get('taskId');
-        if (taskId) {
-           await fetch('/api/tasks/dismiss', {
-             method: 'POST',
-             headers: { 'Content-Type': 'application/json' },
-             body: JSON.stringify({ taskId })
-           });
-           const newUrl = new URL(window.location.href);
-           newUrl.searchParams.delete('taskId');
-           window.history.replaceState({}, '', newUrl.toString());
-        }
+      if (!res.ok) throw new Error('Save failed');
+      await fetchSubscriptions();
+      setShowAddForm(false);
+      setDetectedSubs(prev => prev.filter(s => s.provider_name !== newSub.provider_name));
+      setNewSub({
+        provider_name: '',
+        category: 'streaming',
+        amount: '',
+        billing_cycle: 'monthly',
+        next_billing_date: '',
+        account_email: '',
+        usage_frequency: 'sometimes',
+        contract_type: '',
+        contract_end_date: '',
+        contract_start_date: '',
+        contract_term_months: '',
+        auto_renews: true,
+        early_exit_fee: '',
+        provider_type: '',
+        current_tariff: '',
+        alerts_enabled: true,
+        alert_before_days: '30',
+        source: 'manual',
+      });
+
+      // Mark the scanner finding only after the subscription was saved.
+      // Cancelling the form drops this origin without touching the finding.
+      setAddOrigin(null);
+      if (addOrigin?.findingId || addOrigin?.taskId) {
+        const { findingId, taskId } = addOrigin;
+        const endpoint = findingId
+          ? `/api/email-scan-findings/${encodeURIComponent(findingId)}/action`
+          : '/api/tasks/dismiss';
+        const result = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(findingId
+            ? { action: 'actioned', action_type: 'add_to_subscriptions' }
+            : { taskId }),
+        }).catch(() => null);
+        if (!result?.ok) setChangeError('Subscription saved. We could not clear the original suggestion.');
       }
     } catch (error) {
+      setChangeError('This subscription could not be added. Please try again.');
       console.error('Error adding subscription:', error);
     } finally {
       setAddingSubscription(false);
@@ -833,18 +673,8 @@ export default function SubscriptionsPage() {
   };
 
   const handleMarkCancelled = async (sub: Subscription) => {
-    // Auto-calculate annual saving for the share modal
-    const annualSaving = sub.billing_cycle === 'yearly'
-      ? parseFloat(String(sub.amount))
-      : sub.billing_cycle === 'quarterly'
-        ? parseFloat(String(sub.amount)) * 4
-        : (parseFloat(String(sub.amount)) || 0) * 12;
-
-    const monthlyAmt = sub.billing_cycle === 'yearly'
-      ? parseFloat(String(sub.amount)) / 12
-      : sub.billing_cycle === 'quarterly'
-        ? parseFloat(String(sub.amount)) / 3
-        : parseFloat(String(sub.amount)) || 0;
+    setChangeError(null);
+    const { annual: annualSaving } = cancellationSavings(sub);
 
     try {
       const res = await fetch(`/api/subscriptions/${sub.id}`, {
@@ -853,48 +683,29 @@ export default function SubscriptionsPage() {
         body: JSON.stringify({
           status: 'cancelled',
           cancelled_at: new Date().toISOString(),
-          money_saved: parseFloat(monthlyAmt.toFixed(2)),
         }),
       });
 
-      // PATCH returns updated totals via the cancel_subscription / get_subscription_total
-      // RPC — apply them directly and update the row in place so headline figures
-      // move without a separate refetch.
-      if (res.ok) {
-        const payload = await res.json().catch(() => null);
-        const cancelledAt = new Date().toISOString();
-        setSubscriptions((prev) => prev.map((s) =>
-          s.id === sub.id ? { ...s, status: 'cancelled', cancel_requested_at: cancelledAt } : s
-        ));
-        // Mirror the status onto the open detail panel, otherwise it keeps
-        // offering cancellation actions for a subscription that is already
-        // cancelled until the panel is reopened.
-        setSelectedSub((prev) =>
-          prev && prev.id === sub.id
-            ? { ...prev, status: 'cancelled', cancel_requested_at: cancelledAt }
-            : prev
-        );
-        const totals = payload?.subscription_totals;
-        if (totals && typeof totals.monthly_total === 'number') {
-          setRpcTotals({
-            monthly_total: totals.monthly_total,
-            subscriptions_monthly: totals.subscriptions_monthly ?? 0,
-            subscriptions_count: totals.subscriptions_count ?? 0,
-            mortgages_monthly: totals.mortgages_monthly ?? 0,
-            mortgages_count: totals.mortgages_count ?? 0,
-            loans_monthly: totals.loans_monthly ?? 0,
-            loans_count: totals.loans_count ?? 0,
-            council_tax_monthly: totals.council_tax_monthly ?? 0,
-            council_tax_count: totals.council_tax_count ?? 0,
-          });
-        }
-      }
-
+      if (!res.ok) throw new Error('Cancellation failed');
+      const payload = await res.json();
+      const cancelledAt = new Date().toISOString();
+      setSubscriptions((prev) => prev.map((s) =>
+        s.id === sub.id ? { ...s, status: 'cancelled', cancel_requested_at: cancelledAt } : s
+      ));
+      // Mirror the status onto the open detail panel, otherwise it keeps
+      // offering cancellation actions for a subscription that is already
+      // cancelled until the panel is reopened.
+      setSelectedSub((prev) =>
+        prev && prev.id === sub.id
+          ? { ...prev, status: 'cancelled', cancel_requested_at: cancelledAt }
+          : prev
+      );
       // Show share modal if the saving is substantial
-      if (shouldShowShareModal('cancellation', annualSaving) && !hasSharedThisSession()) {
+      if (!payload.alreadyCancelled && shouldShowShareModal('cancellation', annualSaving) && !hasSharedThisSession()) {
         setShareModal({ open: true, amount: Math.round(annualSaving), provider: sub.provider_name });
       }
     } catch (err) {
+      setChangeError('Could not mark this subscription as cancelled. Please try again.');
       console.error('Failed to mark as cancelled:', err);
     }
   };
@@ -974,8 +785,8 @@ export default function SubscriptionsPage() {
 
         await fetchSubscriptions();
       }
-    } catch (error: any) {
-      setCancellationError(error.message || 'Failed to generate cancellation email. Please try again.');
+    } catch (error) {
+      setCancellationError(errorMessage(error, 'Failed to generate cancellation email. Please try again.'));
     } finally {
       setGenerating(false);
       setRegenerating(false);
@@ -1008,6 +819,7 @@ export default function SubscriptionsPage() {
     e.preventDefault();
     if (!editSub) return;
     setSavingEdit(true);
+    setChangeError(null);
     try {
       const res = await fetch(`/api/subscriptions/${editSub.id}`, {
         method: 'PATCH',
@@ -1032,11 +844,11 @@ export default function SubscriptionsPage() {
           contract_end_source: editForm.contract_end_date ? 'manual' : null,
         }),
       });
-      if (res.ok) {
-        await fetchSubscriptions();
-        setEditSub(null);
-      }
+      if (!res.ok) throw new Error('Save failed');
+      await fetchSubscriptions();
+      setEditSub(null);
     } catch (error) {
+      setChangeError('This subscription could not be updated. Please try again.');
       console.error('Error updating subscription:', error);
     } finally {
       setSavingEdit(false);
@@ -1046,32 +858,14 @@ export default function SubscriptionsPage() {
   const handleDeleteSubscription = async (id: string) => {
     try {
       const res = await fetch(`/api/subscriptions/${id}`, { method: 'DELETE' });
-      // Optimistic update for instant UI feedback
+      if (!res.ok) throw new Error('Removal failed');
       setSubscriptions((prev) => prev.filter((s) => s.id !== id));
       if (selectedSub?.id === id) {
         setSelectedSub(null);
         setCancellationEmail(null);
       }
-      // The DELETE endpoint runs the dismiss_subscription RPC and returns the
-      // updated totals — apply them directly so the headline figures move
-      // immediately, no second fetch needed.
-      if (res.ok) {
-        const payload = await res.json().catch(() => null);
-        if (payload && typeof payload.monthly_total === 'number') {
-          setRpcTotals({
-            monthly_total: payload.monthly_total,
-            subscriptions_monthly: payload.subscriptions_monthly ?? 0,
-            subscriptions_count: payload.subscriptions_count ?? 0,
-            mortgages_monthly: payload.mortgages_monthly ?? 0,
-            mortgages_count: payload.mortgages_count ?? 0,
-            loans_monthly: payload.loans_monthly ?? 0,
-            loans_count: payload.loans_count ?? 0,
-            council_tax_monthly: payload.council_tax_monthly ?? 0,
-            council_tax_count: payload.council_tax_count ?? 0,
-          });
-        }
-      }
     } catch (error) {
+      setChangeError('This subscription could not be removed. Please try again.');
       console.error('Error deleting subscription:', error);
     }
   };
@@ -1082,63 +876,13 @@ export default function SubscriptionsPage() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleSyncBank = async (connectionId?: string) => {
-    setSyncing(true);
-    try {
-      const res = await fetch('/api/bank/sync-now', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ connectionId }),
-      });
-      if (res.ok) {
-        await fetchBankConnection();
-        await fetchSubscriptions();
-        setBankToast('Sync complete!');
-        capture('bank_synced_manual');
-        setTimeout(() => setBankToast(null), 3000);
-      } else {
-        const data = await res.json().catch(() => ({}));
-        setBankToast(data.error || 'Sync failed. Please try again.');
-        setTimeout(() => setBankToast(null), 6000);
-      }
-    } catch {
-      setBankToast('Sync failed. Please check your connection and try again.');
-      setTimeout(() => setBankToast(null), 5000);
-    } finally {
-      setSyncing(false);
-    }
-  };
-
-  const handleDisconnectBank = async (connectionId?: string) => {
-    setDisconnecting(true);
-    try {
-      const res = await fetch('/api/bank/disconnect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ connectionId }),
-      });
-      if (res.ok) {
-        setBankConnections((prev) => prev.filter((c) => c.id !== connectionId));
-      }
-    } catch (err) {
-      console.error('Disconnect failed:', err);
-    } finally {
-      setDisconnecting(false);
-    }
-  };
-
-  const handleDismissBankPrompt = () => {
-    setBankPromptDismissed(true);
-    localStorage.setItem('bank_prompt_dismissed_at', new Date().toISOString());
-  };
-
   const [bulkGenerating, setBulkGenerating] = useState(false);
-  const [bulkResults, setBulkResults] = useState<{ sub: Subscription; email: any; error?: string }[] | null>(null);
+  const [bulkResults, setBulkResults] = useState<CancellationResult[] | null>(null);
 
   const handleBulkCancel = async () => {
     setBulkGenerating(true);
     setBulkResults(null);
-    const results: { sub: Subscription; email: any; error?: string }[] = [];
+    const results: CancellationResult[] = [];
     
     for (const id of Array.from(selectedForBulk)) {
       const sub = subscriptions.find(s => s.id === id);
@@ -1162,8 +906,8 @@ export default function SubscriptionsPage() {
         } else {
           results.push({ sub, email: data });
         }
-      } catch (err: any) {
-        results.push({ sub, email: null, error: err.message });
+      } catch (err) {
+        results.push({ sub, email: null, error: errorMessage(err) });
       }
     }
     setBulkResults(results);
@@ -1172,59 +916,33 @@ export default function SubscriptionsPage() {
     await fetchSubscriptions();
   };
 
-  const handleBulkDelete = async () => {
+  const changeSelected = async (action: 'remove' | 'cancel') => {
     const ids = Array.from(selectedForBulk);
-    for (const id of ids) {
-      await fetch(`/api/subscriptions/${id}`, { method: 'DELETE' });
+    if (action === 'cancel' && subscriptions.some(s =>
+      selectedForBulk.has(s.id) && isCreditProduct(s.provider_name, s.category ?? undefined).isCreditProduct
+    )) {
+      setChangeError('Review credit products individually before marking them as cancelled.');
+      return;
     }
-    setSelectedForBulk(new Set());
-    await fetchSubscriptions();
-  };
-
-  const handleBulkMarkCancelled = async () => {
-    const ids = Array.from(selectedForBulk);
-    let lastTotals: any = null;
-    for (const id of ids) {
-      const sub = subscriptions.find(s => s.id === id);
-      if (!sub) continue;
-      const monthlyAmt = sub.billing_cycle === 'yearly'
-        ? parseFloat(String(sub.amount)) / 12
-        : sub.billing_cycle === 'quarterly'
-          ? parseFloat(String(sub.amount)) / 3
-          : parseFloat(String(sub.amount)) || 0;
-      const res = await fetch(`/api/subscriptions/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          status: 'cancelled',
-          cancelled_at: new Date().toISOString(),
-          money_saved: parseFloat(monthlyAmt.toFixed(2)),
-        }),
-      });
-      if (res.ok) {
-        const payload = await res.json().catch(() => null);
-        if (payload?.subscription_totals) lastTotals = payload.subscription_totals;
+    setBulkSaving(true);
+    setChangeError(null);
+    try {
+      const failed = await applySubscriptionChanges(ids, id => fetch(`/api/subscriptions/${id}`, action === 'remove'
+        ? { method: 'DELETE' }
+        : {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: 'cancelled', cancelled_at: new Date().toISOString() }),
+          }));
+      setSelectedForBulk(failed);
+      if (failed.size) setChangeError(`${failed.size} of ${ids.length} updates failed. The affected subscriptions are still selected.`);
+      if (selectedSub && ids.includes(selectedSub.id) && !failed.has(selectedSub.id)) {
+        setSelectedSub(null);
+        setCancellationEmail(null);
       }
-    }
-    setSelectedForBulk(new Set());
-    // Optimistically mark every cancelled row in place and apply the final totals
-    // returned by the last PATCH — saves a full subscriptions refetch.
-    const cancelledAt = new Date().toISOString();
-    setSubscriptions((prev) => prev.map((s) =>
-      ids.includes(s.id) ? { ...s, status: 'cancelled', cancel_requested_at: cancelledAt } : s
-    ));
-    if (lastTotals && typeof lastTotals.monthly_total === 'number') {
-      setRpcTotals({
-        monthly_total: lastTotals.monthly_total,
-        subscriptions_monthly: lastTotals.subscriptions_monthly ?? 0,
-        subscriptions_count: lastTotals.subscriptions_count ?? 0,
-        mortgages_monthly: lastTotals.mortgages_monthly ?? 0,
-        mortgages_count: lastTotals.mortgages_count ?? 0,
-        loans_monthly: lastTotals.loans_monthly ?? 0,
-        loans_count: lastTotals.loans_count ?? 0,
-        council_tax_monthly: lastTotals.council_tax_monthly ?? 0,
-        council_tax_count: lastTotals.council_tax_count ?? 0,
-      });
+      await fetchSubscriptions();
+    } finally {
+      setBulkSaving(false);
     }
   };
 
@@ -1248,21 +966,8 @@ export default function SubscriptionsPage() {
     }
   };
 
-  const getSourceBadges = (source?: string) => {
-    if (!source || source === 'manual') {
-      return <span className="text-xs bg-slate-50/50 text-slate-600 px-1.5 py-0.5 rounded" title="Manually added">✏️</span>;
-    }
-    return (
-      <span className="flex gap-1">
-        {(source === 'bank' || source === 'bank_and_email') && (
-          <span className="text-xs bg-blue-500/10 text-blue-400 px-1.5 py-0.5 rounded" title="Detected from bank">🏦</span>
-        )}
-        {(source === 'email' || source === 'bank_and_email') && (
-          <span className="text-xs bg-purple-500/10 text-purple-400 px-1.5 py-0.5 rounded" title="Detected from email">📧</span>
-        )}
-      </span>
-    );
-  };
+  const sourceLabel = (source?: string) =>
+    source === 'email' ? 'Email' : !source || source === 'manual' ? 'Manual' : 'Imported';
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -1341,8 +1046,8 @@ export default function SubscriptionsPage() {
       setBillUploadSubId(null);
       setBillFile(null);
       setTimeout(() => setBillToast(null), 5000);
-    } catch (err: any) {
-      setBillToast(`Upload failed: ${err.message}`);
+    } catch (err) {
+      setBillToast(`Upload failed: ${errorMessage(err)}`);
       setTimeout(() => setBillToast(null), 5000);
     } finally {
       setUploadingBill(false);
@@ -1377,25 +1082,26 @@ export default function SubscriptionsPage() {
   };
 
   // Count of active subs without contract end date
-  const subsWithoutContractEnd = baseSubscriptions.filter(s => s.status === 'active' && !s.contract_end_date).length;
   const hasAnyContractEndDate = baseSubscriptions.some(s => s.contract_end_date);
 
   // Auto-calculate contract end date for edit form
   useEffect(() => {
-    if (editForm.contract_start_date && editForm.contract_term_months && !editForm.contract_end_date) {
-      const start = new Date(editForm.contract_start_date);
-      start.setMonth(start.getMonth() + parseInt(editForm.contract_term_months));
-      setEditForm(prev => ({ ...prev, contract_end_date: start.toISOString().split('T')[0] }));
-    }
+    if (!editForm.contract_start_date || !editForm.contract_term_months) return;
+    const start = new Date(editForm.contract_start_date);
+    start.setMonth(start.getMonth() + parseInt(editForm.contract_term_months));
+    if (!Number.isFinite(start.getTime())) return;
+    const date = start.toISOString().split('T')[0];
+    setEditForm(prev => prev.contract_end_date ? prev : { ...prev, contract_end_date: date });
   }, [editForm.contract_start_date, editForm.contract_term_months]);
 
   // Auto-calculate contract end date for new sub form
   useEffect(() => {
-    if (newSub.contract_start_date && newSub.contract_term_months && !newSub.contract_end_date) {
-      const start = new Date(newSub.contract_start_date);
-      start.setMonth(start.getMonth() + parseInt(newSub.contract_term_months));
-      setNewSub(prev => ({ ...prev, contract_end_date: start.toISOString().split('T')[0] }));
-    }
+    if (!newSub.contract_start_date || !newSub.contract_term_months) return;
+    const start = new Date(newSub.contract_start_date);
+    start.setMonth(start.getMonth() + parseInt(newSub.contract_term_months));
+    if (!Number.isFinite(start.getTime())) return;
+    const date = start.toISOString().split('T')[0];
+    setNewSub(prev => prev.contract_end_date ? prev : { ...prev, contract_end_date: date });
   }, [newSub.contract_start_date, newSub.contract_term_months]);
 
   if (loading) {
@@ -1408,6 +1114,18 @@ export default function SubscriptionsPage() {
 
   return (
     <div className="max-w-7xl mx-auto w-full">
+      {changeError && !showAddForm && !editSub && (
+        <div role="alert" className="fixed bottom-24 left-1/2 z-[100] flex w-[min(90vw,28rem)] -translate-x-1/2 items-center gap-4 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800 shadow-lg">
+          <span className="flex-1">{changeError}</span>
+          <button onClick={() => setChangeError(null)} aria-label="Dismiss error"><X className="h-5 w-5" /></button>
+        </div>
+      )}
+      {loadFailed && (
+        <div role="alert" className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Could not refresh your subscriptions. Figures may be out of date.
+          <button className="ml-3 font-semibold underline" onClick={fetchSubscriptions}>Try again</button>
+        </div>
+      )}
       {/* Share Win Modal */}
       <ShareWinModal
         open={shareModal.open}
@@ -1468,7 +1186,7 @@ export default function SubscriptionsPage() {
                 <h2 className="text-2xl font-bold text-slate-900 mb-2 font-[family-name:var(--font-heading)] flex items-center gap-2">
                   <Sparkles className="h-6 w-6 text-emerald-600" /> Bulk Cancellation Complete
                 </h2>
-                <p className="text-slate-600">We've drafted cancellation emails for {bulkResults.length} subscriptions.</p>
+                <p className="text-slate-600">We&apos;ve drafted cancellation emails for {bulkResults.length} subscriptions.</p>
               </div>
               <button
                 onClick={() => setBulkResults(null)}
@@ -1482,7 +1200,7 @@ export default function SubscriptionsPage() {
               {bulkResults.map((result, i) => (
                 <div key={i} className="bg-white border border-slate-200/50 rounded-xl p-5">
                   <h3 className="text-lg font-semibold text-slate-900 mb-2">{result.sub.provider_name}</h3>
-                  {result.error ? (
+                  {!result.email ? (
                     <div className="text-red-400 text-sm bg-red-400/10 p-3 rounded-lg border border-red-400/20">
                       Error: {result.error}
                     </div>
@@ -1519,249 +1237,19 @@ export default function SubscriptionsPage() {
         </div>
       )}
 
-      {/* Bank toast (success or error) */}
-      {bankToast && (
-        <div className={`fixed top-6 right-6 z-50 text-slate-900 px-6 py-3 rounded-xl shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2 ${bankToast.toLowerCase().includes('fail') || bankToast.toLowerCase().includes('error') ? 'bg-red-600' : 'bg-green-500'}`}>
+      {/* Subscription update feedback */}
+      {changeToast && (
+        <div className={`fixed top-6 right-6 z-50 text-slate-900 px-6 py-3 rounded-xl shadow-lg flex items-center gap-2 animate-in fade-in slide-in-from-top-2 ${changeToast.toLowerCase().includes('fail') || changeToast.toLowerCase().includes('error') ? 'bg-red-600' : 'bg-green-500'}`}>
           <CheckCircle className="h-5 w-5" />
-          {bankToast}
+          {changeToast}
         </div>
       )}
 
-      {/* Bank connections — Compressed */}
-      {!bankLoading && (
-        <div className="mb-6 card shadow-[--shadow-card] p-4">
-          <button
-            onClick={() => setConnectionsCollapsed(!connectionsCollapsed)}
-            className="flex items-center justify-between w-full text-left"
-          >
-            <div className="flex items-center gap-3">
-              <Building2 className="h-5 w-5 text-blue-400" />
-              <div>
-                <h2 className="text-slate-900 font-semibold text-sm">Bank Connections</h2>
-                <p className="text-slate-600 text-xs">
-                 {bankConnections.length > 0
-                   ? `${bankConnections.length} bank${bankConnections.length === 1 ? '' : 's'} connected`
-                   : expiredBanks.length > 0
-                   ? 'Connection expired. Reconnection needed.'
-                   : 'Connect your bank to auto-detect subscriptions.'}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-emerald-600 font-medium">
-                {connectionsCollapsed ? 'Manage' : 'Hide'}
-              </span>
-              {connectionsCollapsed ? <ChevronDown className="h-4 w-4 text-slate-600" /> : <ChevronUp className="h-4 w-4 text-slate-600" />}
-            </div>
-          </button>
-
-          {!connectionsCollapsed && (
-            <div className="mt-4 space-y-3 pt-4 border-t border-slate-200/50">
-              {/* Free-tier stale data banner */}
-              {bankTierInfo.tier === 'free' && bankConnections.length > 0 && (() => {
-                const conn = bankConnections[0];
-                if (!conn.last_synced_at) return null;
-                const daysSinceSync = Math.floor((Date.now() - new Date(conn.last_synced_at).getTime()) / 86_400_000);
-                if (daysSinceSync < 1) return null;
-                return (
-                  <div className="bg-amber-100 border border-amber-300 rounded-xl px-4 py-3 flex items-start gap-3">
-                    <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-                    <p className="text-amber-300 text-xs">
-                      Your data was last synced {daysSinceSync} day{daysSinceSync !== 1 ? 's' : ''} ago. Essential members get daily updates.{' '}
-                      <a href="/dashboard/upgrade" className="underline hover:text-amber-200 transition-colors">Upgrade</a>
-                    </p>
-                  </div>
-                );
-              })()}
-
-              {/* Show each connected bank */}
-              {bankConnections.map((conn) => {
-                // Compute Pro cooldown state for this connection
-                const cooldownMs = bankTierInfo.manualSyncCooldownHours * 3_600_000;
-                const cooldownRemaining = conn.last_manual_sync_at
-                  ? Math.max(0, new Date(conn.last_manual_sync_at).getTime() + cooldownMs - Date.now())
-                  : 0;
-                const inCooldown = cooldownRemaining > 0;
-                const cooldownH = Math.floor(cooldownRemaining / 3_600_000);
-                const cooldownM = Math.floor((cooldownRemaining % 3_600_000) / 60_000);
-                const dailyLimitReached = bankTierInfo.manualSyncsToday >= bankTierInfo.manualSyncDailyLimit && bankTierInfo.manualSyncDailyLimit > 0;
-
-                let syncBtnLabel = 'Sync Now';
-                let syncBtnDisabled = syncing;
-                let syncBtnTitle = '';
-                if (syncing) {
-                  syncBtnLabel = 'Syncing...';
-                } else if (bankTierInfo.tier === 'free') {
-                  syncBtnDisabled = true;
-                  syncBtnTitle = 'Upgrade to Essential or Pro for more syncs';
-                } else if (!isAtLeastPro(bankTierInfo.tier)) {
-                  // Rank check rather than === 'essential' — on-demand sync is a
-                  // Pro entitlement, so Household and Dispute Pro must fall
-                  // through to the enabled branch below, not be locked out here.
-                  syncBtnDisabled = true;
-                  syncBtnLabel = 'Sync Now (Pro only)';
-                  syncBtnTitle = 'Upgrade to Pro for on-demand sync';
-                } else if (dailyLimitReached) {
-                  syncBtnDisabled = true;
-                  syncBtnLabel = 'Daily limit reached';
-                  syncBtnTitle = `${bankTierInfo.manualSyncDailyLimit} manual syncs used today. Resets at midnight.`;
-                } else if (inCooldown) {
-                  syncBtnDisabled = true;
-                  syncBtnLabel = `Available in ${cooldownH}h ${cooldownM}m`;
-                  syncBtnTitle = `Cooldown: ${bankTierInfo.manualSyncCooldownHours}h between manual syncs`;
-                }
-
-                return (
-                  <div key={conn.id} className="bg-white/50 backdrop-blur-sm border border-green-500/20 rounded-xl p-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="flex items-center gap-3">
-                        <div className="bg-green-500/10 w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
-                          <Wifi className="h-4 w-4 text-green-400" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2 mb-0.5">
-                            <span className="text-slate-900 font-medium text-sm">
-                              {conn.bank_name || 'Bank connected'}
-                            </span>
-                            <span className="text-[10px] bg-green-500/10 text-green-500 px-1.5 py-0.5 rounded uppercase tracking-wider">Active</span>
-                          </div>
-                          <p className="text-slate-500 text-xs">
-                            {conn.last_synced_at
-                              ? `Last synced: ${(() => {
-                                  const diff = Date.now() - new Date(conn.last_synced_at).getTime();
-                                  const mins = Math.floor(diff / 60000);
-                                  if (mins < 1) return 'just now';
-                                  if (mins < 60) return `${mins} min${mins > 1 ? 's' : ''} ago`;
-                                  const hours = Math.floor(mins / 60);
-                                  if (hours < 24) return `${hours} hour${hours > 1 ? 's' : ''} ago`;
-                                  const days = Math.floor(hours / 24);
-                                  return `${days} day${days > 1 ? 's' : ''} ago`;
-                                })()}`
-                              : 'Never synced'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleSyncBank(conn.id)}
-                          disabled={syncBtnDisabled}
-                          title={syncBtnTitle}
-                          className="flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-900 font-medium px-3 py-1.5 rounded-lg transition-all text-xs border border-slate-200/50"
-                        >
-                          <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} />
-                          {syncBtnLabel}
-                        </button>
-                        <button
-                          onClick={() => handleDisconnectBank(conn.id)}
-                          disabled={disconnecting}
-                          className="flex items-center gap-1.5 text-slate-500 hover:text-red-400 px-2 py-1.5 transition-all text-xs"
-                        >
-                          <WifiOff className="h-3 w-3" />
-                          Unlink
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-
-              {/* Expired bank connections */}
-              {expiredBanks.length > 0 && bankConnections.length === 0 && (
-                expiredBanks.map((conn) => (
-                  <div key={conn.id} className="bg-white/50 backdrop-blur-sm border border-amber-200 rounded-xl p-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="flex items-center gap-3">
-                        <div className="bg-amber-100 w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
-                          <WifiOff className="h-4 w-4 text-amber-600" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2 mb-0.5">
-                            <span className="text-slate-900 font-medium text-sm">{conn.bank_name || 'Bank'}</span>
-                            <span className="text-[10px] bg-amber-100 text-amber-600 px-1.5 py-0.5 rounded uppercase tracking-wider">Expired</span>
-                          </div>
-                          <p className="text-slate-500 text-xs">
-                            Connection expired. Reconnect to resume sync.
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => { if (!connectBankDirect()) setShowBankPicker(true); }}
-                        className="flex items-center gap-1.5 bg-amber-500 hover:bg-orange-600 text-slate-900 font-semibold px-3 py-1.5 rounded-lg transition-all text-xs"
-                      >
-                        <RefreshCw className="h-3 w-3" />
-                        Reconnect
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-
-              {/* Add another bank */}
-              {(() => {
-                const atLimit = bankTierInfo.maxConnections !== null && bankConnections.length >= bankTierInfo.maxConnections;
-                const isFirst = bankConnections.length === 0 && expiredBanks.length === 0;
-
-                if (atLimit) {
-                  return (
-                    <div className="bg-white/50 backdrop-blur-sm border border-slate-200/50 rounded-xl p-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="flex text-sm text-slate-600 items-center gap-2">
-                          <Building2 className="h-4 w-4" />
-                          {bankTierInfo.tier === 'free' ? 'Upgrade to connect more accounts.' : 'Upgrade to Pro for unlimited bank connections.'}
-                        </div>
-                        <a href="/dashboard/upgrade" className="text-xs bg-amber-500 hover:bg-orange-600 text-slate-900 font-semibold px-3 py-1.5 rounded-lg transition-all">
-                          Upgrade
-                        </a>
-                      </div>
-                    </div>
-                  );
-                }
-
-                if (isFirst && bankPromptDismissed) return null;
-
-                return (
-                  <div className="bg-white/50 backdrop-blur-sm border border-blue-500/20 rounded-xl p-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div className="flex items-center gap-3">
-                        <div className="bg-blue-500/10 w-8 h-8 rounded-lg flex items-center justify-center shrink-0">
-                          <Building2 className="h-4 w-4 text-blue-400" />
-                        </div>
-                        <div>
-                          <p className="text-slate-900 font-medium text-sm">
-                            {isFirst ? 'Connect your bank' : 'Add another bank account'}
-                          </p>
-                          {isFirst && (
-                            <p className="text-slate-500 text-xs">
-                              Auto-detect subscriptions. Secure & read-only.
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => { if (!connectBankDirect()) setShowBankPicker(true); }}
-                        className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-slate-900 font-semibold px-3 py-1.5 rounded-lg transition-all text-xs"
-                      >
-                        <Building2 className="h-3 w-3" />
-                        {isFirst ? 'Connect Bank' : 'Add Bank'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Upgrade trigger: bank scan found subscriptions — only once tier is confirmed free */}
-      {tierLoaded && userTier === 'free' && bankConnections.length > 0 && baseSubscriptions.filter(s => s.status === 'active').length > 0 && (
-        <UpgradeTrigger
-          type="bank_scan"
-          subscriptionCount={rpcTotals?.subscriptions_count ?? baseSubscriptions.filter(s => s.status === 'active').length}
-          monthlyCost={rpcTotals?.subscriptions_monthly ?? (flexibleTotalMonthly + statutoryTotalMonthly)}
-          userTier={userTier ?? undefined}
-          className="mb-6"
-        />
+      {scanError && (
+        <p className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950" role="alert">
+          {scanError}{' '}
+          <Link className="underline" href="/dashboard/profile?tab=accounts">Connect email</Link>
+        </p>
       )}
 
       {/* Bill upload toast */}
@@ -1890,20 +1378,11 @@ export default function SubscriptionsPage() {
         </div>
       )}
 
-      {/* Variant A header + KPI strip — maps design's top fold to real data.
-          Monthly / Yearly totals come from get_subscription_total RPC;
-          Flagged = count of detected + review-needed subs;
-          Potential savings reads from the inline comparison CTA state below. */}
       {(() => {
-        // Single source of truth: get_subscription_total RPC. Using the
-        // RPC's count + monthly on both the KPI header and the
-        // UpgradeTrigger banner below means users no longer see two
-        // different numbers for the same thing ("we found 34 @ £3,431"
-        // vs "43 active · £1,208" — same user, same page).
-        const monthly = rpcTotals?.subscriptions_monthly ?? 0;
+        const monthly = totals.subscriptions_monthly;
         const yearly = monthly * 12;
-        const flaggedCount = (detectedSubs?.length || 0) + subscriptions.filter(s => (s as any).needs_review).length;
-        const activeCount = rpcTotals?.subscriptions_count ?? baseSubscriptions.filter(s => s.status === 'active').length;
+        const flaggedCount = (detectedSubs?.length || 0) + subscriptions.filter(s => s.needs_review).length;
+        const activeCount = totals.subscriptions_count;
         return (
           <>
             <div className="page-title-row">
@@ -2001,40 +1480,27 @@ export default function SubscriptionsPage() {
         </div>
       )}
 
-      {/* Inbox scan — rotating loading card */}
       {detectingFromInbox && (
-        <div className="bg-mint-400/5 border border-mint-400/30 rounded-2xl p-6 mb-8">
-          <div className="flex items-start gap-4">
-            <Loader2 className="h-5 w-5 text-mint-400 animate-spin shrink-0 mt-1" />
-            <div className="flex-1 min-w-0">
-              <p className="text-white font-medium mb-2">
-                {(() => {
-                  const totalEmails = scanSummary.reduce((s, r) => s + (r.emailsScanned || 0), 0);
-                  const found = detectedSubs.length;
-                  const idx = scanCopyIdx % SCAN_COPY.length;
-                  return SCAN_COPY[idx]
-                    .replace('{N}', totalEmails > 0 ? String(totalEmails) : 'your')
-                    .replace('{X}', String(found));
-                })()}
-              </p>
-              {scanSummary.length > 0 && (
-                <ul className="text-xs text-slate-400 space-y-1 mt-2">
-                  {scanSummary.map((r) => (
-                    <li key={r.provider_email} className="flex items-center gap-2">
-                      <span className="inline-block w-1.5 h-1.5 rounded-full bg-mint-400/60" />
-                      <span className="truncate">
-                        <strong className="text-slate-300">{r.provider_email}</strong>
-                        {r.error
-                          ? <span className="text-amber-400"> — {r.error}</span>
-                          : <> — {r.count} {r.count === 1 ? 'opportunity' : 'opportunities'}{r.emailsScanned ? ` (${r.emailsScanned} emails scanned)` : ''}</>
-                        }
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
+        <div role="status" className="mb-6 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-sm font-medium text-emerald-950">
+          <Loader2 aria-hidden className="size-5 shrink-0 animate-spin" />
+          {SCAN_COPY[scanCopyIdx % SCAN_COPY.length]}
+        </div>
+      )}
+      {!detectingFromInbox && scanSummary.length > 0 && (
+        <div role="status" className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-700">
+          <p className="font-semibold">
+            {scanSummary.every(row => row.error) ? 'Couldn’t scan your inboxes.'
+              : detectedSubs.length ? 'Review your new subscriptions below.' : 'No new subscriptions to review.'}
+          </p>
+          <ul className="mt-2 space-y-1">
+            {scanSummary.map(row => (
+              <li key={row.provider_email} className="break-words">
+                {row.provider_email} · {row.error
+                  ? <span className="text-amber-800">Scan failed. <Link className="underline" href="/dashboard/profile?tab=accounts">Check email access</Link></span>
+                  : <>{row.count} {row.count === 1 ? 'finding' : 'findings'}{row.emailsScanned ? ` in ${row.emailsScanned} emails` : ''}</>}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -2089,12 +1555,12 @@ export default function SubscriptionsPage() {
         if (reviewCount === 0) return null;
         return (
           <div className="bg-amber-100 border border-amber-300 rounded-2xl p-5 mb-8">
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
                 <div>
                   <h2 className="text-slate-900 font-semibold">{reviewCount} subscription{reviewCount > 1 ? 's' : ''} need{reviewCount === 1 ? 's' : ''} your review</h2>
-                  <p className="text-slate-600 text-sm">Auto-detected from your bank transactions. Confirm they&apos;re yours or dismiss.</p>
+                  <p className="text-slate-600 text-sm">Confirm the details of these subscriptions or dismiss them.</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -2113,9 +1579,11 @@ export default function SubscriptionsPage() {
                       const supabase = createClient();
                       const { data: { user } } = await supabase.auth.getUser();
                       if (!user) return;
-                      await supabase.rpc('confirm_all_subscriptions', { p_user_id: user.id });
+                      const { error } = await supabase.rpc('confirm_all_subscriptions', { p_user_id: user.id });
+                      if (error) throw error;
                       await fetchSubscriptions();
                     } catch (err) {
+                      setChangeError('Couldn’t confirm all subscriptions. Try again.');
                       console.error('Failed to confirm all:', err);
                     }
                   }}
@@ -2129,38 +1597,35 @@ export default function SubscriptionsPage() {
         );
       })()}
 
-      {/* Summary — monthly totals from get_subscription_total() RPC;
-          active-count computed locally via countActiveSubscriptions so
-          every page agrees on "how many subs are active". */}
-      {rpcTotals && (
+      {totals && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
           <div className="bg-white backdrop-blur-sm border border-slate-200/50 rounded-2xl shadow-[--shadow-card] p-5">
             <p className="text-slate-600 text-xs mb-1">Subscriptions & Bills</p>
-            <h3 className="text-2xl font-bold text-slate-900">{formatGBP(rpcTotals.subscriptions_monthly)}<span className="text-sm text-slate-500 font-normal">/mo</span></h3>
-            <p className="text-slate-500 text-xs mt-1">{countActiveSubscriptions(subscriptions)} active</p>
+            <h3 className="text-2xl font-bold text-slate-900">{formatGBP(totals.subscriptions_monthly)}<span className="text-sm text-slate-500 font-normal">/mo</span></h3>
+            <p className="text-slate-500 text-xs mt-1">{totals.subscriptions_count} active</p>
           </div>
 
           <div className="bg-white backdrop-blur-sm border border-slate-200/50 rounded-2xl shadow-[--shadow-card] p-5">
             <p className="text-slate-600 text-xs mb-1">Mortgages & Loans</p>
-            <h3 className="text-xl font-bold text-slate-600">{formatGBP(rpcTotals.mortgages_monthly + rpcTotals.loans_monthly)}<span className="text-sm text-slate-500 font-normal">/mo</span></h3>
-            <p className="text-slate-500 text-xs mt-1">{rpcTotals.mortgages_count + rpcTotals.loans_count} active</p>
+            <h3 className="text-xl font-bold text-slate-600">{formatGBP(totals.mortgages_monthly + totals.loans_monthly)}<span className="text-sm text-slate-500 font-normal">/mo</span></h3>
+            <p className="text-slate-500 text-xs mt-1">{totals.mortgages_count + totals.loans_count} active</p>
           </div>
 
           <div className="bg-white backdrop-blur-sm border border-slate-200/50 rounded-2xl shadow-[--shadow-card] p-5">
             <p className="text-slate-600 text-xs mb-1">Council Tax</p>
-            <h3 className="text-xl font-bold text-slate-600">{formatGBP(rpcTotals.council_tax_monthly)}<span className="text-sm text-slate-500 font-normal">/mo</span></h3>
-            <p className="text-slate-500 text-xs mt-1">{rpcTotals.council_tax_count} active</p>
+            <h3 className="text-xl font-bold text-slate-600">{formatGBP(totals.council_tax_monthly)}<span className="text-sm text-slate-500 font-normal">/mo</span></h3>
+            <p className="text-slate-500 text-xs mt-1">{totals.council_tax_count} active</p>
           </div>
 
           <div className="bg-white backdrop-blur-sm border border-slate-200/50 rounded-2xl shadow-[--shadow-card] p-5">
             <p className="text-slate-600 text-xs mb-1">Total All Commitments</p>
-            <h3 className="text-2xl font-bold text-slate-900">{formatGBP(rpcTotals.monthly_total)}<span className="text-sm text-slate-500 font-normal">/mo</span></h3>
-            <p className="text-slate-500 text-xs mt-1">{formatGBP(rpcTotals.monthly_total * 12)}/year · {countActiveSubscriptions(subscriptions) + rpcTotals.mortgages_count + rpcTotals.loans_count + rpcTotals.council_tax_count} tracked</p>
+            <h3 className="text-2xl font-bold text-slate-900">{formatGBP(totals.monthly_total)}<span className="text-sm text-slate-500 font-normal">/mo</span></h3>
+            <p className="text-slate-500 text-xs mt-1">{formatGBP(totals.monthly_total * 12)}/year · {totals.subscriptions_count + totals.mortgages_count + totals.loans_count + totals.council_tax_count} tracked</p>
           </div>
         </div>
       )}
 
-      {/* Rows the bank detector judged to be one-off payments. Hidden by
+      {/* Rows classified as one-off payments. Hidden by
           default, never deleted; this toggle lets the user check them. */}
       {systemHiddenCount > 0 && (
         <div className="flex flex-wrap items-center gap-2 mb-3 text-xs text-slate-600">
@@ -2253,14 +1718,16 @@ export default function SubscriptionsPage() {
               Deselect
             </button>
             <button
-              onClick={handleBulkDelete}
+              disabled={bulkSaving}
+              onClick={() => changeSelected('remove')}
               className="flex items-center gap-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 px-4 py-2 rounded-lg text-sm transition-all font-medium"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Remove
             </button>
             <button
-              onClick={handleBulkMarkCancelled}
+              disabled={bulkSaving}
+              onClick={() => changeSelected('cancel')}
               className="flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-600 px-4 py-2 rounded-lg text-sm transition-all font-medium"
             >
               <CheckCircle className="h-3.5 w-3.5" />
@@ -2281,7 +1748,7 @@ export default function SubscriptionsPage() {
             </button>
             <button
               onClick={handleBulkCancel}
-              disabled={bulkGenerating}
+              disabled={bulkGenerating || bulkSaving}
               className="flex items-center gap-1.5 cta font-semibold px-4 py-2.5 rounded-lg text-sm transition-all disabled:opacity-50"
             >
               {bulkGenerating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
@@ -2320,7 +1787,7 @@ export default function SubscriptionsPage() {
                     const sorted = [...group].sort((a, b) => rankForKeep(b) - rankForKeep(a) || b.amount - a.amount);
                     const keep = sorted[0];
                     const remove = sorted.slice(1);
-                    const groupKey = `${cleanMerchantName(group[0].provider_name).toLowerCase()}|${group[0].category}`;
+                    const groupKey = duplicateKey(group[0]);
                     const overrideAmt = groupAmountOverrides[groupKey] ?? String(keep.amount);
                     return (
                       <div key={groupKey} className="bg-white/80 border border-slate-200/50 rounded-lg p-3">
@@ -2360,14 +1827,14 @@ export default function SubscriptionsPage() {
                               />
                               <span className="text-slate-500">/{keep.billing_cycle}</span>
                             </span>
-                            {keep.source && <span className="text-slate-500">({keep.source})</span>}
+                            {keep.source && <span className="text-slate-500">({sourceLabel(keep.source)})</span>}
                           </div>
                           {remove.map(r => (
                             <div key={r.id} className="flex items-center gap-2 text-xs">
                               <span className="w-14 text-red-400 font-medium shrink-0">Remove:</span>
                               <span className="text-slate-600 line-through">{r.provider_name}</span>
                               <span className="text-slate-500">— £{r.amount}/{r.billing_cycle}</span>
-                              {r.source && <span className="text-slate-500">({r.source})</span>}
+                              {r.source && <span className="text-slate-500">({sourceLabel(r.source)})</span>}
                             </div>
                           ))}
                         </div>
@@ -2377,7 +1844,9 @@ export default function SubscriptionsPage() {
 
                   {activeDuplicateGroups.length > 1 && (
                     <button
-                      onClick={() => handleMergeDuplicates()}
+                      onClick={() => {
+                        if (window.confirm('Merge every group shown? Only the subscription marked Keep will remain in each group.')) void handleMergeDuplicates();
+                      }}
                       disabled={mergingDuplicates}
                       className="w-full bg-orange-500 hover:bg-orange-700 text-slate-900 px-4 py-2 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50"
                     >
@@ -2390,19 +1859,19 @@ export default function SubscriptionsPage() {
           )}
           {hiddenFinanceCount > 0 && (
             <div className="bg-white/50 border border-slate-200/30 rounded-lg px-4 py-3 mb-4 flex items-center justify-between">
-              <p className="text-slate-500 text-xs">{hiddenFinanceCount} loan/mortgage/credit card payment{hiddenFinanceCount !== 1 ? 's' : ''} hidden. These are tracked in your <a href="/dashboard/money-hub" className="text-emerald-600 hover:text-emerald-500">Money Hub</a>.</p>
+              <p className="text-slate-500 text-xs">{hiddenFinanceCount} loan/mortgage/credit card payment{hiddenFinanceCount !== 1 ? 's' : ''} excluded from the recurring subscription list.</p>
             </div>
           )}
 
           {displaySubscriptions.length === 0 ? (
             <div className="bg-white backdrop-blur-sm border border-slate-200/50 rounded-2xl shadow-[--shadow-card] p-12 text-center">
               <CreditCard className="h-16 w-16 text-slate-600 mx-auto mb-4" />
-              <p className="text-slate-600 mb-4">No subscriptions tracked yet</p>
+              <p className="text-slate-600 mb-4">{archivedFilter === 'archived' ? 'No matching archived subscriptions' : filterCategory === 'All' ? 'No subscriptions tracked yet' : 'No matching subscriptions'}</p>
               <button
                 onClick={() => setShowAddForm(true)}
                 className="cta font-semibold px-6 py-3 rounded-lg transition-all"
               >
-                Add your first subscription
+                {subscriptions.length ? 'Add a subscription' : 'Add your first subscription'}
               </button>
             </div>
           ) : (
@@ -2461,7 +1930,7 @@ export default function SubscriptionsPage() {
                         )}
                         <h3 className="text-lg font-semibold text-slate-900">{normaliseProviderName(sub.provider_name)}</h3>
                         {getStatusBadge(sub.status)}
-                        {getSourceBadges(sub.source)}
+                        <span className="text-xs text-slate-500">{sourceLabel(sub.source)}</span>
                         {sub.needs_review && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-200 text-amber-600 border border-amber-300">
                             Needs review
@@ -2482,9 +1951,6 @@ export default function SubscriptionsPage() {
                           </button>
                           {inlineRecatSub === sub.id && (
                             <>
-                              {/* Backdrop only on mobile — the sheet is fixed,
-                                  so no ancestor overflow can clip it. Matches
-                                  the pattern in money-hub/transactions. */}
                               <div
                                 className="fixed inset-0 z-[60] bg-slate-900/30 sm:bg-transparent"
                                 onClick={() => setInlineRecatSub(null)}
@@ -2567,12 +2033,6 @@ export default function SubscriptionsPage() {
                         </div>
                       )}
                     </div>
-                    {sub.source === 'bank' && (
-                      <p className="text-xs text-slate-500 mt-1 truncate max-w-md" title={sub.bank_description || ''}>
-                        <Building2 className="h-3 w-3 inline mr-1" />
-                        {sub.bank_description || 'Detected from bank account'}
-                      </p>
-                    )}
                     {sub.source === 'manual' && (
                       <p className="text-xs text-slate-500 mt-1">
                         <Pencil className="h-3 w-3 inline mr-1" />Added manually
@@ -2636,7 +2096,7 @@ export default function SubscriptionsPage() {
 
               {isHiddenBySystem(sub) && sub.status === 'active' && (
                 <p className="mt-4 text-xs text-slate-600">
-                  Hidden from your list: your bank history shows this as a one-off or irregular payment, not a regular one.
+                  This item is hidden because it appears to be a one-off or irregular payment.
                   Press &quot;This Is Mine&quot; to keep tracking it.
                 </p>
               )}
@@ -2663,7 +2123,7 @@ export default function SubscriptionsPage() {
                       fetch(`/api/subscriptions/${sub.id}`, {
                         method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ status: 'flagged', needs_review: false, notes: 'User does not recognise this transaction' }),
+                        body: JSON.stringify({ status: 'flagged', needs_review: false, notes: 'User does not recognise this bill' }),
                       }).then(() => fetchSubscriptions());
                     }}
                     className="flex items-center gap-2 bg-red-500/20 hover:bg-red-500/30 text-red-400 px-4 py-2 rounded-lg text-sm transition-all border border-red-500/30"
@@ -2715,7 +2175,6 @@ export default function SubscriptionsPage() {
                         Find Better Deal
                       </a>
                     )}
-                    {/* "I don't recognise this" only for confirmed bank-sourced subs that haven't been reviewed */}
 
                   </div>
                 )}
@@ -2875,19 +2334,19 @@ export default function SubscriptionsPage() {
                         });
                         setSelectedSub({ ...selectedSub, status: 'pending_cancellation' });
                         await fetchSubscriptions();
-                        setBankToast(
+                        setChangeToast(
                           data.watchdog_link_created
                             ? "Marked as sent. We'll track the reply in Disputes."
                             : "Marked as sent. Check Disputes for the reply.",
                         );
-                        setTimeout(() => setBankToast(null), 5000);
+                        setTimeout(() => setChangeToast(null), 5000);
                       } else {
-                        setBankToast('Failed to update — try again');
-                        setTimeout(() => setBankToast(null), 5000);
+                        setChangeToast('Failed to update — try again');
+                        setTimeout(() => setChangeToast(null), 5000);
                       }
                     } catch {
-                      setBankToast('Failed to update — try again');
-                      setTimeout(() => setBankToast(null), 5000);
+                      setChangeToast('Failed to update — try again');
+                      setTimeout(() => setChangeToast(null), 5000);
                     }
                   }}
                   className="w-full flex items-center justify-center gap-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 border border-emerald-500/30 py-3 rounded-lg transition-all font-medium"
@@ -3071,7 +2530,7 @@ export default function SubscriptionsPage() {
                 </div>
 
                 <div className="bg-white rounded-xl p-4 border border-slate-200/50 mb-5">
-                  <p className="text-sm text-slate-600 mb-3">Banks often show unfamiliar merchant names on statements. Common examples:</p>
+                  <p className="text-sm text-slate-600 mb-3">A provider may use a different name on a receipt or statement.</p>
                   <div className="space-y-1.5 text-xs font-mono">
                     {[
                       ['CRV*GOOGLE', 'Google subscription (e.g. Google One, YouTube)'],
@@ -3087,12 +2546,6 @@ export default function SubscriptionsPage() {
                       </div>
                     ))}
                   </div>
-                  {unrecognisedSub.bank_description && (
-                    <div className="mt-3 pt-3 border-t border-slate-200/50">
-                      <p className="text-xs text-slate-500">Bank description for this payment:</p>
-                      <p className="text-sm text-slate-900 font-mono mt-0.5">{unrecognisedSub.bank_description}</p>
-                    </div>
-                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -3109,7 +2562,7 @@ export default function SubscriptionsPage() {
                         `/dashboard/complaints?new=1` +
                         `&company=${encodeURIComponent(unrecognisedSub.provider_name)}` +
                         `&type=complaint` +
-                        `&issue=${encodeURIComponent(`Unrecognised payment of ${formatGBP(unrecognisedSub.amount)} appearing on my bank statement as "${unrecognisedSub.bank_description || unrecognisedSub.provider_name}". I do not recognise this charge.`)}` +
+                        `&issue=${encodeURIComponent(`Unrecognised payment of ${formatGBP(unrecognisedSub.amount)} appearing on my statement as "${unrecognisedSub.provider_name}". I do not recognise this charge.`)}` +
                         `&amount=${unrecognisedSub.amount}` +
                         `&outcome=${encodeURIComponent('Full refund of the unrecognised charge')}`
                       );
@@ -3135,7 +2588,7 @@ export default function SubscriptionsPage() {
                     </div>
                     <div>
                       <h2 style={{fontSize:18,fontWeight:700,letterSpacing:"-.01em",margin:"0 0 10px"}}>Reporting a fraudulent payment</h2>
-                      <p className="text-slate-600 text-sm">{formatGBP(unrecognisedSub.amount)} &middot; {unrecognisedSub.bank_description || unrecognisedSub.provider_name}</p>
+                      <p className="text-slate-600 text-sm">{formatGBP(unrecognisedSub.amount)} &middot; {unrecognisedSub.provider_name}</p>
                     </div>
                   </div>
                   <button onClick={() => setUnrecognisedSub(null)} aria-label="Close" className="text-slate-600 hover:text-slate-900 inline-flex items-center justify-center h-11 w-11 shrink-0 rounded-lg hover:bg-slate-100 active:bg-slate-200 transition-colors">
@@ -3145,8 +2598,8 @@ export default function SubscriptionsPage() {
 
                 <div className="space-y-3 mb-5">
                   <div className="bg-red-500/5 border border-red-500/20 rounded-xl p-4">
-                    <p className="text-sm font-semibold text-slate-900 mb-1">1. Contact your bank immediately</p>
-                    <p className="text-sm text-slate-600">Call the fraud team using the number on the back of your card or in your banking app. Tell them the payment is unauthorised and ask them to block further transactions from this merchant. They must investigate within 15 business days under the Payment Services Regulations 2017.</p>
+                    <p className="text-sm font-semibold text-slate-900 mb-1">1. Contact your payment provider immediately</p>
+                    <p className="text-sm text-slate-600">Call the fraud team using the number on your card or in the official app. Explain which payment you don’t recognise and ask how to stop further charges.</p>
                   </div>
                   <div className="card">
                     <p className="text-sm font-semibold text-slate-900 mb-2">2. Report to Action Fraud</p>
@@ -3165,7 +2618,7 @@ export default function SubscriptionsPage() {
                     <p className="text-sm font-semibold text-slate-900 mb-1">3. Your rights</p>
                     <div className="space-y-2 text-sm text-slate-600">
                       <p><span className="text-slate-900 font-medium">Credit card:</span> Section 75 of the Consumer Credit Act 1974 gives you the right to claim a refund from your card provider for purchases between £100 and £30,000 where the merchant fails to deliver or commits fraud.</p>
-                      <p><span className="text-slate-900 font-medium">Debit card:</span> Ask your bank about chargeback rights. Under Visa/Mastercard rules your bank can reverse the transaction within 120 days.</p>
+                      <p><span className="text-slate-900 font-medium">Debit card:</span> Ask your card provider about chargeback options and deadlines.</p>
                     </div>
                   </div>
                 </div>
@@ -3192,547 +2645,540 @@ export default function SubscriptionsPage() {
 
       {/* Edit subscription modal */}
       {editSub && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="card p-8 w-full max-w-lg max-h-[90vh] overflow-y-auto custom-scrollbar">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-2xl font-bold text-slate-900">Edit Subscription</h2>
-              <button onClick={() => setEditSub(null)} className="text-slate-600 hover:text-slate-900 transition-all">
-                <X className="h-6 w-6" />
-              </button>
+        <BillDialog title="Edit subscription" saving={savingEdit} onDismiss={() => { setEditSub(null); setChangeError(null); }}>
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            <div>
+              <label htmlFor="provider_name_edit" className="block text-sm font-medium text-slate-600 mb-2">Provider Name *</label>
+              <input id="provider_name_edit"
+                type="text"
+                pattern=".*\S.*"
+                required
+                value={editForm.provider_name}
+                onChange={(e) => setEditForm({ ...editForm, provider_name: e.target.value })}
+                className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
             </div>
 
-            <form onSubmit={handleSaveEdit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-600 mb-2">Provider Name *</label>
-                <input
-                  type="text"
+                <label htmlFor="amount_edit" className="block text-sm font-medium text-slate-600 mb-2">Amount (£) *</label>
+                <input id="amount_edit"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="999999"
                   required
-                  value={editForm.provider_name}
-                  onChange={(e) => setEditForm({ ...editForm, provider_name: e.target.value })}
-                  className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                  value={editForm.amount}
+                  onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                  placeholder="9.99"
                 />
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-2">Amount (£) *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="999999"
-                    required
-                    value={editForm.amount}
-                    onChange={(e) => setEditForm({ ...editForm, amount: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                    placeholder="9.99"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-2">Billing Cycle *</label>
-                  <select
-                    value={editForm.billing_cycle}
-                    onChange={(e) => setEditForm({ ...editForm, billing_cycle: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                  >
-                    {BILLING_CYCLES.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-2">Category</label>
-                  <select
-                    value={editForm.category}
-                    onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                  >
-                    {!SORTED_CATEGORIES.some((c) => c.value === editForm.category) && editForm.category && (
-                      <option key={editForm.category} value={editForm.category}>{getCategoryLabel(editForm.category)}</option>
-                    )}
-                    {SORTED_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-2">Next Billing Date</label>
-                  <input
-                    type="date"
-                    value={editForm.next_billing_date}
-                    onChange={(e) => setEditForm({ ...editForm, next_billing_date: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-              </div>
-
               <div>
-                <label className="block text-sm font-medium text-slate-600 mb-2">Support Email</label>
-                <input
-                  type="email"
-                  value={editForm.account_email}
-                  onChange={(e) => setEditForm({ ...editForm, account_email: e.target.value })}
-                  className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  placeholder="support@provider.com"
+                <label htmlFor="billing_cycle_edit" className="block text-sm font-medium text-slate-600 mb-2">Billing Cycle *</label>
+                <select id="billing_cycle_edit"
+                  value={editForm.billing_cycle}
+                  onChange={(e) => setEditForm({ ...editForm, billing_cycle: e.target.value })}
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                >
+                  {BILLING_CYCLES.map((c) => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="category_edit" className="block text-sm font-medium text-slate-600 mb-2">Category</label>
+                <select id="category_edit"
+                  value={editForm.category}
+                  onChange={(e) => setEditForm({ ...editForm, category: e.target.value })}
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                >
+                  {!SORTED_CATEGORIES.some((c) => c.value === editForm.category) && editForm.category && (
+                    <option key={editForm.category} value={editForm.category}>{getCategoryLabel(editForm.category)}</option>
+                  )}
+                  {SORTED_CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="next_billing_date_edit" className="block text-sm font-medium text-slate-600 mb-2">Next Billing Date</label>
+                <input id="next_billing_date_edit"
+                  type="date"
+                  value={editForm.next_billing_date}
+                  onChange={(e) => setEditForm({ ...editForm, next_billing_date: e.target.value })}
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
                 />
               </div>
+            </div>
 
-              {/* Contract Details Section */}
-              <details className="border border-slate-200/50 rounded-lg" open={!!editForm.contract_end_date}>
-                <summary className="px-4 py-3 text-sm font-medium text-slate-600 cursor-pointer hover:text-slate-900 flex items-center gap-2">
-                  <FileText className="h-4 w-4" />
-                  Contract Details
-                  <span className="text-xs text-slate-500 font-normal">(enables end-of-contract alerts)</span>
-                </summary>
-                <div className="px-4 pb-4 space-y-4">
-                  {/* Contract End Date — THE KEY FIELD */}
+            <div>
+              <label htmlFor="account_email_edit" className="block text-sm font-medium text-slate-600 mb-2">Support Email</label>
+              <input id="account_email_edit"
+                type="email"
+                value={editForm.account_email}
+                onChange={(e) => setEditForm({ ...editForm, account_email: e.target.value })}
+                className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                placeholder="support@provider.com"
+              />
+            </div>
+
+            {/* Contract Details Section */}
+            <details className="border border-slate-200/50 rounded-lg" open={!!editForm.contract_end_date}>
+              <summary className="px-4 py-3 text-sm font-medium text-slate-600 cursor-pointer hover:text-slate-900 flex items-center gap-2">
+                <FileText className="h-4 w-4" />
+                Contract Details
+                <span className="text-xs text-slate-500 font-normal">(enables end-of-contract alerts)</span>
+              </summary>
+              <div className="px-4 pb-4 space-y-4">
+                {/* Contract End Date — THE KEY FIELD */}
+                <div>
+                  <label htmlFor="contract_end_date_edit" className="block text-sm font-medium text-slate-600 mb-2">Contract End Date</label>
+                  <input id="contract_end_date_edit"
+                    type="date"
+                    value={editForm.contract_end_date}
+                    onChange={(e) => setEditForm({ ...editForm, contract_end_date: e.target.value })}
+                    className="w-full px-4 py-3 bg-white border border-emerald-500/30 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                  />
+                  <p className="text-xs text-slate-500 mt-1">We&apos;ll alert you before this date so you can switch to a better deal</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-2">Contract End Date</label>
-                    <input
+                    <label htmlFor="contract_start_date_edit" className="block text-sm font-medium text-slate-600 mb-2">Contract Start Date</label>
+                    <input id="contract_start_date_edit"
                       type="date"
-                      value={editForm.contract_end_date}
-                      onChange={(e) => setEditForm({ ...editForm, contract_end_date: e.target.value })}
-                      className="w-full px-4 py-3 bg-white border border-emerald-500/30 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                    />
-                    <p className="text-xs text-slate-500 mt-1">We&apos;ll alert you before this date so you can switch to a better deal</p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Contract Start Date</label>
-                      <input
-                        type="date"
-                        value={editForm.contract_start_date}
-                        onChange={(e) => setEditForm({ ...editForm, contract_start_date: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Contract Length</label>
-                      <select
-                        value={editForm.contract_term_months}
-                        onChange={(e) => setEditForm({ ...editForm, contract_term_months: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="">Not sure</option>
-                        <option value="1">1 month (rolling)</option>
-                        <option value="12">12 months</option>
-                        <option value="18">18 months</option>
-                        <option value="24">24 months</option>
-                        <option value="36">36 months</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Contract Type</label>
-                      <select
-                        value={editForm.contract_type}
-                        onChange={(e) => setEditForm({ ...editForm, contract_type: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="">Select...</option>
-                        {CONTRACT_TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Provider Type</label>
-                      <select
-                        value={editForm.provider_type}
-                        onChange={(e) => setEditForm({ ...editForm, provider_type: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="">Select...</option>
-                        {PROVIDER_TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Current Tariff */}
-                  <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-2">Current Plan/Tariff Name</label>
-                    <input
-                      type="text"
-                      value={editForm.current_tariff}
-                      onChange={(e) => setEditForm({ ...editForm, current_tariff: e.target.value })}
-                      className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                      placeholder="e.g. Sky Superfast 80Mbps"
+                      value={editForm.contract_start_date}
+                      onChange={(e) => setEditForm({ ...editForm, contract_start_date: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
-
-                  {/* Early Exit Fee */}
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-2">Early Exit Fee</label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-3.5 text-slate-500">£</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={editForm.early_exit_fee}
-                        onChange={(e) => setEditForm({ ...editForm, early_exit_fee: e.target.value })}
-                        className="w-full pl-7 px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                        placeholder="0.00"
-                      />
-                    </div>
+                    <label htmlFor="contract_term_months_edit" className="block text-sm font-medium text-slate-600 mb-2">Contract Length</label>
+                    <select id="contract_term_months_edit"
+                      value={editForm.contract_term_months}
+                      onChange={(e) => setEditForm({ ...editForm, contract_term_months: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="">Not sure</option>
+                      <option value="1">1 month (rolling)</option>
+                      <option value="12">12 months</option>
+                      <option value="18">18 months</option>
+                      <option value="24">24 months</option>
+                      <option value="36">36 months</option>
+                    </select>
                   </div>
+                </div>
 
-                  {/* Auto-renews */}
-                  <div className="flex items-center justify-between py-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="contract_type_edit" className="block text-sm font-medium text-slate-600 mb-2">Contract Type</label>
+                    <select id="contract_type_edit"
+                      value={editForm.contract_type}
+                      onChange={(e) => setEditForm({ ...editForm, contract_type: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="">Select...</option>
+                      {CONTRACT_TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="provider_type_edit" className="block text-sm font-medium text-slate-600 mb-2">Provider Type</label>
+                    <select id="provider_type_edit"
+                      value={editForm.provider_type}
+                      onChange={(e) => setEditForm({ ...editForm, provider_type: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="">Select...</option>
+                      {PROVIDER_TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Current Tariff */}
+                <div>
+                  <label htmlFor="current_tariff_edit" className="block text-sm font-medium text-slate-600 mb-2">Current Plan/Tariff Name</label>
+                  <input id="current_tariff_edit"
+                    type="text"
+                    value={editForm.current_tariff}
+                    onChange={(e) => setEditForm({ ...editForm, current_tariff: e.target.value })}
+                    className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                    placeholder="e.g. Sky Superfast 80Mbps"
+                  />
+                </div>
+
+                {/* Early Exit Fee */}
+                <div>
+                  <label htmlFor="early_exit_fee_edit" className="block text-sm font-medium text-slate-600 mb-2">Early Exit Fee</label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-3.5 text-slate-500">£</span>
+                    <input id="early_exit_fee_edit"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={editForm.early_exit_fee}
+                      onChange={(e) => setEditForm({ ...editForm, early_exit_fee: e.target.value })}
+                      className="w-full pl-7 px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                      placeholder="0.00"
+                    />
+                  </div>
+                </div>
+
+                {/* Auto-renews */}
+                <div className="flex items-center justify-between py-2">
+                  <div>
+                    <label htmlFor="auto_renews_edit" className="text-sm font-medium text-slate-600">Auto-renews?</label>
+                    <p className="text-xs text-slate-500">Check your agreement for renewal terms</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    id="auto_renews_edit"
+                    checked={editForm.auto_renews}
+                    onChange={(e) => setEditForm({ ...editForm, auto_renews: e.target.checked })}
+                    className="w-5 h-5 rounded border-slate-200/50 bg-white text-emerald-600 focus:ring-emerald-500"
+                  />
+                </div>
+
+                {/* Alert preferences */}
+                <div className="border-t border-slate-200/50 pt-3 space-y-3">
+                  <div className="flex items-center justify-between">
                     <div>
-                      <label className="text-sm font-medium text-slate-600">Auto-renews?</label>
-                      <p className="text-xs text-slate-500">Most UK contracts auto-renew at a higher rate</p>
+                      <label htmlFor="alerts_enabled_edit" className="text-sm font-medium text-slate-600">Contract end alerts</label>
+                      <p className="text-xs text-slate-500">Email me before this contract ends</p>
                     </div>
                     <input
                       type="checkbox"
-                      id="auto_renews_edit"
-                      checked={editForm.auto_renews}
-                      onChange={(e) => setEditForm({ ...editForm, auto_renews: e.target.checked })}
+                      id="alerts_enabled_edit"
+                      checked={editForm.alerts_enabled}
+                      onChange={(e) => setEditForm({ ...editForm, alerts_enabled: e.target.checked })}
                       className="w-5 h-5 rounded border-slate-200/50 bg-white text-emerald-600 focus:ring-emerald-500"
                     />
                   </div>
-
-                  {/* Alert preferences */}
-                  <div className="border-t border-slate-200/50 pt-3 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <label className="text-sm font-medium text-slate-600">Contract end alerts</label>
-                        <p className="text-xs text-slate-500">Email me before this contract ends</p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        id="alerts_enabled_edit"
-                        checked={editForm.alerts_enabled}
-                        onChange={(e) => setEditForm({ ...editForm, alerts_enabled: e.target.checked })}
-                        className="w-5 h-5 rounded border-slate-200/50 bg-white text-emerald-600 focus:ring-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Alert me this many days before</label>
-                      <select
-                        value={editForm.alert_before_days}
-                        onChange={(e) => setEditForm({ ...editForm, alert_before_days: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="14">14 days</option>
-                        <option value="30">30 days (recommended)</option>
-                        <option value="60">60 days</option>
-                      </select>
-                    </div>
+                  <div>
+                    <label htmlFor="alert_before_days_edit" className="block text-sm font-medium text-slate-600 mb-2">Alert me this many days before</label>
+                    <select id="alert_before_days_edit"
+                      value={editForm.alert_before_days}
+                      onChange={(e) => setEditForm({ ...editForm, alert_before_days: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="14">14 days</option>
+                      <option value="30">30 days (recommended)</option>
+                      <option value="60">60 days</option>
+                    </select>
                   </div>
-
-                  {/* Upload bill shortcut */}
-                  <button
-                    type="button"
-                    onClick={() => { setEditSub(null); setBillUploadSubId(editSub.id); }}
-                    className="w-full flex items-center justify-center gap-2 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 py-2.5 rounded-lg transition-all text-sm border border-purple-500/20"
-                  >
-                    <Upload className="h-4 w-4" /> Upload a bill to auto-fill contract dates
-                  </button>
                 </div>
-              </details>
 
-              <button
-                type="submit"
-                disabled={savingEdit}
-                className="w-full cta font-semibold py-4 rounded-lg transition-all flex items-center justify-center gap-2"
-              >
-                {savingEdit ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Save Changes'}
-              </button>
-            </form>
-          </div>
-        </div>
+                {/* Upload bill shortcut */}
+                <button
+                  type="button"
+                  onClick={() => { setEditSub(null); setBillUploadSubId(editSub.id); }}
+                  className="w-full flex items-center justify-center gap-2 bg-purple-500/10 hover:bg-purple-500/20 text-purple-800 py-2.5 rounded-lg transition-all text-sm border border-purple-500/20"
+                >
+                  <Upload className="h-4 w-4" /> Upload a bill to auto-fill contract dates
+                </button>
+              </div>
+            </details>
+
+            {changeError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{changeError}</p>}
+            <button
+              aria-label="Save changes"
+              type="submit"
+              disabled={savingEdit}
+              className="w-full cta font-semibold py-4 rounded-lg transition-all flex items-center justify-center gap-2"
+            >
+              {savingEdit ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Save Changes'}
+            </button>
+          </form>
+        </BillDialog>
       )}
 
       {/* Add subscription modal */}
       {showAddForm && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="card p-8 w-full max-w-md max-h-[90vh] overflow-y-auto custom-scrollbar">
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-2xl font-bold text-slate-900">Add Subscription</h2>
-              <button
-                onClick={() => setShowAddForm(false)}
-                className="text-slate-600 hover:text-slate-900 transition-all"
-              >
-                <X className="h-6 w-6" />
-              </button>
+        <BillDialog
+          title="Add subscription"
+          saving={addingSubscription}
+          onDismiss={() => {
+            setAddOrigin(null);
+            setShowAddForm(false);
+            setChangeError(null);
+            if (addOrigin || newSub.source === 'email') setNewSub(prev => ({ ...prev, source: 'manual', provider_name: '', amount: '', billing_cycle: 'monthly' }));
+          }}
+        >
+          <form onSubmit={handleAddSubscription} className="space-y-4">
+            <div>
+              <label htmlFor="provider_name_new" className="block text-sm font-medium text-slate-600 mb-2">
+                Provider Name *
+              </label>
+              <input id="provider_name_new"
+                type="text"
+                pattern=".*\S.*"
+                required
+                maxLength={100}
+                value={newSub.provider_name}
+                onChange={(e) => setNewSub({ ...newSub, provider_name: e.target.value })}
+                className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                placeholder="e.g. Netflix, Adobe, Spotify"
+              />
             </div>
 
-            <form onSubmit={handleAddSubscription} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-600 mb-2">
-                  Provider Name *
+                <label htmlFor="amount_new" className="block text-sm font-medium text-slate-600 mb-2">
+                  Amount (£) *
                 </label>
-                <input
-                  type="text"
+                <input id="amount_new"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="10000"
                   required
-                  maxLength={100}
-                  value={newSub.provider_name}
-                  onChange={(e) => setNewSub({ ...newSub, provider_name: e.target.value })}
-                  className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  placeholder="e.g. Netflix, Adobe, Spotify"
+                  value={newSub.amount}
+                  onChange={(e) => setNewSub({ ...newSub, amount: e.target.value })}
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                  placeholder="9.99"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="billing_cycle_new" className="block text-sm font-medium text-slate-600 mb-2">
+                  Billing Cycle *
+                </label>
+                <select id="billing_cycle_new"
+                  value={newSub.billing_cycle}
+                  onChange={(e) => setNewSub({ ...newSub, billing_cycle: e.target.value })}
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                >
+                  {BILLING_CYCLES.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="category_new" className="block text-sm font-medium text-slate-600 mb-2">
+                  Category
+                </label>
+                <select id="category_new"
+                  value={newSub.category}
+                  onChange={(e) => setNewSub({ ...newSub, category: e.target.value })}
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                >
+                  {!SORTED_CATEGORIES.some((c) => c.value === newSub.category) && newSub.category && (
+                    <option key={newSub.category} value={newSub.category}>{getCategoryLabel(newSub.category)}</option>
+                  )}
+                  {SORTED_CATEGORIES.map((c) => (
+                    <option key={c.value} value={c.value}>{c.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="usage_frequency_new" className="block text-sm font-medium text-slate-600 mb-2">
+                  How often used?
+                </label>
+                <select id="usage_frequency_new"
+                  value={newSub.usage_frequency}
+                  onChange={(e) => setNewSub({ ...newSub, usage_frequency: e.target.value })}
+                  className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="never">Never</option>
+                  <option value="rarely">Rarely</option>
+                  <option value="sometimes">Sometimes</option>
+                  <option value="often">Often</option>
+                  <option value="daily">Daily</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="next_billing_date_new" className="block text-sm font-medium text-slate-600 mb-2">
+                Next Billing Date
+              </label>
+              <input id="next_billing_date_new"
+                type="date"
+                value={newSub.next_billing_date}
+                onChange={(e) => setNewSub({ ...newSub, next_billing_date: e.target.value })}
+                className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="account_email_new" className="block text-sm font-medium text-slate-600 mb-2">
+                Provider support email
+              </label>
+              <input id="account_email_new"
+                type="email"
+                value={newSub.account_email}
+                onChange={(e) => setNewSub({ ...newSub, account_email: e.target.value })}
+                className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                placeholder="support@provider.com"
+              />
+            </div>
+
+            {/* Contract Details Section */}
+            <details className="border border-slate-200/50 rounded-lg">
+              <summary className="px-4 py-3 text-sm font-medium text-slate-600 cursor-pointer hover:text-slate-900 flex items-center gap-2">
+                <FileText className="h-4 w-4" />
+                Contract Details
+                <span className="text-xs text-slate-500 font-normal">(enables end-of-contract alerts)</span>
+              </summary>
+              <div className="px-4 pb-4 space-y-4">
+                {/* Contract End Date — THE KEY FIELD */}
                 <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-2">
-                    Amount (£) *
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max="10000"
-                    required
-                    value={newSub.amount}
-                    onChange={(e) => setNewSub({ ...newSub, amount: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                    placeholder="9.99"
+                  <label htmlFor="contract_end_date_new" className="block text-sm font-medium text-slate-600 mb-2">Contract End Date</label>
+                  <input id="contract_end_date_new"
+                    type="date"
+                    value={newSub.contract_end_date}
+                    onChange={(e) => setNewSub({ ...newSub, contract_end_date: e.target.value })}
+                    className="w-full px-4 py-3 bg-white border border-emerald-500/30 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                  />
+                  <p className="text-xs text-slate-500 mt-1">We&apos;ll alert you before this date so you can switch to a better deal</p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="contract_start_date_new" className="block text-sm font-medium text-slate-600 mb-2">Contract Start Date</label>
+                    <input id="contract_start_date_new"
+                      type="date"
+                      value={newSub.contract_start_date}
+                      onChange={(e) => setNewSub({ ...newSub, contract_start_date: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="contract_term_months_new" className="block text-sm font-medium text-slate-600 mb-2">Contract Length</label>
+                    <select id="contract_term_months_new"
+                      value={newSub.contract_term_months}
+                      onChange={(e) => setNewSub({ ...newSub, contract_term_months: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="">Not sure</option>
+                      <option value="1">1 month (rolling)</option>
+                      <option value="12">12 months</option>
+                      <option value="18">18 months</option>
+                      <option value="24">24 months</option>
+                      <option value="36">36 months</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label htmlFor="contract_type_new" className="block text-sm font-medium text-slate-600 mb-2">Contract Type</label>
+                    <select id="contract_type_new"
+                      value={newSub.contract_type}
+                      onChange={(e) => setNewSub({ ...newSub, contract_type: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="">Select...</option>
+                      {CONTRACT_TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="provider_type_new" className="block text-sm font-medium text-slate-600 mb-2">Provider Type</label>
+                    <select id="provider_type_new"
+                      value={newSub.provider_type}
+                      onChange={(e) => setNewSub({ ...newSub, provider_type: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="">Select...</option>
+                      {PROVIDER_TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="current_tariff_new" className="block text-sm font-medium text-slate-600 mb-2">Current Plan/Tariff Name</label>
+                  <input id="current_tariff_new"
+                    type="text"
+                    value={newSub.current_tariff}
+                    onChange={(e) => setNewSub({ ...newSub, current_tariff: e.target.value })}
+                    className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                    placeholder="e.g. Sky Superfast 80Mbps"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-2">
-                    Billing Cycle *
-                  </label>
-                  <select
-                    value={newSub.billing_cycle}
-                    onChange={(e) => setNewSub({ ...newSub, billing_cycle: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                  >
-                    {BILLING_CYCLES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-2">
-                    Category
-                  </label>
-                  <select
-                    value={newSub.category}
-                    onChange={(e) => setNewSub({ ...newSub, category: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                  >
-                    {!SORTED_CATEGORIES.some((c) => c.value === newSub.category) && newSub.category && (
-                      <option key={newSub.category} value={newSub.category}>{getCategoryLabel(newSub.category)}</option>
-                    )}
-                    {SORTED_CATEGORIES.map((c) => (
-                      <option key={c.value} value={c.value}>{c.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-2">
-                    How often used?
-                  </label>
-                  <select
-                    value={newSub.usage_frequency}
-                    onChange={(e) => setNewSub({ ...newSub, usage_frequency: e.target.value })}
-                    className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="never">Never</option>
-                    <option value="rarely">Rarely</option>
-                    <option value="sometimes">Sometimes</option>
-                    <option value="often">Often</option>
-                    <option value="daily">Daily</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-600 mb-2">
-                  Next Billing Date
-                </label>
-                <input
-                  type="date"
-                  value={newSub.next_billing_date}
-                  onChange={(e) => setNewSub({ ...newSub, next_billing_date: e.target.value })}
-                  className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-slate-600 mb-2">
-                  Support Email (for mailto link)
-                </label>
-                <input
-                  type="email"
-                  value={newSub.account_email}
-                  onChange={(e) => setNewSub({ ...newSub, account_email: e.target.value })}
-                  className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  placeholder="support@provider.com"
-                />
-              </div>
-
-              {/* Contract Details Section */}
-              <details className="border border-slate-200/50 rounded-lg">
-                <summary className="px-4 py-3 text-sm font-medium text-slate-600 cursor-pointer hover:text-slate-900 flex items-center gap-2">
-                  <FileText className="h-4 w-4" />
-                  Contract Details
-                  <span className="text-xs text-slate-500 font-normal">(enables end-of-contract alerts)</span>
-                </summary>
-                <div className="px-4 pb-4 space-y-4">
-                  {/* Contract End Date — THE KEY FIELD */}
-                  <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-2">Contract End Date</label>
-                    <input
-                      type="date"
-                      value={newSub.contract_end_date}
-                      onChange={(e) => setNewSub({ ...newSub, contract_end_date: e.target.value })}
-                      className="w-full px-4 py-3 bg-white border border-emerald-500/30 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                    />
-                    <p className="text-xs text-slate-500 mt-1">We&apos;ll alert you before this date so you can switch to a better deal</p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Contract Start Date</label>
-                      <input
-                        type="date"
-                        value={newSub.contract_start_date}
-                        onChange={(e) => setNewSub({ ...newSub, contract_start_date: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Contract Length</label>
-                      <select
-                        value={newSub.contract_term_months}
-                        onChange={(e) => setNewSub({ ...newSub, contract_term_months: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="">Not sure</option>
-                        <option value="1">1 month (rolling)</option>
-                        <option value="12">12 months</option>
-                        <option value="18">18 months</option>
-                        <option value="24">24 months</option>
-                        <option value="36">36 months</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Contract Type</label>
-                      <select
-                        value={newSub.contract_type}
-                        onChange={(e) => setNewSub({ ...newSub, contract_type: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="">Select...</option>
-                        {CONTRACT_TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Provider Type</label>
-                      <select
-                        value={newSub.provider_type}
-                        onChange={(e) => setNewSub({ ...newSub, provider_type: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="">Select...</option>
-                        {PROVIDER_TYPES.map(t => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-2">Current Plan/Tariff Name</label>
-                    <input
-                      type="text"
-                      value={newSub.current_tariff}
-                      onChange={(e) => setNewSub({ ...newSub, current_tariff: e.target.value })}
-                      className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                      placeholder="e.g. Sky Superfast 80Mbps"
+                  <label htmlFor="early_exit_fee_new" className="block text-sm font-medium text-slate-600 mb-2">Early Exit Fee</label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-3.5 text-slate-500">£</span>
+                    <input id="early_exit_fee_new"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={newSub.early_exit_fee}
+                      onChange={(e) => setNewSub({ ...newSub, early_exit_fee: e.target.value })}
+                      className="w-full pl-7 px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                      placeholder="0.00"
                     />
                   </div>
+                </div>
 
+                <div className="flex items-center justify-between py-2">
                   <div>
-                    <label className="block text-sm font-medium text-slate-600 mb-2">Early Exit Fee</label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-3.5 text-slate-500">£</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={newSub.early_exit_fee}
-                        onChange={(e) => setNewSub({ ...newSub, early_exit_fee: e.target.value })}
-                        className="w-full pl-7 px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                        placeholder="0.00"
-                      />
-                    </div>
+                    <label htmlFor="auto_renews_new" className="text-sm font-medium text-slate-600">Auto-renews?</label>
+                    <p className="text-xs text-slate-500">Check your agreement for renewal terms</p>
                   </div>
+                  <input
+                    type="checkbox"
+                    id="auto_renews_new"
+                    checked={newSub.auto_renews}
+                    onChange={(e) => setNewSub({ ...newSub, auto_renews: e.target.checked })}
+                    className="w-5 h-5 rounded border-slate-200/50 bg-white text-emerald-600 focus:ring-emerald-500"
+                  />
+                </div>
 
-                  <div className="flex items-center justify-between py-2">
+                {/* Alert preferences */}
+                <div className="border-t border-slate-200/50 pt-3 space-y-3">
+                  <div className="flex items-center justify-between">
                     <div>
-                      <label className="text-sm font-medium text-slate-600">Auto-renews?</label>
-                      <p className="text-xs text-slate-500">Most UK contracts auto-renew at a higher rate</p>
+                      <label htmlFor="alerts_enabled_new" className="text-sm font-medium text-slate-600">Contract end alerts</label>
+                      <p className="text-xs text-slate-500">Email me before this contract ends</p>
                     </div>
                     <input
                       type="checkbox"
-                      id="auto_renews_new"
-                      checked={newSub.auto_renews}
-                      onChange={(e) => setNewSub({ ...newSub, auto_renews: e.target.checked })}
+                      id="alerts_enabled_new"
+                      checked={newSub.alerts_enabled}
+                      onChange={(e) => setNewSub({ ...newSub, alerts_enabled: e.target.checked })}
                       className="w-5 h-5 rounded border-slate-200/50 bg-white text-emerald-600 focus:ring-emerald-500"
                     />
                   </div>
-
-                  {/* Alert preferences */}
-                  <div className="border-t border-slate-200/50 pt-3 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <label className="text-sm font-medium text-slate-600">Contract end alerts</label>
-                        <p className="text-xs text-slate-500">Email me before this contract ends</p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        id="alerts_enabled_new"
-                        checked={newSub.alerts_enabled}
-                        onChange={(e) => setNewSub({ ...newSub, alerts_enabled: e.target.checked })}
-                        className="w-5 h-5 rounded border-slate-200/50 bg-white text-emerald-600 focus:ring-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-slate-600 mb-2">Alert me this many days before</label>
-                      <select
-                        value={newSub.alert_before_days}
-                        onChange={(e) => setNewSub({ ...newSub, alert_before_days: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border border-slate-200/50 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
-                      >
-                        <option value="14">14 days</option>
-                        <option value="30">30 days (recommended)</option>
-                        <option value="60">60 days</option>
-                      </select>
-                    </div>
+                  <div>
+                    <label htmlFor="alert_before_days_new" className="block text-sm font-medium text-slate-600 mb-2">Alert me this many days before</label>
+                    <select id="alert_before_days_new"
+                      value={newSub.alert_before_days}
+                      onChange={(e) => setNewSub({ ...newSub, alert_before_days: e.target.value })}
+                      className="w-full px-4 py-3 bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="14">14 days</option>
+                      <option value="30">30 days (recommended)</option>
+                      <option value="60">60 days</option>
+                    </select>
                   </div>
                 </div>
-              </details>
+              </div>
+            </details>
 
-              <button
-                type="submit"
-                disabled={addingSubscription}
-                className="w-full cta font-semibold py-4 rounded-lg transition-all flex items-center justify-center gap-2"
-              >
-                {addingSubscription ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <>
-                    <Plus className="h-5 w-5" />
-                    Add Subscription
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
-        </div>
+            {changeError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{changeError}</p>}
+            <button
+              aria-label="Add subscription"
+              type="submit"
+              disabled={addingSubscription}
+              className="w-full cta font-semibold py-4 rounded-lg transition-all flex items-center justify-center gap-2"
+            >
+              {addingSubscription ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : (
+                <>
+                  <Plus className="h-5 w-5" />
+                  Add Subscription
+                </>
+              )}
+            </button>
+          </form>
+        </BillDialog>
       )}
-      <BankPickerModal isOpen={showBankPicker} onClose={() => setShowBankPicker(false)} />
     </div>
   );
 }

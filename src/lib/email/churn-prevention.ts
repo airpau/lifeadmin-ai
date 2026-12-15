@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { resend, FROM_EMAIL, REPLY_TO } from '@/lib/resend';
 
 type ChurnEmailType = 'inactive_7d' | 'inactive_14d' | 'pre_renewal';
@@ -8,7 +9,18 @@ const SUBJECTS: Record<ChurnEmailType, string> = {
   pre_renewal: 'This month with Paybacker: here is what you saved',
 };
 
-function buildEmail(type: ChurnEmailType, name: string, data: Record<string, any>): string {
+interface ChurnEmailData {
+  activeSubscriptions?: number;
+  monthlySpend?: number;
+  expiringContracts?: number;
+  tier?: string;
+  totalSaved?: number;
+  renewalDate?: string;
+  lettersGenerated?: number;
+  subsTracked?: number;
+}
+
+function buildEmail(type: ChurnEmailType, name: string, data: ChurnEmailData): string {
   const header = `
     <div style="background:#F9FAFB;padding:24px 32px;border-bottom:1px solid #F9FAFB;text-align:center;">
       <a href="https://paybacker.co.uk" style="text-decoration:none;">
@@ -49,7 +61,7 @@ function buildEmail(type: ChurnEmailType, name: string, data: Record<string, any
 
       ${cta('Check your dashboard', 'https://paybacker.co.uk/dashboard')}
 
-      <p style="color:#6B7280;font-size:14px;margin:0;">Tip: connect your bank account to automatically detect all subscriptions and get spending alerts.</p>`;
+      <p style="color:#6B7280;font-size:14px;margin:0;">Tip: enter a regular bill and its next renewal date, or scan your inbox for subscriptions.</p>`;
   }
 
   if (type === 'inactive_14d') {
@@ -61,8 +73,8 @@ function buildEmail(type: ChurnEmailType, name: string, data: Record<string, any
         <p style="color:#374151;font-weight:600;margin:0 0 6px;font-size:15px;">1. Run a quick scan</p>
         <p style="color:#6B7280;margin:0 0 16px;font-size:14px;">Check if any subscriptions have increased their prices since your last visit.</p>
 
-        <p style="color:#374151;font-weight:600;margin:0 0 6px;font-size:15px;">2. Check your spending</p>
-        <p style="color:#6B7280;margin:0 0 16px;font-size:14px;">See where your money went this month with our category breakdown.</p>
+        <p style="color:#374151;font-weight:600;margin:0 0 6px;font-size:15px;">2. Check your renewals</p>
+        <p style="color:#6B7280;margin:0 0 16px;font-size:14px;">Review the cost and renewal date of each saved subscription.</p>
 
         <p style="color:#374151;font-weight:600;margin:0 0 6px;font-size:15px;">3. Write a complaint letter</p>
         <p style="color:#6B7280;margin:0;font-size:14px;">Been overcharged? Our AI writes a professional complaint citing UK law in 30 seconds.</p>
@@ -119,7 +131,7 @@ export async function sendChurnEmail(
   email: string,
   firstName: string,
   type: ChurnEmailType,
-  data: Record<string, any> = {},
+  data: ChurnEmailData = {},
 ): Promise<boolean> {
   try {
     const name = firstName || 'there';
@@ -131,8 +143,8 @@ export async function sendChurnEmail(
       html: buildEmail(type, name, data),
     });
     return true;
-  } catch (err: any) {
-    console.error(`[churn] Failed to send ${type} to ${email}:`, err.message);
+  } catch (err) {
+    console.error(`[churn] Failed to send ${type} to ${email}:`, errorMessage(err));
     return false;
   }
 }

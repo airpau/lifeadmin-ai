@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 // src/app/api/admin/yapily/test-consent-reminders/route.ts
 //
 // Founder-only harness for the UK 90-day consent reminder schedule.
@@ -45,6 +46,7 @@ function getAdmin() {
 }
 
 export async function GET(request: NextRequest) {
+  if (isRetiredApi('/api/admin/yapily/test-consent-reminders')) return retiredResponse();
   const auth = await authorizeAdminOrCron(request);
   if (!auth.ok) return NextResponse.json({ error: auth.reason }, { status: auth.status });
 
@@ -127,6 +129,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (isRetiredApi('/api/admin/yapily/test-consent-reminders')) return retiredResponse();
   const auth = await authorizeAdminOrCron(request);
   if (!auth.ok) return NextResponse.json({ error: auth.reason }, { status: auth.status });
 

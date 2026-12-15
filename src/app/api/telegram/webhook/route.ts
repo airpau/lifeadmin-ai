@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -153,7 +154,7 @@ RECENT TASKS:
 ${taskList}
 
 BUSINESS LOG (latest updates from development sessions - THIS IS THE MOST UP TO DATE INFO):
-${(businessLog.data || []).map((l: any) => `  [${l.category.toUpperCase()}] ${l.title}: ${l.content}`).join('\n') || '  None'}`;
+${(businessLog.data || []).map((l) => `  [${l.category.toUpperCase()}] ${l.title}: ${l.content}`).join('\n') || '  None'}`;
 }
 
 async function getLiveAgentData(supabase: ReturnType<typeof getAdmin>, agentName: string): Promise<string> {
@@ -168,7 +169,6 @@ async function getLiveAgentData(supabase: ReturnType<typeof getAdmin>, agentName
     supabase.from('tasks').select('title, type, status, provider_name, created_at').order('created_at', { ascending: false }).limit(15),
   ]);
 
-  const businessLog = await supabase.from('business_log').select('category, title, content, created_by, created_at').order('created_at', { ascending: false }).limit(30);
 
   const allUsers = profiles.data || [];
   const tiers: Record<string, number> = {};
@@ -332,8 +332,8 @@ export async function POST(request: NextRequest) {
             await sendTelegram(chatId, `*Google Ads (Last 7 Days)*\n\nImpressions: ${totalImpressions}\nClicks: ${totalClicks}\nCost: £${costGBP}\nConversions: ${totalConversions}\nAvg CPC: £${cpc}`);
           }
         }
-      } catch (err: any) {
-        await sendTelegram(chatId, `Ads check failed: ${err.message}`);
+      } catch (err) {
+        await sendTelegram(chatId, `Ads check failed: ${errorMessage(err)}`);
       }
       return NextResponse.json({ ok: true });
     }
@@ -359,8 +359,8 @@ export async function POST(request: NextRequest) {
         } else {
           await sendTelegram(chatId, `Report generated but no signups in the last ${days} days.`);
         }
-      } catch (err: any) {
-        await sendTelegram(chatId, `Report failed: ${err.message}`);
+      } catch (err) {
+        await sendTelegram(chatId, `Report failed: ${errorMessage(err)}`);
       }
       return NextResponse.json({ ok: true });
     }
@@ -446,7 +446,7 @@ export async function POST(request: NextRequest) {
       const railwayUrl = process.env.RAILWAY_URL;
       const agentDbRole = toRole(agentName);
 
-      let railwayResult: any = null;
+      let railwayResult: { success?: boolean } | null = null;
       if (railwayUrl) {
         try {
           const triggerRes = await fetch(`${railwayUrl}/api/trigger/${agentDbRole}`, {
@@ -459,8 +459,8 @@ export async function POST(request: NextRequest) {
           if (triggerRes.ok) {
             railwayResult = await triggerRes.json();
           }
-        } catch (err: any) {
-          console.error(`[telegram] Railway trigger failed for ${agentDbRole}:`, err.message);
+        } catch (err) {
+          console.error(`[telegram] Railway trigger failed for ${agentDbRole}:`, errorMessage(err));
         }
       }
 
@@ -503,12 +503,9 @@ ${liveData}`,
     const taskMatch = text.match(/^\/task\s+(.+)$/i);
     if (taskMatch) {
       const taskDesc = taskMatch[1];
-      const fs = await import('fs');
-      const path = await import('path');
-      const taskFile = path.join(process.cwd(), '..', 'shared-context', 'task-queue.md');
 
       try {
-        // Also write to Supabase business_log so agents see it
+        // Write to Supabase business_log so agents see it
         await supabase.from('business_log').insert({
           category: 'decision',
           title: `Task from Telegram: ${taskDesc.substring(0, 50)}`,
@@ -529,7 +526,6 @@ ${liveData}`,
     const noteMatch = text.match(/^\/note\s+(.+)$/i);
     if (noteMatch) {
       const noteText = noteMatch[1];
-      const now = new Date().toLocaleString('en-GB', { timeZone: 'Europe/London' });
 
       await supabase.from('business_log').insert({
         category: 'context',
@@ -595,8 +591,8 @@ ${liveData}`,
         } else {
           await sendTelegram(chatId, `${agentName} run failed: ${result.error || 'unknown error'}`);
         }
-      } catch (err: any) {
-        await sendTelegram(chatId, `Failed to reach Railway: ${err.message}`);
+      } catch (err) {
+        await sendTelegram(chatId, `Failed to reach Railway: ${errorMessage(err)}`);
       }
 
       return NextResponse.json({ ok: true });
@@ -622,7 +618,7 @@ ${liveData}`,
 
       if (railwayUrl && agentsToRun.length > 0) {
         const agentNames = agentsToRun.map(r => {
-          const e = Object.entries(NAME_TO_ROLE).find(([_, role]) => role === r);
+          const e = Object.entries(NAME_TO_ROLE).find(([, role]) => role === r);
           return e ? e[0] : r;
         });
 
@@ -754,8 +750,8 @@ ${context}${agentContext}`,
     }
 
     return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    console.error('[telegram] Error:', err.message);
+  } catch (err) {
+    console.error('[telegram] Error:', errorMessage(err));
     return NextResponse.json({ ok: true });
   }
 }

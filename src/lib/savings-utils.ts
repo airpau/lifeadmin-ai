@@ -1,3 +1,4 @@
+import type { ComparisonResult } from './comparison-engine';
 import { isSwitchable } from './category-taxonomy';
 
 /**
@@ -29,7 +30,15 @@ const ALERT_MERCHANT_BLOCKLIST = [
 // that is almost certainly a detector false positive, not a price rise.
 const ALERT_IMPACT_CAP_RATIO = 0.8;
 
-export function isDealValid(deal: { category?: string | null; currentPrice?: number; annualSaving?: number; subscriptionName?: string; providerName?: string }): boolean {
+interface Deal {
+  category?: string | null;
+  currentPrice?: number;
+  annualSaving?: number;
+  subscriptionName?: string;
+  providerName?: string;
+}
+
+export function isDealValid(deal: Deal): boolean {
   if (!deal.category) return false;
 
   // Canonical "can this be switched?" — replaces EXCLUDED_SAVINGS_CATEGORIES.
@@ -46,13 +55,16 @@ export function isDealValid(deal: { category?: string | null; currentPrice?: num
   return true;
 }
 
-export function isPriceAlertValid(alert: {
+interface PriceAlert {
   category?: string | null;
   merchant_normalized?: string | null;
   merchant_name?: string | null;
   old_amount?: number | string | null;
   new_amount?: number | string | null;
-}): boolean {
+  annual_impact?: number | string | null;
+}
+
+export function isPriceAlertValid(alert: PriceAlert): boolean {
   // Canonical: only categories with a meaningful price signal can produce
   // a useful alert. Excludes amortising debt, variable spend, transfers.
   if (alert.category && !isSwitchable(alert.category)) return false;
@@ -68,11 +80,7 @@ export function isPriceAlertValid(alert: {
   return true;
 }
 
-export function priceAlertAnnualImpact(alert: {
-  old_amount?: number | string | null;
-  new_amount?: number | string | null;
-  annual_impact?: number | string | null;
-}): number {
+export function priceAlertAnnualImpact(alert: PriceAlert): number {
   const oldAmt = parseFloat(String(alert.old_amount)) || 0;
   const newAmt = parseFloat(String(alert.new_amount)) || 0;
   const diff = newAmt - oldAmt;
@@ -86,7 +94,7 @@ export function priceAlertAnnualImpact(alert: {
   return raw;
 }
 
-export function calculateTotalSavings(deals: any[], priceAlerts: any[]): number {
+export function calculateTotalSavings(deals: Deal[], priceAlerts: PriceAlert[]): number {
   const validDeals = (deals || []).filter(isDealValid);
   const dealsTotal = validDeals.reduce((sum, d) => sum + (d.annualSaving || 0), 0);
 
@@ -96,8 +104,15 @@ export function calculateTotalSavings(deals: any[], priceAlerts: any[]): number 
   return dealsTotal + alertTotal;
 }
 
-export function parseComparisonDeals(data: any) {
-  const dealsList: any[] = [];
+interface SubscriptionComparison {
+  subscriptionName?: string;
+  providerName?: string;
+  category?: string;
+  comparisons?: ComparisonResult[];
+}
+
+export function parseComparisonDeals(data: { subscriptions?: SubscriptionComparison[] }) {
+  const dealsList = [];
   let filteredSaving = 0;
   let filteredCount = 0;
   

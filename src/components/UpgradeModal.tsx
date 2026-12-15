@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { tierDisplayName } from '@/lib/tier-utils';
 import { capture } from '@/lib/posthog';
@@ -18,9 +18,11 @@ export default function UpgradeModal({ open, onClose, used, limit, tier }: Upgra
 
   // Funnel impression — fires each time the modal opens. capture() is
   // consent-gated and no-ops without analytics consent.
+  const recordImpression = useEffectEvent(() => {
+    capture('upgrade_modal_viewed', { tier, used, limit });
+  });
   useEffect(() => {
-    if (open) capture('upgrade_modal_viewed', { tier, used, limit });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (open) recordImpression();
   }, [open]);
 
   if (!open) return null;

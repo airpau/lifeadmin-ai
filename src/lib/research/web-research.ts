@@ -467,6 +467,28 @@ export function extractJsonArray<T = unknown>(text: string): T[] | null {
 // Response shaping
 // ---------------------------------------------------------------------------
 
+// The provider can nest search blocks inside tool wrappers. Keep unrecognised
+// fields on the raw response for diagnostics and pause/resume requests.
+interface ResearchBlock {
+  type: string;
+  text?: string;
+  citations?: { url?: string; title?: string }[];
+  content?: ResearchBlock[] | { type: string; error_code?: string };
+  url?: string;
+  title?: string;
+  encrypted_content?: string;
+}
+
+interface ResearchTurn {
+  content?: ResearchBlock[];
+  stop_reason?: string | null;
+  usage?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    server_tool_use?: { web_search_requests?: number };
+  };
+}
+
 interface ShapedTurn {
   content: string;
   citations: ResearchCitation[];
@@ -486,7 +508,7 @@ interface ShapedTurn {
  * the first draft of this file did — fills a "sources" column with pages
  * that were looked at and rejected.
  */
-function shapeTurn(data: any): ShapedTurn {
+function shapeTurn(data: ResearchTurn): ShapedTurn {
   let content = '';
   const citations: ResearchCitation[] = [];
   const sources: ResearchCitation[] = [];
@@ -506,7 +528,7 @@ function shapeTurn(data: any): ShapedTurn {
   // reintroduced by the execution-model change.
   //
   // Depth-capped because this walks untrusted provider JSON.
-  const visit = (block: any, depth: number): void => {
+  const visit = (block: ResearchBlock, depth: number): void => {
     if (!block || typeof block !== 'object' || depth > 6) return;
 
     if (block.type === 'text') {
@@ -541,7 +563,7 @@ function shapeTurn(data: any): ShapedTurn {
     }
   };
 
-  const blocks: any[] = Array.isArray(data?.content) ? data.content : [];
+  const blocks: ResearchBlock[] = Array.isArray(data?.content) ? data.content : [];
   for (const block of blocks) visit(block, 0);
 
   return {
@@ -567,7 +589,7 @@ function shapeTurn(data: any): ShapedTurn {
  * weld `"Ofgem raised ` onto `the cap"`. Only the final result is
  * trimmed. Usage sums because a resend re-bills the whole context.
  */
-function mergeTurns(turns: any[]): ShapedTurn {
+function mergeTurns(turns: ResearchTurn[]): ShapedTurn {
   const shaped = turns.map(shapeTurn);
   if (shaped.length === 1) {
     return { ...shaped[0], content: shaped[0].content.trim() };
@@ -678,7 +700,7 @@ export async function researchWeb<T = unknown>(
    */
   let toolType = searchToolType();
 
-  const post = async (remainingSearches: number): Promise<any> => {
+  const post = async (remainingSearches: number): Promise<ResearchTurn> => {
     const tool: Record<string, unknown> = {
       type: toolType,
       name: 'web_search',
@@ -742,7 +764,7 @@ export async function researchWeb<T = unknown>(
   // the paused assistant message back UNCHANGED — including each search
   // result's `encrypted_content`, which the API decrypts to restore the
   // results into context. Mutating or dropping it fails with a 400.
-  const turns: any[] = [];
+  const turns: ResearchTurn[] = [];
   let spentSearches = 0;
 
   let data;
@@ -883,19 +905,20 @@ export async function researchWeb<T = unknown>(
 }
 
 /** Drop `encrypted_content` blobs from a stored turn. */
-function stripEncryptedContent(turn: any): any {
+function stripEncryptedContent(turn: ResearchTurn): ResearchTurn {
   if (!turn || !Array.isArray(turn.content)) return turn;
   return {
     ...turn,
-    content: turn.content.map((block: any) => {
+    content: turn.content.map((block) => {
       if (block?.type !== 'web_search_tool_result' || !Array.isArray(block.content)) {
         return block;
       }
       return {
         ...block,
-        content: block.content.map((r: any) => {
+        content: block.content.map((r) => {
           if (!r || typeof r !== 'object') return r;
-          const { encrypted_content, ...rest } = r;
+          const rest = { ...r };
+          delete rest.encrypted_content;
           return rest;
         }),
       };

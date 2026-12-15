@@ -142,18 +142,22 @@ function decodeXmlEntities(s: string): string {
 
 /**
  * Extract the section block matching the given URL's `/section/<n>` segment.
- * Handles both `<Section ...>` and `<P1para ...>` Akoma-Ntoso shapes.
+ * Handle UK CLML and the older Section and P1para representations.
  */
 function extractSection(xml: string, sectionNumber: string | null): string | null {
   if (!sectionNumber) return null;
-  // Try <Section> with matching <Number>N</Number>
-  const sectionRe = new RegExp(
-    `<Section\\b[^>]*>[\\s\\S]*?<Number>\\s*${escapeRe(sectionNumber)}\\s*<\\/Number>[\\s\\S]*?<\\/Section>`,
-    'i',
-  );
-  const sm = xml.match(sectionRe);
-  if (sm) {
-    return decodeXmlEntities(stripTags(sm[0])).replace(/\s+/g, ' ').trim() || null;
+  // Current legislation.gov.uk CLML gives the section id to P1,
+  // leaving the child P1para anonymous. Match the exact section only.
+  const id = escapeRe(sectionNumber);
+  const provision = xml.match(new RegExp(
+    `<P1\\b[^>]*\\sid=(["'])section-${id}\\1[^>]*>[\\s\\S]*?<\\/P1>`, 'i',
+  ));
+  if (provision) return decodeXmlEntities(stripTags(provision[0])).trim() || null;
+
+  // Do not let a number match span the closing tag of a neighbouring section.
+  const number = new RegExp(`<Number\\b[^>]*>\\s*${id}\\s*<\\/Number>`, 'i');
+  for (const [section] of xml.matchAll(/<Section\b[^>]*>[\s\S]*?<\/Section>/gi)) {
+    if (number.test(section)) return decodeXmlEntities(stripTags(section)).trim() || null;
   }
   // Try <P1para> wrapper used in some SI documents.
   const paraRe = new RegExp(

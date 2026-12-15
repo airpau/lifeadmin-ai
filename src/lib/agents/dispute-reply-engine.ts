@@ -166,7 +166,7 @@ export async function generateDisputeReply(
     .in('category', categories)
     .in('verification_status', CITATION_PERMISSIVE_STATUSES as unknown as string[]);
 
-  let relevantRefs = (rawRefs || []).filter((r: any) => {
+  let relevantRefs: RetrievedRef[] = (rawRefs || []).filter((r: RetrievedRef) => {
     if (r.category !== 'general') return true;
     const appliesTo: string[] = Array.isArray(r.applies_to) ? r.applies_to : [];
     if (appliesTo.length === 0) return true;
@@ -217,7 +217,7 @@ export async function generateDisputeReply(
   let guardrailFooterNote: string | null = null;
   if (relevantRefs.length > 0) {
     try {
-      const refs = relevantRefs as RetrievedRef[];
+      const refs = relevantRefs;
       const refIds = refs
         .map((r) => r.id)
         .filter((x: unknown): x is string => typeof x === 'string');
@@ -313,7 +313,7 @@ export async function generateDisputeReply(
   // Phase 4 — single freshness gate. Records audit rows for every ref
   // we're about to cite, alongside the B2C and B2B paths. Best-effort.
   try {
-    const finalRefIds = relevantRefs.map((r: any) => r.id).filter((x: unknown): x is string => typeof x === 'string');
+    const finalRefIds = relevantRefs.map((r) => r.id).filter((x: unknown): x is string => typeof x === 'string');
     if (finalRefIds.length > 0) {
       await loadFreshLegalRefs(finalRefIds, { caller: 'b2c', allowStale: true });
     }
@@ -323,7 +323,7 @@ export async function generateDisputeReply(
 
   const verifiedLegalRefs = relevantRefs.length > 0
     ? relevantRefs
-        .map((r: any) => {
+        .map((r) => {
           const reviewFlag = r.verification_status === 'needs_review'
             ? ' [UNDER REVIEW — quantitative values may be slightly out-of-date; cite the rule and use directional language for specific figures]'
             : '';
@@ -391,7 +391,7 @@ export async function generateDisputeReply(
   if (out.letter && relevantRefs.length > 0) {
     const pf = postFlightSanitise(
       out.letter,
-      (relevantRefs as RetrievedRef[]).map((r) => ({
+      relevantRefs.map((r) => ({
         law_name: r.law_name ?? '',
         category: r.category ?? null,
       })),

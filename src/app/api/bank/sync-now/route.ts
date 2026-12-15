@@ -1,3 +1,5 @@
+import { errorMessage } from '@/lib/error-message';
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -74,6 +76,7 @@ function getAdmin() {
  * Body: { connectionId?: string } — omit to sync all active connections
  */
 export async function POST(request: NextRequest) {
+  if (isRetiredApi('/api/bank/sync-now')) return retiredResponse();
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
 
@@ -321,8 +324,8 @@ export async function POST(request: NextRequest) {
             account_display_names: displayNames,
             account_ids: accountIds,
           }).eq('id', conn.id);
-        } catch (err: any) {
-          console.error(`Sync: Yapily account refresh error for ${conn.id}:`, err?.message || err);
+        } catch (err) {
+          console.error(`Sync: Yapily account refresh error for ${conn.id}:`, errorMessage(err, '') || err);
         }
       }
 
@@ -367,15 +370,15 @@ export async function POST(request: NextRequest) {
             storedDisplayNames = newDisplayNames;
             accountIds = snapshots.map((s) => s.yapilyAccountId);
           }
-        } catch (err: any) {
-          console.error(`Manual sync: hash backfill failed for ${conn.id}:`, err.message);
+        } catch (err) {
+          console.error(`Manual sync: hash backfill failed for ${conn.id}:`, errorMessage(err));
           await supabase.from('bank_sync_log').insert({
             user_id: user.id,
             connection_id: conn.id,
             trigger_type: 'manual',
             status: 'failed',
             api_calls_made: apiCallsMade,
-            error_message: `Hash backfill failed: ${err.message}`,
+            error_message: `Hash backfill failed: ${errorMessage(err)}`,
           });
           continue;
         }
@@ -460,8 +463,8 @@ export async function POST(request: NextRequest) {
           console.log(
             `[sync-now] conn=${conn.id} account=${accountId} returned=${transactions.length} inserted=${result.inserted} duplicate=${result.skippedAsDuplicate} noHash=${result.skippedNoHash}`,
           );
-        } catch (err: any) {
-          const errorMsg = `account ${accountId}: ${err?.message || err}`;
+        } catch (err) {
+          const errorMsg = `account ${accountId}: ${errorMessage(err, '') || err}`;
           const status = (err as Error & { status?: number })?.status;
           // Build review step 6 — same authoritative triage as the cron.
           const verdict = await triageConsentFailure(

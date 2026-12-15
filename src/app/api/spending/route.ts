@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { normaliseMerchantName } from '@/lib/merchant-normalise';
@@ -201,8 +202,8 @@ export async function GET() {
       biggest_transactions: biggestTransactions,
       category_labels: CATEGORY_LABELS,
     });
-  } catch (err: any) {
-    console.error('Spending API error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('Spending API error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

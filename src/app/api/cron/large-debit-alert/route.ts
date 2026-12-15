@@ -26,6 +26,7 @@
  * Auth: Bearer CRON_SECRET (CLAUDE.md rule).
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { sendWhatsAppTemplate } from '@/lib/whatsapp';
@@ -333,8 +334,8 @@ export async function GET(request: NextRequest) {
         notification_type: 'payment_outgoing',
         reference_key: refKey,
       });
-    } catch (e: any) {
-      errors.push(`${tx.id}: ${e?.message ?? 'unknown'}`);
+    } catch (e) {
+      errors.push(`${tx.id}: ${errorMessage(e, 'unknown')}`);
     }
   }
 

@@ -40,9 +40,13 @@ export default function ShareMyWinModal({
   open: boolean;
   onClose: () => void;
 }) {
+  return open ? <ShareCardDialog key={disputeId} disputeId={disputeId} onClose={onClose} /> : null;
+}
+
+function ShareCardDialog({ disputeId, onClose }: { disputeId: string; onClose: () => void }) {
   const [card, setCard] = useState<ShareCard | null>(null);
   const [draft, setDraft] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   // For Instagram/TikTok we copy-then-open and surface a contextual
@@ -50,10 +54,7 @@ export default function ShareMyWinModal({
   const [copyHint, setCopyHint] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
     let aborted = false;
-    setLoading(true);
-    setError(null);
     fetch(`/api/disputes/${disputeId}/share-card`, { cache: 'no-store' })
       .then(async (res) => {
         if (aborted) return;
@@ -62,6 +63,7 @@ export default function ShareMyWinModal({
           throw new Error(j.error || `Failed to load share card (${res.status})`);
         }
         const data: ShareCard = await res.json();
+        if (aborted) return;
         setCard(data);
         setDraft(data.tweetCopy);
       })
@@ -72,7 +74,7 @@ export default function ShareMyWinModal({
         if (!aborted) setLoading(false);
       });
     return () => { aborted = true; };
-  }, [disputeId, open]);
+  }, [disputeId]);
 
   const logShare = (platform: Platform) => {
     fetch(`/api/disputes/${disputeId}/share-log`, {
@@ -138,7 +140,6 @@ export default function ShareMyWinModal({
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  if (!open) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">

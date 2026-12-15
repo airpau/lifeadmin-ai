@@ -1,3 +1,4 @@
+import { defineTool, type ToolDef } from './definition';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config';
 
@@ -5,14 +6,7 @@ function getSupabase() {
   return createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
-
-const getMrr: ToolDef = {
+const getMrr = defineTool({
   name: 'get_mrr',
   description: 'Calculate current Monthly Recurring Revenue (MRR) from active subscriptions. Queries the profiles table for subscription tier distribution.',
   schema: {
@@ -43,9 +37,9 @@ const getMrr: ToolDef = {
 
     return `MRR: GBP ${mrr.toFixed(2)}\nARR: GBP ${(mrr * 12).toFixed(2)}\n\nTier breakdown:\n${Object.entries(tiers).map(([t, c]) => `  ${t}: ${c} users (GBP ${((prices[t] || 0) * c).toFixed(2)}/mo)`).join('\n')}\n\nTotal paying: ${Object.entries(tiers).filter(([t]) => t !== 'free').reduce((s, [, c]) => s + c, 0)} users`;
   },
-};
+});
 
-const getSubscriptionStats: ToolDef = {
+const getSubscriptionStats = defineTool({
   name: 'get_subscription_stats',
   description: 'Get detailed subscription statistics: signups over time, conversion rates, churn indicators.',
   schema: {
@@ -71,6 +65,6 @@ const getSubscriptionStats: ToolDef = {
 
     return `Total users: ${total}\nNew users (last ${args.days || 30}d): ${recent}\nPaying users: ${paid}\nConversion rate: ${convRate}%\nFree users: ${total - paid}`;
   },
-};
+});
 
 export const stripeTools: ToolDef[] = [getMrr, getSubscriptionStats];

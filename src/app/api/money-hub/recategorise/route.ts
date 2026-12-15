@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -99,7 +100,7 @@ export async function POST(request: NextRequest) {
       // The frontend already coerces income_type to 'other' for customs, but
       // we set user_category='income' whenever incomeSubcat is present
       // regardless, so any future caller can't bypass this invariant.
-      const incomePatch: Record<string, any> = incomeSubcat
+      const incomePatch: Record<string, unknown> = incomeSubcat
         ? { income_type: newIncomeType, user_category: 'income', user_subcategory: incomeSubcat }
         : { income_type: newIncomeType, user_category: null };
 
@@ -334,7 +335,7 @@ export async function POST(request: NextRequest) {
         .eq('id', transactionId)
         .single();
 
-      const txnPatch: Record<string, any> = {
+      const txnPatch: Record<string, unknown> = {
         user_category: resolvedCategory,
         parent_category: resolvedParent,
       };
@@ -386,8 +387,8 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ error: 'transactionId or merchantPattern required' }, { status: 400 });
-  } catch (err: any) {
-    console.error('Recategorise error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('Recategorise error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

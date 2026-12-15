@@ -27,7 +27,6 @@ import {
   Building2,
   CalendarClock,
   ChevronRight,
-  Info,
   Loader2,
   RefreshCw,
   TriangleAlert,

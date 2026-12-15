@@ -16,7 +16,7 @@
  *
  * What happens to stale rows:
  *   - If the host is `legislation.gov.uk`, attempt an inline refresh
- *     against the canonical fetcher (when available). Hash drift queues
+ *     against the canonical fetcher. Hash drift queues
  *     a `legal_ref_corrections` proposal — we never overwrite canonical
  *     fields here.
  *   - For other hosts, bump `last_freshness_check_at` (best-effort) and
@@ -206,46 +206,24 @@ async function attemptInlineRefresh(
     return { refreshed: true, correctionProposed: false };
   }
 
-  // Phase 2/3 dependency: the canonical fetcher lives in
-  // `src/lib/legal-data/legislation-gov-uk.ts` (PR #415). We import
-  // dynamically so this module compiles whether or not that PR has
-  // landed on the current branch.
-  let fetcher: { fetchCanonicalLegislation: (url: string) => Promise<{ xml: string; hash: string } | null> } | null = null;
+  // Reuse the amendments sweep's hashing rules. A failed request, missing
+  // section or invalid response is not evidence that the old text is current.
+  let canonicalHash: string;
   try {
-    // Phase 2/3 dependency. Use a runtime-only string literal so TS
-    // doesn't fail when the module hasn't landed yet on the current
-    // branch. Once `feat/legal-data-freshness-pipeline` merges, the
-    // import resolves and the canonical hash check kicks in.
-    const modulePath = '@/lib/legal-data/legislation-gov-uk';
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    fetcher = await (Function('p', 'return import(p)') as (p: string) => Promise<any>)(modulePath);
+    const { fetchStatuteByUri, isLegislationDocAuthoritative, hashLegislationDoc } =
+      await import('./legislation-gov-uk');
+    const doc = await fetchStatuteByUri(ref.source_url, { timeoutMs: 5_000 });
+    if (!doc || !isLegislationDocAuthoritative(doc, ref).authoritative) {
+      return { refreshed: false, correctionProposed: false };
+    }
+    canonicalHash = await hashLegislationDoc(doc);
   } catch {
-    fetcher = null;
-  }
-
-  if (!fetcher || typeof fetcher.fetchCanonicalLegislation !== 'function') {
-    // PR #415 not present — best-effort timestamp bump.
-    await supabase
-      .from('legal_references')
-      .update({ last_freshness_check_at: new Date().toISOString() })
-      .eq('id', ref.id);
-    return { refreshed: true, correctionProposed: false };
-  }
-
-  let canonical: { xml: string; hash: string } | null = null;
-  try {
-    canonical = await fetcher.fetchCanonicalLegislation(ref.source_url);
-  } catch {
-    canonical = null;
-  }
-
-  if (!canonical) {
     return { refreshed: false, correctionProposed: false };
   }
 
   // Hash diff vs stored hash → propose a correction, mark stale.
   const previousHash = ref.source_xml_hash ?? null;
-  const drifted = previousHash && previousHash !== canonical.hash;
+  const drifted = previousHash && previousHash !== canonicalHash;
   if (drifted) {
     await supabase
       .from('legal_references')
@@ -313,7 +291,7 @@ async function attemptInlineRefresh(
     .from('legal_references')
     .update({
       last_freshness_check_at: new Date().toISOString(),
-      source_xml_hash: canonical.hash,
+      source_xml_hash: canonicalHash,
     })
     .eq('id', ref.id);
   return { refreshed: true, correctionProposed: false };

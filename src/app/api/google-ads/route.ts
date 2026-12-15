@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -20,12 +21,12 @@ async function getAccessToken(): Promise<string> {
       grant_type: 'refresh_token',
     }),
   });
-  const data: any = await res.json();
+  const data = await res.json();
   if (data.error) throw new Error(`OAuth: ${data.error_description || data.error}`);
   return data.access_token;
 }
 
-async function googleAdsQuery(query: string): Promise<any> {
+async function googleAdsQuery(query: string): Promise<unknown> {
   const accessToken = await getAccessToken();
   const res = await fetch(
     `https://googleads.googleapis.com/v19/customers/${CUSTOMER_ID}/googleAds:searchStream`,
@@ -42,7 +43,10 @@ async function googleAdsQuery(query: string): Promise<any> {
   return res.json();
 }
 
-async function googleAdsMutate(operations: any[]): Promise<any> {
+async function googleAdsMutate(operations: Record<string, unknown>[]): Promise<{
+  error?: { message: string };
+  mutateOperationResponses?: Array<{ campaignBudgetResult?: { resourceName: string } }>;
+}> {
   const accessToken = await getAccessToken();
   const res = await fetch(
     `https://googleads.googleapis.com/v19/customers/${CUSTOMER_ID}/googleAds:mutate`,
@@ -148,8 +152,8 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({ error: 'Unknown action. Use: campaigns, ad_groups, ads, keywords, performance' }, { status: 400 });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }
 
@@ -317,7 +321,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Ticket, Users, Brain, UserPlus, Activity, Gavel, MessageSquare,
-  PoundSterling, Shield, Clock, BarChart3, Tag, Briefcase, RefreshCw,
+  PoundSterling, Shield, Clock, BarChart3, Tag, Briefcase,
 } from 'lucide-react';
 
 type AdminTab = 'overview' | 'members' | 'tickets' | 'leads' | 'ai_team';
@@ -30,7 +30,7 @@ interface AdvancedItem {
 // with a swipe — no dropdowns, no hidden state.
 const ADVANCED: AdvancedItem[] = [
   { href: '/dashboard/admin/billing', label: 'Billing', icon: PoundSterling,
-    title: 'API cost ledger — Anthropic / Perplexity / Resend / Stripe / TrueLayer spend' },
+    title: 'API cost ledger — Anthropic / Perplexity / Resend / Stripe spend' },
   { href: '/dashboard/admin/analytics', label: 'Analytics', icon: BarChart3 },
   { href: '/dashboard/admin/consumer-leads', label: 'Consumer Leads', icon: UserPlus,
     title: 'Consumer abandonment nurture funnel — cart-abandonment / pricing-page leads' },
@@ -45,8 +45,6 @@ const ADVANCED: AdvancedItem[] = [
   { href: '/dashboard/admin/crons', label: 'Crons', icon: Clock },
   { href: '/dashboard/admin/cancel-info', label: 'Cancel Info', icon: Tag },
   { href: '/dashboard/admin/b2b', label: 'B2B', icon: Briefcase, title: 'B2B waitlist + API keys' },
-  { href: '/dashboard/admin/restore-bank-data', label: 'Restore data', icon: RefreshCw,
-    title: "Restore a user's soft-deleted bank transactions (within 30-day window)" },
 ];
 
 export default function AdminTabStrip({ tab, setTab, loadMembers, setSelectedMember }: Props) {

@@ -5,7 +5,7 @@
 // build, download and (Pro) share. Every gate shown here is also
 // enforced by the routes; the page only decides what to offer.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -445,11 +445,11 @@ function PackEditor({
   );
 
   // Review an existing pack, or arrive with options already set: check straight away.
-  useEffect(() => {
+  const checkOnOpen = useEffectEvent(() => {
     const ready = type === 'lender' || type === 'tax_year' || (type === 'dispute_evidence' && params.dispute_id) || (type === 'insurance_claim' && initial.packId);
     if (ready) void check();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  });
+  useEffect(() => { checkOnOpen(); }, []);
 
   function removeDoc(id: string) {
     const m = { added_ids: manual.added_ids.filter((x) => x !== id), removed_ids: [...new Set([...manual.removed_ids, id])] };

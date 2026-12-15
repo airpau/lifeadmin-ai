@@ -1,6 +1,6 @@
 'use client';
 
-import { Loader2, X, Check, Clock, Zap } from 'lucide-react';
+import { Loader2, X, Check, Zap } from 'lucide-react';
 import { useState } from 'react';
 
 interface ChallengeCardProps {
@@ -9,7 +9,7 @@ interface ChallengeCardProps {
     name: string;
     description: string | null;
     icon: string | null;
-    type: 'spending' | 'action';
+    type: 'action';
     duration_days: number | null;
     reward_points: number;
     difficulty?: 'easy' | 'medium' | 'hard';
@@ -46,8 +46,6 @@ export default function ChallengeCard({ challenge, mode, onStart, onAbandon, onC
     }
   };
 
-  const progress = challenge.progressInfo?.progress || 0;
-  const daysRemaining = challenge.progressInfo?.daysRemaining;
   const progressMessage = challenge.progressInfo?.message || '';
 
   // Determine status badge
@@ -97,29 +95,6 @@ export default function ChallengeCard({ challenge, mode, onStart, onAbandon, onC
         <p className="text-slate-500 text-xs mb-3 leading-relaxed">{challenge.description}</p>
       )}
 
-      {/* Active spending challenge: progress bar */}
-      {mode === 'active' && challenge.type === 'spending' && challenge.duration_days && (
-        <div className="mb-3">
-          <div className="flex justify-between text-[10px] text-slate-500 mb-1">
-            <span>{progressMessage}</span>
-            {daysRemaining != null && daysRemaining > 0 && (
-              <span className="flex items-center gap-1">
-                <Clock className="h-3 w-3" />
-                {daysRemaining}d left
-              </span>
-            )}
-          </div>
-          <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${
-                challenge.progressInfo?.status === 'failed' ? 'bg-red-400' : 'bg-mint-400'
-              }`}
-              style={{ width: `${Math.min(100, progress)}%` }}
-            />
-          </div>
-        </div>
-      )}
-
       {/* Active action challenge: status message */}
       {mode === 'active' && challenge.type === 'action' && progressMessage && (
         <p className="text-slate-500 text-[11px] mb-3 flex items-center gap-1">
@@ -131,12 +106,6 @@ export default function ChallengeCard({ challenge, mode, onStart, onAbandon, onC
       {/* Duration + reward info */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-[11px] text-slate-500">
-          {challenge.type === 'spending' && challenge.duration_days && (
-            <span className="flex items-center gap-1">
-              <Clock className="h-3 w-3" />
-              {challenge.duration_days} days
-            </span>
-          )}
           {challenge.type === 'action' && (
             <span className="flex items-center gap-1">
               <Check className="h-3 w-3" />

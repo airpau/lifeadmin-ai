@@ -12,8 +12,7 @@
  * presence rather than catching.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Supa = any;
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 export interface PendingCorrectionRow {
   id: string;
@@ -46,9 +45,19 @@ export interface StaleRefRow {
   source_url: string | null;
 }
 
-export async function safeCount(supabase: Supa, table: string, filter?: (q: any) => any): Promise<number | null> {
+function countQuery(supabase: SupabaseClient, table: string) {
+  return supabase.from(table).select('id', { count: 'exact', head: true });
+}
+
+type CountQuery = ReturnType<typeof countQuery>;
+
+export async function safeCount(
+  supabase: SupabaseClient,
+  table: string,
+  filter?: (query: CountQuery) => CountQuery,
+): Promise<number | null> {
   try {
-    let query = supabase.from(table).select('id', { count: 'exact', head: true });
+    let query = countQuery(supabase, table);
     if (filter) query = filter(query);
     const { count, error } = await query;
     if (error) return null;
@@ -58,15 +67,15 @@ export async function safeCount(supabase: Supa, table: string, filter?: (q: any)
   }
 }
 
-export async function pendingCorrectionsCount(supabase: Supa): Promise<number | null> {
+export async function pendingCorrectionsCount(supabase: SupabaseClient): Promise<number | null> {
   return safeCount(supabase, 'legal_ref_corrections', (q) => q.eq('status', 'pending'));
 }
 
-export async function pendingCandidatesCount(supabase: Supa): Promise<number | null> {
+export async function pendingCandidatesCount(supabase: SupabaseClient): Promise<number | null> {
   return safeCount(supabase, 'legal_ref_candidates', (q) => q.eq('status', 'pending'));
 }
 
-export async function staleRefsCount(supabase: Supa): Promise<number | null> {
+export async function staleRefsCount(supabase: SupabaseClient): Promise<number | null> {
   try {
     const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
     const { count, error } = await supabase
@@ -80,7 +89,7 @@ export async function staleRefsCount(supabase: Supa): Promise<number | null> {
   }
 }
 
-export async function brokenRefsCount(supabase: Supa): Promise<number | null> {
+export async function brokenRefsCount(supabase: SupabaseClient): Promise<number | null> {
   try {
     const { count, error } = await supabase
       .from('legal_references')
@@ -93,7 +102,7 @@ export async function brokenRefsCount(supabase: Supa): Promise<number | null> {
   }
 }
 
-export async function topPendingCorrections(supabase: Supa, limit = 5): Promise<PendingCorrectionRow[] | null> {
+export async function topPendingCorrections(supabase: SupabaseClient, limit = 5): Promise<PendingCorrectionRow[] | null> {
   try {
     const { data, error } = await supabase
       .from('legal_ref_corrections')
@@ -109,7 +118,7 @@ export async function topPendingCorrections(supabase: Supa, limit = 5): Promise<
 }
 
 export async function topStaleRefsCitedRecently(
-  supabase: Supa,
+  supabase: SupabaseClient,
   limit = 5,
 ): Promise<Array<StaleRefRow & { uses_30d: number }> | null> {
   try {
@@ -153,7 +162,7 @@ export async function topStaleRefsCitedRecently(
 }
 
 export async function recentUsageCountForRef(
-  supabase: Supa,
+  supabase: SupabaseClient,
   refId: string,
   days = 7,
 ): Promise<number | null> {
@@ -171,7 +180,7 @@ export async function recentUsageCountForRef(
   }
 }
 
-export async function correctionCountForRef(supabase: Supa, refId: string): Promise<number | null> {
+export async function correctionCountForRef(supabase: SupabaseClient, refId: string): Promise<number | null> {
   try {
     const { count, error } = await supabase
       .from('legal_ref_corrections')

@@ -1,3 +1,4 @@
+import { isCurrentPost } from '@/lib/blog-availability';
 import { MetadataRoute } from 'next';
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -43,11 +44,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       );
       const { data } = await supabase
         .from('blog_posts')
-        .select('slug, published_at')
+        .select('slug, published_at, title, excerpt')
         .eq('status', 'published')
         .order('published_at', { ascending: false })
         .abortSignal(controller.signal);
-      blogPosts = data;
+      blogPosts = data?.filter(isCurrentPost) ?? [];
     } catch {
       // Static blog entries still make it in.
     } finally {

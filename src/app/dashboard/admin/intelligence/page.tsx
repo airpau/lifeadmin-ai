@@ -34,6 +34,7 @@
  */
 
 import { redirect } from 'next/navigation';
+import { reportTime } from '../report-time';
 import { createClient } from '@/lib/supabase/server';
 import { ADMIN_EMAIL } from '@/lib/admin-auth';
 import AdminPage from '@/components/admin/AdminPage';
@@ -115,6 +116,7 @@ function Tone({
 
 export default async function IntelligenceAdminPage() {
   const supabase = await createClient();
+  const now = await reportTime();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -144,7 +146,7 @@ export default async function IntelligenceAdminPage() {
   ).sort();
 
   // Recent auto-suppressions.
-  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const since = new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
   const { data: suppressionRows } = await supabase
     .from('intelligence_events')
     .select('id, emitted_at, user_id, subject_id, metadata')
@@ -205,7 +207,7 @@ export default async function IntelligenceAdminPage() {
   const toolStats = (toolStatsRows ?? []) as StatsRow[];
 
   // ── Phase 2: auto-downrank flags (last 30 days) ───────────────────
-  const downrankSince = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const downrankSince = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
   const { data: downrankRows } = await supabase
     .from('intelligence_events')
     .select('id, emitted_at, subject_id, predicted')
@@ -222,7 +224,7 @@ export default async function IntelligenceAdminPage() {
   const flaggedTools = new Set(downrankFlags.map((d) => d.subject_id ?? ''));
 
   // ── Phase 3: detection threshold overrides (last 30d raises) ──────
-  const thresholdSince = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const thresholdSince = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
   const { data: thresholdRows } = await supabase
     .from('intelligence_events')
     .select('id, emitted_at, subject_id, predicted')
@@ -357,7 +359,7 @@ export default async function IntelligenceAdminPage() {
   const letterRows = Array.from(letterByKind.entries()).sort((a, b) => b[1].sent - a[1].sent);
 
   // ── P5-3: false-negative flags from exploration tier (last 30d) ────
-  const fnSince = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const fnSince = new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString();
   const { data: fnRows } = await supabase
     .from('intelligence_events')
     .select('id, emitted_at, subject_kind, subject_id, predicted')
@@ -529,7 +531,7 @@ export default async function IntelligenceAdminPage() {
         </header>
         {suppressions.length === 0 && (
           <div className="px-4 py-6 text-sm text-slate-500">
-            No suppressions yet. The intelligence layer hasn't refused to fire any alerts in the last 7 days — either every template is above floor, or none have reached the 30-send sample minimum.
+            No suppressions yet. The intelligence layer hasn&apos;t refused to fire any alerts in the last 7 days — either every template is above floor, or none have reached the 30-send sample minimum.
           </div>
         )}
         {suppressions.length > 0 && (
@@ -600,7 +602,7 @@ export default async function IntelligenceAdminPage() {
             No legal_ref data yet. Phase 1 started emitting on 2026-06-07.
             Rows appear once any cited legal_ref has been used 5+ times AND
             at least one of those disputes has been resolved. Under-sample
-            refs are hidden — they're still being learned.
+            refs are hidden — they&apos;re still being learned.
           </div>
         )}
         {refStats.length > 0 && (
@@ -975,7 +977,7 @@ export default async function IntelligenceAdminPage() {
             Onboarding funnel (per wizard step)
           </h2>
           <span className="text-xs text-slate-500">
-            Drop-off ≥ 40% to next step gets an amber flag — that's where the copy review threshold lives.
+            Drop-off ≥ 40% to next step gets an amber flag — that&apos;s where the copy review threshold lives.
           </span>
         </header>
         <div className="overflow-x-auto">
@@ -1030,7 +1032,7 @@ export default async function IntelligenceAdminPage() {
         </header>
         {letterRows.length === 0 && (
           <div className="px-4 py-6 text-sm text-slate-500">
-            No letter sends recorded yet. The dispute-agent emits letter_sent events when the user approves an "approve" decision on a letter-shaped recommendation (initial / followup / LBA / ombudsman / small_claims).
+            No letter sends recorded yet. The dispute-agent emits letter_sent events when the user approves an &quot;approve&quot; decision on a letter-shaped recommendation (initial / followup / LBA / ombudsman / small_claims).
           </div>
         )}
         {letterRows.length > 0 && (
@@ -1073,7 +1075,7 @@ export default async function IntelligenceAdminPage() {
             Suppression false-negatives (last 30 days)
           </h2>
           <span className="text-xs text-slate-500">
-            Flagged when the 5% exploration tier's engagement exceeds baseline by ≥15pp — suppression was wrong.
+            Flagged when the 5% exploration tier&apos;s engagement exceeds baseline by ≥15pp — suppression was wrong.
           </span>
         </header>
         {fnFlags.length === 0 && (
@@ -1130,7 +1132,7 @@ export default async function IntelligenceAdminPage() {
         </header>
         {runtimeOverrides.length === 0 && (
           <div className="px-4 py-6 text-sm text-slate-500">
-            No active runtime tool overrides. The daily rollup inserts a row when a tool's fail rate stays above 30% at ≥20 invocations.
+            No active runtime tool overrides. The daily rollup inserts a row when a tool&apos;s fail rate stays above 30% at ≥20 invocations.
           </div>
         )}
         {runtimeOverrides.length > 0 && (

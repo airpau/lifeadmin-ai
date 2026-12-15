@@ -68,7 +68,7 @@ UK-specific visual cues only. Natural lighting. Mobile-first vertical compositio
     throw new Error(`fal.ai ${model} failed ${res.status}: ${body.slice(0, 300)}`);
   }
 
-  const data: any = await res.json();
+  const data: { images?: { url?: string }[] } = await res.json();
   const sourceUrl = data?.images?.[0]?.url;
   if (!sourceUrl) {
     throw new Error(`fal.ai returned no image URL: ${JSON.stringify(data).slice(0, 300)}`);
@@ -124,6 +124,7 @@ export async function generateFalVideo({
     const body = await res.text();
     throw new Error(`fal.ai video ${model} failed ${res.status}: ${body.slice(0, 300)}`);
   }
-  const data: any = await res.json();
+  type Video = { url?: string };
+  const data: { video?: Video; output?: { video?: Video } } = await res.json();
   return data?.video?.url ?? data?.output?.video?.url ?? '';
 }

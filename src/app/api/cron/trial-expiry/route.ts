@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { templates, sendEmail } from '@/lib/email/marketing-automation';
@@ -106,8 +107,8 @@ export async function GET(request: Request) {
       downgraded: downgradedUsers?.length ?? 0,
       emailsSent,
     });
-  } catch (err: any) {
+  } catch (err) {
     console.error('[trial-expiry] Unhandled error:', err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

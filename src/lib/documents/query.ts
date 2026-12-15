@@ -15,8 +15,7 @@ import {
 } from '@/lib/documents/types';
 import { validIsoDate } from '@/lib/documents/classify';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 export interface DocumentFilters {
   type?: DocType | null;

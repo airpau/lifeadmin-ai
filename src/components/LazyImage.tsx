@@ -39,10 +39,7 @@ export function LazyImage({
 
   // Intersection Observer for lazy loading
   useEffect(() => {
-    if (priority) {
-      setIsInView(true);
-      return;
-    }
+    if (priority) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -116,7 +113,7 @@ export function LazyImage({
       )}
 
       {/* Actual image */}
-      {isInView && !isError && (
+      {(priority || isInView) && !isError && (
         <Image
           src={src}
           alt={alt}

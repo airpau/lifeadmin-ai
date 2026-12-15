@@ -1,3 +1,5 @@
+import type { ExpectedBill } from '../expected-bill';
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -63,8 +65,9 @@ export async function GET(request: NextRequest) {
     const actualSpending = parseFloat(actualSpendingRes.data) || 0;
 
     // Process expected bills
-    const rawBills = (billsRes.data || []).filter(
-      (b: any) => b.occurrence_count >= 2 && b.occurrence_count <= 30
+    const rows: ExpectedBill[] = billsRes.data ?? [];
+    const rawBills = rows.filter(
+      (b) => b.occurrence_count >= 2 && b.occurrence_count <= 30
     );
 
     // Check which bills are paid — Space-aware so a Business view doesn't
@@ -86,23 +89,23 @@ export async function GET(request: NextRequest) {
         .toLowerCase()
     );
 
-    const bills = rawBills.map((b: any) => {
+    const bills = rawBills.map((b) => {
       const name = (b.provider_name || '').toLowerCase().substring(0, 15);
       const paid = paidMerchants.some(
         (pm) => pm.includes(name) || name.includes(pm.substring(0, 8))
       );
       return {
         name: b.provider_name,
-        amount: parseFloat(b.expected_amount) || 0,
+        amount: parseFloat(String(b.expected_amount)) || 0,
         billing_day: b.billing_day,
         paid,
       };
     });
 
-    const totalBillsExpected = bills.reduce((s: number, b: any) => s + b.amount, 0);
+    const totalBillsExpected = bills.reduce((s: number, b) => s + b.amount, 0);
     const totalBillsPaid = bills
-      .filter((b: any) => b.paid)
-      .reduce((s: number, b: any) => s + b.amount, 0);
+      .filter((b) => b.paid)
+      .reduce((s: number, b) => s + b.amount, 0);
     const totalBillsRemaining = totalBillsExpected - totalBillsPaid;
 
     // Discretionary spending estimate (avg daily from last 3 months, minus recurring bills)
@@ -190,8 +193,8 @@ export async function GET(request: NextRequest) {
             : null,
       },
     });
-  } catch (err: any) {
-    console.error('Forecast error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('Forecast error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

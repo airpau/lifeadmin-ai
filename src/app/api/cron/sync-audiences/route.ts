@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
   }
 
   const admin = getAdmin();
-  const results: Record<string, any> = {};
+  const results: Record<string, unknown> = {};
 
   // Get existing audiences
   const existing = await listCustomAudiences();

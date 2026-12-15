@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { toFindingRow, toMoneyHubAlertRow } from '@/lib/email/scan-persistence';
+import { toFindingRow } from '@/lib/email/scan-persistence';
 
 // Several mailboxes are scanned one after another, so allow the Pro
 // plan maximum. The loop stops starting new mailboxes at ~200s.
@@ -167,21 +167,21 @@ export async function POST(request: NextRequest) {
         admin.from('tasks').select('title').eq('user_id', user.id).eq('type', 'opportunity'),
         admin.from('email_scan_findings').select('title, email_id').eq('user_id', user.id),
       ]);
-      const existingTaskTitles = new Set((existingTasks || []).map((t: any) => t.title));
-      const existingFindingTitles = new Set((existingFindings || []).map((t: any) => t.title));
-      const existingEmailIds = new Set((existingFindings || []).filter((t: any) => t.email_id).map((t: any) => t.email_id));
+      const existingTaskTitles = new Set((existingTasks || []).map((t) => t.title));
+      const existingFindingTitles = new Set((existingFindings || []).map((t) => t.title));
+      const existingEmailIds = new Set((existingFindings || []).filter((t) => t.email_id).map((t) => t.email_id));
 
       // ---- Categorise into buckets ----
-      const isNew = (o: any) => !existingTaskTitles.has(o.title) && !existingFindingTitles.has(o.title) && (!o.emailId || !existingEmailIds.has(o.emailId));
+      const isNew = (o: Opportunity) => !existingTaskTitles.has(o.title) && !existingFindingTitles.has(o.title) && (!o.emailId || !existingEmailIds.has(o.emailId));
 
-      const bills         = opportunities.filter((o: any) => isNew(o) && o.type === 'bill');
-      const contracts     = opportunities.filter((o: any) => isNew(o) && o.type === 'contract');
-      const disputeResps  = opportunities.filter((o: any) => isNew(o) && o.type === 'dispute_response');
-      const cancels       = opportunities.filter((o: any) => isNew(o) && o.type === 'cancellation_confirmation');
-      const subs          = opportunities.filter((o: any) => isNew(o) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
-      const priceAlerts   = opportunities.filter((o: any) => isNew(o) && o.type === 'price_increase');
-      const standard      = opportunities.filter((o: any) => isNew(o) && !['bill','contract','dispute_response','cancellation_confirmation'].includes(o.type));
-      const allNew        = [...bills, ...contracts, ...disputeResps, ...cancels, ...subs, ...priceAlerts, ...standard.filter((o: any) => !subs.includes(o) && !priceAlerts.includes(o))];
+      const bills         = opportunities.filter((o) => isNew(o) && o.type === 'bill');
+      const contracts     = opportunities.filter((o) => isNew(o) && o.type === 'contract');
+      const disputeResps  = opportunities.filter((o) => isNew(o) && o.type === 'dispute_response');
+      const cancels       = opportunities.filter((o) => isNew(o) && o.type === 'cancellation_confirmation');
+      const subs          = opportunities.filter((o) => isNew(o) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
+      const priceAlerts   = opportunities.filter((o) => isNew(o) && o.type === 'price_increase');
+      const standard      = opportunities.filter((o) => isNew(o) && !['bill','contract','dispute_response','cancellation_confirmation'].includes(o.type));
+      const allNew        = [...bills, ...contracts, ...disputeResps, ...cancels, ...subs, ...priceAlerts, ...standard.filter((o) => !subs.includes(o) && !priceAlerts.includes(o))];
 
       // ---- 1. email_scan_findings — EVERY storable finding ----
       //
@@ -197,7 +197,7 @@ export async function POST(request: NextRequest) {
       // accepts. toFindingRow returns null for anything else so an
       // unmapped type drops a row instead of rejecting the batch.
       const findingRows = allNew
-        .map((o: any) => toFindingRow(o, user.id, sessionId))
+        .map((o) => toFindingRow(o, user.id, sessionId))
         .filter((r): r is Record<string, unknown> => r !== null);
       if (findingRows.length > 0) {
         await admin.from('email_scan_findings').insert(findingRows)
@@ -213,10 +213,10 @@ export async function POST(request: NextRequest) {
           .eq('user_id', user.id)
           .not('status', 'in', '(resolved,dismissed)');
 
-        const disputeMap = new Map((openDisputes || []).map((d: any) => [d.provider_name?.toLowerCase(), d.id]));
+        const disputeMap = new Map((openDisputes || []).map((d) => [d.provider_name?.toLowerCase(), d.id]));
 
         await admin.from('dispute_correspondence').insert(
-          disputeResps.map((o: any) => {
+          disputeResps.map((o) => {
             const disputeId = disputeMap.get(o.provider?.toLowerCase()) || null;
             return {
               user_id: user.id,
@@ -232,23 +232,6 @@ export async function POST(request: NextRequest) {
             };
           })
         ).then(({ error: e }) => { if (e) console.error('[gmail-scan] dispute_correspondence insert:', e.message); });
-
-        // Also log to email_scan_findings for unified querying
-        await admin.from('email_scan_findings').insert(
-          disputeResps.map((o: any) => ({
-            user_id: user.id,
-            scan_session_id: sessionId,
-            finding_type: 'dispute_response',
-            provider: o.provider || 'Unknown',
-            email_id: o.emailId || null,
-            title: o.title,
-            description: o.description || null,
-            confidence: o.confidence || 70,
-            urgency: o.urgency || 'soon',
-            status: 'new',
-            metadata: { ...o, correspondenceType: o.correspondenceType },
-          }))
-        ).then(({ error: e }) => { if (e) console.error('[gmail-scan] email_scan_findings (dispute_resp) insert:', e.message); });
       }
 
       // ---- 3. cancellation_tracking — match to subscriptions by provider name ----
@@ -259,10 +242,10 @@ export async function POST(request: NextRequest) {
           .eq('user_id', user.id)
           .eq('status', 'active');
 
-        const subMap = new Map((activeSubs || []).map((s: any) => [s.provider_name?.toLowerCase(), s.id]));
+        const subMap = new Map((activeSubs || []).map((s) => [s.provider_name?.toLowerCase(), s.id]));
 
         await admin.from('cancellation_tracking').insert(
-          cancels.map((o: any) => {
+          cancels.map((o) => {
             const subId = subMap.get(o.provider?.toLowerCase()) || null;
             return {
               user_id: user.id,
@@ -284,79 +267,13 @@ export async function POST(request: NextRequest) {
               .then(({ error: e }) => { if (e) console.error('[gmail-scan] subscription cancel update:', e.message); });
           }
         }
-
-        // Log to email_scan_findings
-        await admin.from('email_scan_findings').insert(
-          cancels.map((o: any) => ({
-            user_id: user.id,
-            scan_session_id: sessionId,
-            finding_type: 'cancellation_confirmation',
-            provider: o.provider || 'Unknown',
-            email_id: o.emailId || null,
-            title: o.title,
-            description: o.description || null,
-            due_date: o.nextPaymentDate || null,
-            confidence: o.confidence || 70,
-            urgency: 'routine',
-            status: 'new',
-            metadata: o,
-          }))
-        ).then(({ error: e }) => { if (e) console.error('[gmail-scan] email_scan_findings (cancel) insert:', e.message); });
       }
 
-      // ---- 4. Bank cross-reference: subscriptions in email but not in bank ----
-      // Find email-detected subscriptions with a known monthly amount that have no
-      // matching bank transaction from that provider in the last 90 days
-      if (subs.length > 0) {
-        const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
-        const { data: recentTx } = await admin
-          .from('bank_transactions')
-          .select('merchant_name, description')
-          .eq('user_id', user.id)
-          .gte('timestamp', ninetyDaysAgo)
-          .lt('amount', 0);
-
-        const bankMerchants = new Set(
-          (recentTx || []).flatMap((t: any) => [
-            (t.merchant_name || '').toLowerCase(),
-            (t.description || '').toLowerCase(),
-          ])
-        );
-
-        const bankGaps = subs.filter((o: any) => {
-          const name = (o.provider || '').toLowerCase();
-          return !Array.from(bankMerchants).some(m => m.includes(name.substring(0, 6)) || name.includes((m as string).substring(0, 6)));
-        });
-
-        if (bankGaps.length > 0) {
-          await admin.from('email_scan_findings').insert(
-            bankGaps.map((o: any) => ({
-              user_id: user.id,
-              scan_session_id: sessionId,
-              finding_type: 'bank_gap',
-              provider: o.provider || 'Unknown',
-              email_id: o.emailId || null,
-              title: `${o.provider} subscription not seen in your bank`,
-              description: `${o.provider} appears in your emails as a subscription but has no matching transaction in your bank in the last 90 days. It may be charged to a card not connected to Paybacker, paid by a third party, or already cancelled.`,
-              amount: o.paymentAmount || o.amount || null,
-              payment_frequency: o.paymentFrequency || null,
-              confidence: 65,
-              urgency: 'routine',
-              status: 'new',
-              metadata: o,
-            }))
-          ).then(({ error: e }) => { if (e) console.error('[gmail-scan] email_scan_findings (bank_gap) insert:', e.message); });
-
-          // Add bank_gap to the findings for notification
-          opportunities = [...opportunities, ...bankGaps.map((o: any) => ({ ...o, type: 'bank_gap', title: `${o.provider} subscription not seen in your bank` }))];
-        }
-      }
-
-      // ---- 5. tasks + subscriptions + money_hub_alerts (existing behaviour) ----
-      const newOpportunities = [...subs, ...standard.filter((o: any) => !subs.includes(o))];
+      // Persist suggestions and tracked subscriptions for this inbox.
+      const newOpportunities = [...subs, ...standard.filter((o) => !subs.includes(o))];
       if (newOpportunities.length > 0) {
         await admin.from('tasks').insert(
-          newOpportunities.map((o: any) => ({
+          newOpportunities.map((o) => ({
             user_id: user.id,
             type: 'opportunity',
             title: o.title,
@@ -394,7 +311,7 @@ export async function POST(request: NextRequest) {
           //     would fail.
           const seenKeys = new Set<string>();
           const subsToInsert = subs
-            .map((o: any) => {
+            .map((o) => {
               const providerName = o.provider || 'Unknown';
               return { o, providerName, key: deriveRecurringGroup(providerName) };
             })
@@ -405,7 +322,7 @@ export async function POST(request: NextRequest) {
               seenKeys.add(key);
               return true;
             })
-            .map(({ o, providerName, key }: { o: any; providerName: string; key: string | null }) => ({
+            .map(({ o, providerName, key }: { o: Opportunity; providerName: string; key: string | null }) => ({
               user_id: user.id,
               provider_name: providerName,
               amount: o.amount || o.paymentAmount || 0,
@@ -427,25 +344,13 @@ export async function POST(request: NextRequest) {
           }
         }
 
-        // alert_type has a 14-value CHECK constraint and the scanner
-        // emits types outside it. Because this is a single batch, one
-        // unmappable row rejected every valid alert with it. Mapped and
-        // filtered now — see toMoneyHubAlertType.
-        const alertRows = newOpportunities
-          .filter((o: any) => o.type !== 'subscription' && o.type !== 'forgotten_subscription')
-          .map((o: any) => toMoneyHubAlertRow(o, user.id))
-          .filter((r): r is Record<string, unknown> => r !== null);
-        if (alertRows.length > 0) {
-          await admin.from('money_hub_alerts').insert(alertRows)
-            .then(({ error: e }) => { if (e) console.error('[gmail-scan] money_hub_alerts insert:', e.message); });
-        }
       }
 
       // scanned_receipts for the Scanner UI
       const today2 = new Date().toISOString().split('T')[0];
       if (allNew.length > 0) {
         await admin.from('scanned_receipts').insert(
-          allNew.map((o: any) => ({
+          allNew.map((o) => ({
             user_id: user.id,
             provider_name: o.provider || 'Unknown',
             receipt_type: o.category || o.type || 'other',
@@ -505,21 +410,6 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        // Bank gaps (subscriptions in email but not in bank)
-        const bankGapFindings = opportunities.filter((o: any) => o.type === 'bank_gap');
-        for (const g of bankGapFindings.slice(0, 3)) {
-          await queueTelegramAlert(admin, {
-            userId:       user.id,
-            chatId,
-            alertType:    'subscription_detected',
-            providerName: g.provider,
-            amount:       g.paymentAmount ? Number(g.paymentAmount) : undefined,
-            referenceKey: `scan_sub_${slugify(g.provider)}_${monthKey}`,
-            sourceId:     g.id ?? undefined,
-            metadata:     { source: 'email_scan' },
-          });
-        }
-
         // Dispute responses
         for (const d of disputeResps.slice(0, 2)) {
           await queueTelegramAlert(admin, {
@@ -529,7 +419,7 @@ export async function POST(request: NextRequest) {
             providerName: d.provider,
             referenceKey: `scan_dispute_${slugify(d.provider)}_${monthKey}`,
             sourceId:     d.id ?? undefined,
-            metadata:     { source: 'email_scan', correspondenceType: (d as any).correspondenceType },
+            metadata:     { source: 'email_scan', correspondenceType: d.correspondenceType },
           });
         }
 

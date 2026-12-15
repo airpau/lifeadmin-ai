@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { Loader2, MessageCircle, Instagram, Facebook, Filter, RefreshCw, ChevronDown, ExternalLink } from 'lucide-react';
+import { Loader2, MessageCircle, Filter, RefreshCw, ChevronDown, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 
 interface Lead {
@@ -40,37 +40,26 @@ const STATUS_COLORS: Record<string, string> = {
 
 export default function LeadsList() {
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [filterPlatform, setFilterPlatform] = useState<string>('all');
-  const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [filters, setFilters] = useState({ platform: 'all', status: 'all' });
+  const [loadedFilters, setLoadedFilters] = useState<typeof filters | null>(null);
+  const loading = filters !== loadedFilters;
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingNotes, setEditingNotes] = useState<string>('');
   const [savingId, setSavingId] = useState<string | null>(null);
-  const supabase = createClient();
-
-  const fetchLeads = async () => {
-    setLoading(true);
-    let query = supabase
-      .from('leads')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(100);
-
-    if (filterPlatform !== 'all') {
-      query = query.eq('platform', filterPlatform);
-    }
-    if (filterStatus !== 'all') {
-      query = query.eq('status', filterStatus);
-    }
-
-    const { data } = await query;
-    setLeads(data || []);
-    setLoading(false);
-  };
+  const [supabase] = useState(createClient);
 
   useEffect(() => {
-    fetchLeads();
-  }, [filterPlatform, filterStatus]);
+    const controller = new AbortController();
+    let query = supabase.from('leads').select('*').order('created_at', { ascending: false }).limit(100);
+    if (filters.platform !== 'all') query = query.eq('platform', filters.platform);
+    if (filters.status !== 'all') query = query.eq('status', filters.status);
+    void query.abortSignal(controller.signal).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      setLeads(data ?? []);
+      setLoadedFilters(filters);
+    });
+    return () => controller.abort();
+  }, [filters, supabase]);
 
   const updateLead = async (id: string, updates: Partial<Lead>) => {
     setSavingId(id);
@@ -78,11 +67,6 @@ export default function LeadsList() {
     setLeads(prev => prev.map(l => l.id === id ? { ...l, ...updates } : l));
     setSavingId(null);
   };
-
-  const platformCounts = leads.reduce((acc: Record<string, number>, l) => {
-    acc[l.platform] = (acc[l.platform] || 0) + 1;
-    return acc;
-  }, {});
 
   const statusCounts = leads.reduce((acc: Record<string, number>, l) => {
     acc[l.status] = (acc[l.status] || 0) + 1;
@@ -141,8 +125,8 @@ export default function LeadsList() {
         <div className="flex items-center gap-1.5">
           <Filter className="h-4 w-4 text-slate-500" />
           <select
-            value={filterPlatform}
-            onChange={(e) => setFilterPlatform(e.target.value)}
+            value={filters.platform}
+            onChange={(e) => setFilters({ ...filters, platform: e.target.value })}
             className="bg-slate-100 border border-slate-200 text-slate-900 text-sm rounded-lg px-3 py-1.5 focus:outline-none focus:border-mint-400"
           >
             <option value="all">All platforms</option>
@@ -155,8 +139,8 @@ export default function LeadsList() {
         </div>
 
         <select
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
+          value={filters.status}
+          onChange={(e) => setFilters({ ...filters, status: e.target.value })}
           className="bg-slate-100 border border-slate-200 text-slate-900 text-sm rounded-lg px-3 py-1.5 focus:outline-none focus:border-mint-400"
         >
           <option value="all">All statuses</option>
@@ -166,7 +150,7 @@ export default function LeadsList() {
         </select>
 
         <button
-          onClick={fetchLeads}
+          onClick={() => setFilters({ ...filters })}
           className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-100 text-slate-500 hover:text-slate-900 text-sm px-3 py-1.5 rounded-lg transition-all"
         >
           <RefreshCw className="h-3.5 w-3.5" />

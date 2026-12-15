@@ -49,7 +49,7 @@ export async function POST(
     );
   }
 
-  const debug = (globalThis as any).__lastWatchdogDebug ?? null;
+  const debug = globalThis.__lastWatchdogDebug ?? null;
   return NextResponse.json({
     success: true,
     imported: result.imported,

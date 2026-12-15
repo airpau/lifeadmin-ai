@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { OAuthRefreshError } from '@/lib/email/oauth-refresh-error';
 import { fetchWithRetry, mapWithConcurrency } from '@/lib/email/fetch-retry';
 import { extractGmailBodyText } from '@/lib/email/body-text';
@@ -155,8 +156,8 @@ async function fetchEmailDetail(accessToken: string, messageId: string, deadline
   if (!res.ok) throw new Error(`Failed to fetch message ${messageId} (${res.status})`);
   const msg = await res.json();
 
-  const headers = msg.payload?.headers || [];
-  const get = (name: string) => headers.find((h: any) => h.name.toLowerCase() === name.toLowerCase())?.value || '';
+  const headers: { name: string; value: string }[] = msg.payload?.headers || [];
+  const get = (name: string) => headers.find(h => h.name.toLowerCase() === name.toLowerCase())?.value || '';
 
   // Walk the whole MIME tree: text/plain if present, otherwise text/html
   // converted to readable text. HTML-only bills used to come back empty.
@@ -176,7 +177,8 @@ async function fetchEmailDetail(accessToken: string, messageId: string, deadline
 export interface Opportunity {
   id: string;
   emailId: string;
-  type: 'subscription' | 'utility_bill' | 'renewal' | 'insurance' | 'loan' | 'overcharge' | 'refund_opportunity' | 'flight_delay' | 'debt_dispute' | 'tax_rebate' | 'price_increase' | 'forgotten_subscription' | 'upcoming_payment' | 'deal_expiry' | 'credit_card' | 'bill' | 'contract' | 'dispute_response' | 'cancellation_confirmation' | 'bank_gap' | 'trial_expiry' | 'insurance_renewal' | 'dd_advance_notice' | 'government';
+  correspondenceType?: string | null;
+  type: 'subscription' | 'utility_bill' | 'renewal' | 'insurance' | 'loan' | 'overcharge' | 'refund_opportunity' | 'flight_delay' | 'debt_dispute' | 'tax_rebate' | 'price_increase' | 'forgotten_subscription' | 'upcoming_payment' | 'deal_expiry' | 'credit_card' | 'bill' | 'contract' | 'dispute_response' | 'cancellation_confirmation' | 'trial_expiry' | 'insurance_renewal' | 'dd_advance_notice' | 'government';
   category: 'streaming' | 'software' | 'fitness' | 'broadband' | 'mobile' | 'utility' | 'insurance' | 'loan' | 'credit_card' | 'mortgage' | 'council_tax' | 'transport' | 'food' | 'shopping' | 'gambling' | 'other';
   title: string;
   description: string;
@@ -437,15 +439,15 @@ export async function scanEmailsForOpportunities(
           .eq('user_id', options.userId)
           .in('cache_key', allKeys)
           .gt('expires_at', new Date().toISOString());
-        const hitMap = new Map<string, any>(
-          (cacheRows || []).map((r: any) => [r.cache_key, r.classification])
+        const hitMap = new Map<string, Opportunity | { type: 'not_subscription' }>(
+          (cacheRows || []).map(r => [r.cache_key, r.classification])
         );
         const remaining: EmailData[] = [];
         for (const { email, key } of keyed) {
           const hit = hitMap.get(key);
           if (hit && hit.type && hit.type !== 'not_subscription') {
             cacheHits++;
-            cachedOpportunities.push({ ...(hit as Opportunity), emailId: email.id, status: 'new' });
+            cachedOpportunities.push({ ...hit, emailId: email.id, status: 'new' });
           } else if (hit) {
             cacheHits++;
             // not_subscription cache hit — drop entirely, don't re-classify
@@ -456,8 +458,8 @@ export async function scanEmailsForOpportunities(
         emails = remaining;
         console.log(`[gmail] Cache: ${cacheHits} hits, ${remaining.length} need classification`);
       }
-    } catch (cacheErr: any) {
-      console.warn('[gmail] cache lookup failed:', cacheErr?.message || cacheErr);
+    } catch (cacheErr) {
+      console.warn('[gmail] cache lookup failed:', errorMessage(cacheErr, '') || cacheErr);
     }
   }
 
@@ -542,7 +544,7 @@ Look for: "price increase", "new prices from", "going up", "increasing by", "tar
 - Extract INCREASE DATE (e.g. "from 1 April 2026" → priceChangeDate: "2026-04-01")
 - These are HIGH VALUE — users can often negotiate or switch. UK Consumer Rights Act 2015 s.62 on unfair terms.
 
-### 4. UNKNOWN SUBSCRIPTIONS (not caught by bank scans)
+### 4. UNKNOWN SUBSCRIPTIONS (from receipts, renewal and trial messages)
 Look for: recurring emails from services that charge (newsletters with premium tiers, apps, cloud storage, gaming, SaaS tools, meal kits, beauty boxes)
 - If same sender appears regularly with billing/receipt/payment subjects → likely active subscription
 - Extract amount if visible in any email body
@@ -625,7 +627,7 @@ Look for: "your cancellation has been confirmed", "subscription cancelled", "mem
 - type: "cancellation_confirmation"
 - Extract: PROVIDER, EFFECTIVE DATE, FINAL CHARGE if mentioned
 - nextPaymentDate: effective cancellation date (when service ends)
-- suggestedAction: "monitor" (verify in bank statements that charges stopped)
+- suggestedAction: "monitor" (keep the cancellation confirmation and check any later invoices)
 - description: confirm what was cancelled and effective date
 
 ### 10. FREE TRIAL EXPIRY (critical — auto-converts to paid)
@@ -715,7 +717,7 @@ Look for: emails from gov.uk, hmrc.gov.uk, dvla.gov.uk, nhs.uk, student finance,
             );
             const senderOf = (e: EmailData) => (e.from || '').replace(/^.*<([^>]+)>.*$/, '$1');
             const emailIdToEmail = new Map(emails.map((e) => [e.id, e]));
-            const rows: any[] = [];
+            const rows: { user_id: string; cache_key: string; classification: Opportunity }[] = [];
             for (const opp of parsed) {
               const email = emailIdToEmail.get(opp.emailId);
               if (!email) continue;
@@ -729,8 +731,8 @@ Look for: emails from gov.uk, hmrc.gov.uk, dvla.gov.uk, nhs.uk, student finance,
             if (rows.length > 0) {
               await cacheAdmin.from('email_scan_cache').insert(rows);
             }
-          } catch (writeErr: any) {
-            console.warn('[gmail] cache write failed:', writeErr?.message || writeErr);
+          } catch (writeErr) {
+            console.warn('[gmail] cache write failed:', errorMessage(writeErr, '') || writeErr);
           }
         }
       } catch (e) {
@@ -740,12 +742,12 @@ Look for: emails from gov.uk, hmrc.gov.uk, dvla.gov.uk, nhs.uk, student finance,
       console.error(`[gmail] No JSON array found. Response: ${raw.substring(0, 300)}`);
     }
   }
-  } catch (claudeErr: any) {
-    console.error(`[gmail] Claude API error: ${claudeErr.message}`);
+  } catch (claudeErr) {
+    console.error(`[gmail] Claude API error: ${errorMessage(claudeErr)}`);
   }
 
   // Merge cached opportunities (already added if early-return path) into final list.
-  if (cachedOpportunities.length > 0 && !allOpportunities.some((o) => cachedOpportunities.includes(o as any))) {
+  if (cachedOpportunities.length > 0 && !allOpportunities.some((o) => cachedOpportunities.includes(o))) {
     allOpportunities.push(...cachedOpportunities);
   }
 
@@ -785,7 +787,7 @@ async function runPriceFallback(
   opportunities: Opportunity[],
   emails: EmailData[],
   accessToken: string,
-  anthropic: any,
+  anthropic: import('@anthropic-ai/sdk').default,
 ): Promise<void> {
   const targets = opportunities.filter(
     (o) => (o.paymentAmount === null || o.paymentAmount === undefined) && (o.confidence ?? 0) >= 70 && o.emailId,
@@ -850,8 +852,8 @@ async function runPriceFallback(
           }
         }
       }
-    } catch (err: any) {
-      console.warn('[gmail] body-fallback haiku failed:', err?.message || err);
+    } catch (err) {
+      console.warn('[gmail] body-fallback haiku failed:', errorMessage(err, '') || err);
     }
   }
 }

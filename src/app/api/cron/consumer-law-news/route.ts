@@ -22,6 +22,7 @@
  * Auth: Bearer CRON_SECRET (Vercel cron sends GET).
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { researchWeb, type ResearchCitation } from '@/lib/research/web-research';
@@ -142,9 +143,9 @@ export async function GET(request: NextRequest) {
   let citations: ResearchCitation[] | null;
   try {
     ({ items, citations } = await fetchUpdates());
-  } catch (e: any) {
-    console.error('[consumer-law-news] research fetch failed', e?.message);
-    return NextResponse.json({ error: e?.message ?? 'fetch failed' }, { status: 500 });
+  } catch (e) {
+    console.error('[consumer-law-news] research fetch failed', errorMessage(e));
+    return NextResponse.json({ error: errorMessage(e, 'fetch failed') }, { status: 500 });
   }
 
   if (items.length === 0) {

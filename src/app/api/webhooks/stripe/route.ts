@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Stripe from 'stripe';
@@ -106,8 +107,8 @@ export async function POST(request: NextRequest) {
       process.env.STRIPE_WEBHOOK_SECRET!
     );
     console.log(`Webhook: signature verified OK, event=${event.type} id=${event.id}`);
-  } catch (err: any) {
-    console.error('Webhook: signature verification FAILED:', err.message);
+  } catch (err) {
+    console.error('Webhook: signature verification FAILED:', errorMessage(err));
     console.error('Webhook: secret prefix:', process.env.STRIPE_WEBHOOK_SECRET?.substring(0, 10));
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 });
   }
@@ -121,9 +122,9 @@ export async function POST(request: NextRequest) {
         if (session.metadata?.product === STRIPE_PRODUCT_TAG.b2bApi) {
           try {
             const { handleB2bCheckoutExpired } = await import('@/lib/b2b/stripe-webhook');
-            await handleB2bCheckoutExpired(supabase as any, session);
-          } catch (e: any) {
-            console.error('[stripe webhook] b2b checkout.expired failed:', e?.message);
+            await handleB2bCheckoutExpired(supabase, session);
+          } catch (e) {
+            console.error('[stripe webhook] b2b checkout.expired failed:', errorMessage(e));
           }
           break;
         }
@@ -156,8 +157,8 @@ export async function POST(request: NextRequest) {
               const recurring = lineItems.data[0]?.price?.recurring?.interval;
               if (recurring === 'month') intendedInterval = 'monthly';
               if (recurring === 'year') intendedInterval = 'yearly';
-            } catch (e: any) {
-              console.warn('[stripe webhook] expired session line-items lookup failed:', e?.message);
+            } catch (e) {
+              console.warn('[stripe webhook] expired session line-items lookup failed:', errorMessage(e));
             }
             const recoveryUrl = session.after_expiration?.recovery?.url ?? null;
             await captureConsumerLead({
@@ -171,8 +172,8 @@ export async function POST(request: NextRequest) {
               intendedBillingInterval: intendedInterval,
             });
           }
-        } catch (e: any) {
-          console.error('[stripe webhook] consumer abandonment capture failed:', e?.message);
+        } catch (e) {
+          console.error('[stripe webhook] consumer abandonment capture failed:', errorMessage(e));
         }
         break;
       }
@@ -185,9 +186,9 @@ export async function POST(request: NextRequest) {
         if (session.metadata?.product === STRIPE_PRODUCT_TAG.b2bApi) {
           try {
             const { handleB2bCheckoutCompleted } = await import('@/lib/b2b/stripe-webhook');
-            await handleB2bCheckoutCompleted(supabase as any, stripe, session);
-          } catch (e: any) {
-            console.error('[stripe webhook] b2b checkout failed:', e?.message);
+            await handleB2bCheckoutCompleted(supabase, stripe, session);
+          } catch (e) {
+            console.error('[stripe webhook] b2b checkout failed:', errorMessage(e));
           }
           break;
         }
@@ -222,7 +223,7 @@ export async function POST(request: NextRequest) {
               break;
             }
 
-            const entitlementId = await grantEscalationPackEntitlement(supabase as any, {
+            const entitlementId = await grantEscalationPackEntitlement(supabase, {
               userId: packUserId,
               disputeId: packDisputeId,
               stripeCheckoutSessionId: session.id,
@@ -238,8 +239,8 @@ export async function POST(request: NextRequest) {
               dispute_id: packDisputeId,
               amount_gbp: session.amount_total != null ? session.amount_total / 100 : null,
             });
-          } catch (e: any) {
-            console.error('[stripe webhook] escalation_pack grant failed:', e?.message);
+          } catch (e) {
+            console.error('[stripe webhook] escalation_pack grant failed:', errorMessage(e));
           }
           // Explicit break — never fall through to the subscription path.
           break;
@@ -312,7 +313,7 @@ export async function POST(request: NextRequest) {
               || session.customer_email
               || '';
             if (ownerEmail) {
-              await ensureHouseholdPlan(supabase as any, {
+              await ensureHouseholdPlan(supabase, {
                 ownerUserId: userId,
                 ownerEmail,
                 stripeSubscriptionId: (session.subscription as string) ?? null,
@@ -322,8 +323,8 @@ export async function POST(request: NextRequest) {
             } else {
               console.error('[stripe webhook] household checkout has no owner email — plan not provisioned', userId);
             }
-          } catch (e: any) {
-            console.error('[stripe webhook] household provisioning failed:', e?.message);
+          } catch (e) {
+            console.error('[stripe webhook] household provisioning failed:', errorMessage(e));
           }
         }
 
@@ -356,8 +357,8 @@ export async function POST(request: NextRequest) {
               });
             }
           }
-        } catch (e: any) {
-          console.error('[stripe webhook] consumer-lead conversion mark failed:', e?.message);
+        } catch (e) {
+          console.error('[stripe webhook] consumer-lead conversion mark failed:', errorMessage(e));
         }
 
         // Awin server-to-server conversion tracking
@@ -379,8 +380,8 @@ export async function POST(request: NextRequest) {
           try {
             const awinRes = await fetch(awinUrl);
             console.log(`[awin] Conversion S2S: tier=${tier} amount=£${saleAmount} awc=${awcRaw || 'none'} ref=${orderRef} status=${awinRes.status}`);
-          } catch (err: any) {
-            console.error('[awin] S2S tracking failed:', err.message);
+          } catch (err) {
+            console.error('[awin] S2S tracking failed:', errorMessage(err));
           }
         }
 
@@ -472,7 +473,7 @@ export async function POST(request: NextRequest) {
         try {
           const { cancelHouseholdPlan, ensureHouseholdPlan } = await import('@/lib/household');
           if (status === 'canceled' || status === 'incomplete_expired' || status === 'unpaid') {
-            await cancelHouseholdPlan(supabase as any, { stripeSubscriptionId: subscription.id });
+            await cancelHouseholdPlan(supabase, { stripeSubscriptionId: subscription.id });
           } else if (newTier === 'household') {
             // ensureHouseholdPlan (an upsert on owner_user_id), NOT a bare
             // UPDATE matched on stripe_subscription_id.
@@ -494,7 +495,7 @@ export async function POST(request: NextRequest) {
               .maybeSingle();
 
             if (owner?.id && owner?.email) {
-              await ensureHouseholdPlan(supabase as any, {
+              await ensureHouseholdPlan(supabase, {
                 ownerUserId: owner.id as string,
                 ownerEmail: owner.email as string,
                 stripeSubscriptionId: subscription.id,
@@ -520,10 +521,10 @@ export async function POST(request: NextRequest) {
             // `newTier !== null` so an unrecognised price ID — which every
             // other call site treats as "skip the write" — cannot revoke a
             // paying household's seats.
-            await cancelHouseholdPlan(supabase as any, { stripeSubscriptionId: subscription.id });
+            await cancelHouseholdPlan(supabase, { stripeSubscriptionId: subscription.id });
           }
-        } catch (e: any) {
-          console.error('[stripe webhook] household status sync failed:', e?.message);
+        } catch (e) {
+          console.error('[stripe webhook] household status sync failed:', errorMessage(e));
         }
 
         console.log(`Webhook subscription.updated: status=${status} customer=${customerId} tier=${newTier ?? 'UNKNOWN — tier write skipped'}`);
@@ -553,7 +554,7 @@ export async function POST(request: NextRequest) {
         if (!error && newTier && existing?.id && existing.subscription_tier) {
           try {
             const { openDowngradeEvent } = await import('@/lib/plan-downgrade');
-            await openDowngradeEvent(supabase as any, existing.id, existing.subscription_tier as any, newTier as any);
+            await openDowngradeEvent(supabase, existing.id, existing.subscription_tier, newTier);
           } catch (e) {
             console.error('Webhook: openDowngradeEvent failed:', e);
           }
@@ -589,9 +590,9 @@ export async function POST(request: NextRequest) {
         if (subscription.metadata?.product === STRIPE_PRODUCT_TAG.b2bApi) {
           try {
             const { handleB2bSubscriptionDeleted } = await import('@/lib/b2b/stripe-webhook');
-            await handleB2bSubscriptionDeleted(supabase as any, subscription);
-          } catch (e: any) {
-            console.error('[stripe webhook] b2b sub.deleted failed:', e?.message);
+            await handleB2bSubscriptionDeleted(supabase, subscription);
+          } catch (e) {
+            console.error('[stripe webhook] b2b sub.deleted failed:', errorMessage(e));
           }
           break;
         }
@@ -601,12 +602,12 @@ export async function POST(request: NextRequest) {
         // to member profiles, so no member can be left on a stale tier.
         try {
           const { cancelHouseholdPlan } = await import('@/lib/household');
-          await cancelHouseholdPlan(supabase as any, {
+          await cancelHouseholdPlan(supabase, {
             stripeSubscriptionId: subscription.id,
             stripeCustomerId: customerId,
           });
-        } catch (e: any) {
-          console.error('[stripe webhook] household cancel failed:', e?.message);
+        } catch (e) {
+          console.error('[stripe webhook] household cancel failed:', errorMessage(e));
         }
 
         const { data: existing } = await supabase
@@ -633,7 +634,7 @@ export async function POST(request: NextRequest) {
         if (!error && existing?.id && existing.subscription_tier) {
           try {
             const { openDowngradeEvent } = await import('@/lib/plan-downgrade');
-            await openDowngradeEvent(supabase as any, existing.id, existing.subscription_tier as any, 'free' as any);
+            await openDowngradeEvent(supabase, existing.id, existing.subscription_tier, 'free');
           } catch (e) {
             console.error('Webhook: openDowngradeEvent failed:', e);
           }
@@ -668,7 +669,7 @@ export async function POST(request: NextRequest) {
                 stripe_subscription_id: (subscription as Stripe.Subscription).id,
               },
             });
-            void dispatchChurnPrompt(supabase as any, existing.id);
+            void dispatchChurnPrompt(supabase, existing.id);
           } catch (e) {
             console.warn('[stripe webhook] churn-capture step failed:', e);
           }
@@ -684,12 +685,12 @@ export async function POST(request: NextRequest) {
         if (charge.metadata?.product !== STRIPE_PRODUCT_TAG.escalationPack) break;
         try {
           const { voidEntitlementForSession } = await import('@/lib/escalation-pack/entitlements');
-          await voidEntitlementForSession(supabase as any, {
+          await voidEntitlementForSession(supabase, {
             paymentIntentId: typeof charge.payment_intent === 'string' ? charge.payment_intent : null,
           });
           console.log('[stripe webhook] escalation pack entitlement voided on refund', charge.payment_intent);
-        } catch (e: any) {
-          console.error('[stripe webhook] escalation_pack refund handling failed:', e?.message);
+        } catch (e) {
+          console.error('[stripe webhook] escalation_pack refund handling failed:', errorMessage(e));
         }
         break;
       }
@@ -724,8 +725,8 @@ export async function POST(request: NextRequest) {
         console.log(`Webhook: unhandled event type ${event.type}`);
         break;
     }
-  } catch (err: any) {
-    console.error(`Webhook: error handling ${event.type}:`, err.message);
+  } catch (err) {
+    console.error(`Webhook: error handling ${event.type}:`, errorMessage(err));
   }
 
   return NextResponse.json({ received: true });

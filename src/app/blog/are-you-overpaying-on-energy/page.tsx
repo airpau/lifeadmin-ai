@@ -134,7 +134,7 @@ export default function EnergyBlogPost() {
       <p>
         Comparing tariffs manually is doable, but it takes time — and you need to
         remember to do it every year. Paybacker automates this entirely. Connect
-        your email or bank account, and our AI scans your energy bills, identifies
+        your inbox, and our AI scans your energy bills, identifies
         your current tariff, and surfaces the best deals available right now. No
         forms to fill in, no comparison sites to trawl through.
       </p>
@@ -158,7 +158,7 @@ export default function EnergyBlogPost() {
       </div>
 
       <p style={{ fontSize: 14, color: "var(--text-tertiary)", marginTop: 24 }}>
-        Want to browse before signing up? <Link href={SIGNUP_HREF}>Create a free account</Link> and our AI will flag any expensive tariff the moment you connect your email or bank.
+        Want to browse before signing up? <Link href={SIGNUP_HREF}>Create a free account</Link> and our AI will flag any expensive tariff when you scan your inbox.
       </p>
     </PostShell>
   );

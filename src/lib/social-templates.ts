@@ -117,17 +117,17 @@ const COMPLAINT_WIN: SocialTemplate[] = [
 
 const PRODUCT_FEATURE: SocialTemplate[] = [
   {
-    content: "Paybacker's AI lives in your Telegram. It spotted £162 in overcharges across 3 providers for one user in 30 seconds — at midnight, with no app to open. Just a message on your phone.\n\nGet started free at paybacker.co.uk",
+    content: "Use Paybacker in Telegram to check your saved subscriptions and draft a complaint about a bill.\n\nTry it free at paybacker.co.uk",
     hashtags: "#TelegramBot #AI #FinTech #MoneySaving #ConsumerRights #PayBacker",
     image_prompt: "Dark navy background, mint green glowing Telegram messenger concept, abstract AI financial intelligence, clean modern fintech design",
   },
   {
-    content: "Every evening at 9pm, Paybacker sends you a financial wrap-up straight to your Telegram. Today's spending, this month's budget, your top categories. Your personal CFO in your pocket — no app to open, no login required.\n\nTry it free at paybacker.co.uk",
+    content: "Before a subscription renews, check the price and decide if you still need it. Ask Paybacker in Telegram to help draft a cancellation.\n\nTry it free at paybacker.co.uk",
     hashtags: "#TelegramBot #PersonalFinance #FinTech #MoneySaving #AI #PayBacker",
-    image_prompt: "Dark navy background, mint green glowing phone notification concept, abstract evening financial summary, modern fintech aesthetic",
+    image_prompt: "Dark navy background, mint green glowing phone notification concept, subscription reminder, modern fintech aesthetic",
   },
   {
-    content: "Ask Paybacker anything in Telegram. 'Have my energy costs gone up this year?' 'Am I spending more on subscriptions than last month?' It reads your actual transactions, finds the answer, and drafts a dispute letter if you need one.\n\nTry it free at paybacker.co.uk",
+    content: "Ask Paybacker in Telegram which subscriptions renew soon or how to challenge a price rise. It can draft your complaint while you check the details.\n\nTry it free at paybacker.co.uk",
     hashtags: "#TelegramBot #AI #ConsumerRights #FinTech #MoneySaving #PayBacker",
     image_prompt: "Dark navy background, mint green glowing chat bubble with financial graph, abstract AI conversation concept, clean fintech design",
   },
@@ -147,9 +147,9 @@ const PRODUCT_FEATURE: SocialTemplate[] = [
     image_prompt: "Dark navy background, mint green document with legal scales, AI complaint letter concept, clean design",
   },
   {
-    content: "Paybacker connects to your bank account to show you every recurring payment in one dashboard. No more surprises on your bank statement. See exactly where your money goes each month.\n\nTry it free at paybacker.co.uk",
-    hashtags: "#OpenBanking #FinTech #BudgetTracker #MoneySaving #PayBacker",
-    image_prompt: "Dark navy background, mint green dashboard mockup with subscription list, bank connection concept, fintech aesthetic",
+    content: "Add a subscription by hand or scan your inbox for bills. Check prices and renewal dates in one place.\n\nTry it free at paybacker.co.uk",
+    hashtags: "#Subscriptions #FinTech #Renewals #MoneySaving #PayBacker",
+    image_prompt: "Dark navy background, mint green dashboard mockup with subscription list, calendar reminders, fintech aesthetic",
   },
   {
     content: "Want to cancel a subscription but dread the phone call? Paybacker generates a professional cancellation email in seconds, citing your legal right to cancel. You review it, approve it, done.\n\nTry it free at paybacker.co.uk",

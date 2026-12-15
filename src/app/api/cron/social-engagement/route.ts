@@ -1,3 +1,5 @@
+import type { ConversationList, Participant, SocialMessage } from '../social-messages';
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient as createSupabase } from '@supabase/supabase-js';
@@ -36,12 +38,12 @@ export async function GET(request: NextRequest) {
   const pageTokenData = await pageTokenRes.json();
   const pageToken = pageTokenData.access_token || systemToken;
 
-  const results: any[] = [];
+  const results = [];
 
   // Types for pre-collected work items
-  type FbComment = { postMessage: string | undefined; comment: any };
-  type IgComment = { mediaId: string; comment: any };
-  type FbDm = { sender: any; lastMsg: any; chatHistory: { role: 'user' | 'assistant'; content: string }[] };
+  type FbComment = { postMessage: string | undefined; comment: { id: string; message: string } };
+  type IgComment = { mediaId: string; comment: { id: string; username: string; text: string } };
+  type FbDm = { sender: Participant; lastMsg: SocialMessage; chatHistory: { role: 'user' | 'assistant'; content: string }[] };
 
   const fbComments: FbComment[] = [];
   const igComments: IgComment[] = [];
@@ -61,14 +63,14 @@ export async function GET(request: NextRequest) {
 
         const repliesRes = await fetch(`${API}/${comment.id}/comments?fields=from&limit=5&access_token=${pageToken}`);
         const repliesData = await repliesRes.json();
-        const alreadyReplied = (repliesData.data || []).some((r: any) => r.from?.id === PAGE_ID);
+        const alreadyReplied = (repliesData.data || []).some((r: { from?: Participant }) => r.from?.id === PAGE_ID);
         if (alreadyReplied) continue;
 
         fbComments.push({ postMessage: post.message, comment });
       }
     }
-  } catch (err: any) {
-    results.push({ platform: 'facebook', type: 'error', error: err.message });
+  } catch (err) {
+    results.push({ platform: 'facebook', type: 'error', error: errorMessage(err) });
   }
 
   // === COLLECT INSTAGRAM COMMENTS ===
@@ -89,25 +91,25 @@ export async function GET(request: NextRequest) {
         igComments.push({ mediaId: media.id, comment });
       }
     }
-  } catch (err: any) {
-    results.push({ platform: 'instagram', type: 'error', error: err.message });
+  } catch (err) {
+    results.push({ platform: 'instagram', type: 'error', error: errorMessage(err) });
   }
 
   // === COLLECT FACEBOOK DMs ===
   try {
     const convsRes = await fetch(`${API}/me/conversations?fields=participants,updated_time&platform=messenger&limit=5&access_token=${pageToken}`);
-    const convsData = await convsRes.json();
+    const convsData: ConversationList = await convsRes.json();
 
     for (const conv of convsData.data || []) {
       const convAge = Date.now() - new Date(conv.updated_time).getTime();
       if (convAge > 60 * 60 * 1000) continue;
 
       const participants = conv.participants?.data || [];
-      const sender = participants.find((p: any) => p.id !== PAGE_ID);
+      const sender = participants.find((p) => p.id !== PAGE_ID);
       if (!sender) continue;
 
       const msgsRes = await fetch(`${API}/${conv.id}/messages?fields=message,from,created_time&limit=10&access_token=${pageToken}`);
-      const msgsData = await msgsRes.json();
+      const msgsData: { data?: SocialMessage[] } = await msgsRes.json();
       const messages = (msgsData.data || []).reverse();
       if (messages.length === 0) continue;
 
@@ -117,15 +119,15 @@ export async function GET(request: NextRequest) {
       const msgAge = Date.now() - new Date(lastMsg.created_time).getTime();
       if (msgAge > 15 * 60 * 1000) continue;
 
-      const chatHistory = messages.map((m: any) => ({
+      const chatHistory = messages.map((m) => ({
         role: m.from?.id === PAGE_ID ? 'assistant' as const : 'user' as const,
         content: m.message || '',
-      })).filter((m: any) => m.content);
+      })).filter((m) => m.content);
 
       fbDms.push({ sender, lastMsg, chatHistory });
     }
-  } catch (err: any) {
-    results.push({ platform: 'facebook_dm', type: 'error', error: err.message });
+  } catch (err) {
+    results.push({ platform: 'facebook_dm', type: 'error', error: errorMessage(err) });
   }
 
   // Nothing to process — skip Anthropic entirely
@@ -168,8 +170,8 @@ Rules:
       });
       const replyData = await replyRes.json();
       results.push({ platform: 'facebook', type: 'comment_reply', comment: comment.message?.substring(0, 50), reply: replyText.text.substring(0, 50), success: !replyData.error });
-    } catch (err: any) {
-      results.push({ platform: 'facebook', type: 'error', error: err.message });
+    } catch (err) {
+      results.push({ platform: 'facebook', type: 'error', error: errorMessage(err) });
     }
   }
 
@@ -207,8 +209,8 @@ Rules:
       }, { onConflict: 'platform_user_id' });
 
       results.push({ platform: 'instagram', type: 'comment_reply', comment: comment.text?.substring(0, 50), reply: replyText.text.substring(0, 50), success: !replyData.error });
-    } catch (err: any) {
-      results.push({ platform: 'instagram', type: 'error', error: err.message });
+    } catch (err) {
+      results.push({ platform: 'instagram', type: 'error', error: errorMessage(err) });
     }
   }
 
@@ -241,8 +243,8 @@ ${SOCIAL_RULES}`,
       });
       const replyData = await replyRes.json();
       results.push({ platform: 'facebook', type: 'dm_reply', message: lastMsg.message?.substring(0, 50), reply: replyText.text.substring(0, 50), success: !replyData.error });
-    } catch (err: any) {
-      results.push({ platform: 'facebook_dm', type: 'error', error: err.message });
+    } catch (err) {
+      results.push({ platform: 'facebook_dm', type: 'error', error: errorMessage(err) });
     }
   }
 

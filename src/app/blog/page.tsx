@@ -1,3 +1,5 @@
+import Image from 'next/image';
+import { isCurrentPost } from '@/lib/blog-availability';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
@@ -130,7 +132,7 @@ async function fetchDynamicPosts(): Promise<Post[]> {
       .abortSignal(controller.signal);
     clearTimeout(timeout);
     if (!data) return [];
-    return data.map((p, i): Post => {
+    return data.filter(isCurrentPost).map((p, i): Post => {
       const g = GRADIENTS[i % GRADIENTS.length];
       return {
         title: p.title,
@@ -201,15 +203,10 @@ export default async function BlogIndexPage() {
                 } as CSSProperties}
               >
                 {featured.imageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <Image unoptimized fill
                     src={featured.imageUrl}
                     alt={featured.imageAlt || featured.title}
                     style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: '100%',
-                      height: '100%',
                       objectFit: 'cover',
                     } as CSSProperties}
                   />
@@ -319,15 +316,10 @@ export default async function BlogIndexPage() {
                       } as CSSProperties}
                     >
                       {p.imageUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
+                        <Image unoptimized fill
                           src={p.imageUrl}
                           alt={p.imageAlt || p.title}
                           style={{
-                            position: 'absolute',
-                            inset: 0,
-                            width: '100%',
-                            height: '100%',
                             objectFit: 'cover',
                           } as CSSProperties}
                         />

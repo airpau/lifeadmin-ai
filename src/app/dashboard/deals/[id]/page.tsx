@@ -281,7 +281,7 @@ export default function DealDetailPage({ params }: { params: Promise<{ id: strin
 
             {deal.highlights && deal.highlights.length > 0 && (
               <>
-                <h3 style={{ fontSize: 14, fontWeight: 700, margin: '18px 0 10px' }}>What's included</h3>
+                <h3 style={{ fontSize: 14, fontWeight: 700, margin: '18px 0 10px' }}>What&apos;s included</h3>
                 <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13.5, lineHeight: 1.75, color: 'var(--text-2)' }}>
                   {deal.highlights.map((h, i) => (
                     <li key={i}>{h}</li>

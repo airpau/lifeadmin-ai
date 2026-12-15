@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   }
 
   const fix = request.nextUrl.searchParams.get('fix') === 'true';
-  const results: Record<string, any> = {};
+  const results: Record<string, unknown> = {};
 
   // Check admin bot webhook
   const adminToken = process.env.TELEGRAM_BOT_TOKEN;

@@ -249,7 +249,7 @@ async function countAffectedDisputes(
  */
 async function sendFounderDigest(
   _supabase: SupabaseClient,
-  results: typeof RESULTS_SHAPE,
+  results: VerificationResults,
   materialAlerts: Array<{ label: string; reason: string; affected: number; url: string }>,
 ): Promise<void> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -298,12 +298,12 @@ async function sendFounderDigest(
 }
 
 // Type anchor for the digest signature.
-const RESULTS_SHAPE = {
-  total: 0,
-  confirmed: 0,
-  amended: 0,
-  needs_review: 0,
-  failed: 0,
-  changes_logged: 0,
-  escalations: 0,
+type VerificationResults = {
+  total: number;
+  confirmed: number;
+  amended: number;
+  needs_review: number;
+  failed: number;
+  changes_logged: number;
+  escalations: number;
 };

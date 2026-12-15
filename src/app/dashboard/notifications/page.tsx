@@ -4,6 +4,8 @@
 // /api/notifications backend (user_notifications table).
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { readEvent, markNotificationsRead, markRows, notificationDestination } from '@/components/dashboard/notifications';
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Settings } from 'lucide-react';
 
@@ -46,7 +48,7 @@ const TYPE_FILTER_GROUPS: Array<{ k: string; label: string; types: string[] }> =
 function bucketByDay(items: NotificationRow[]) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const yesterday = today - 86_400_000;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
   const buckets: Record<'Today' | 'Yesterday' | 'Earlier', NotificationRow[]> = {
     Today: [],
     Yesterday: [],
@@ -75,21 +77,40 @@ function relativeTime(iso: string) {
 export default function NotificationsPage() {
   const [rows, setRows] = useState<NotificationRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [markingAll, setMarkingAll] = useState(false);
+  const router = useRouter();
+  const [marking, setMarking] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [filter, setFilter] = useState<string>('all');
 
-  const load = async () => {
+  async function load(signal?: AbortSignal) {
+    setLoadFailed(false);
+    setLoading(true);
     try {
-      const res = await fetch('/api/notifications?limit=100');
+      const res = await fetch('/api/notifications?limit=100', { signal, cache: 'no-store' });
+      if (!res.ok) throw new Error('Unavailable');
       const data = await res.json();
-      setRows(data.notifications || []);
+      if (!Array.isArray(data.notifications)) throw new Error('Invalid response');
+      setRows(data.notifications);
+    } catch {
+      if (!signal?.aborted) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  };
+  }
 
   useEffect(() => {
-    load();
+    const controller = new AbortController();
+    const onRead = (event: Event) => {
+      const { id } = (event as CustomEvent<{ id?: string }>).detail;
+      setRows(rows => markRows(rows, id));
+    };
+    window.addEventListener(readEvent, onRead);
+    void load(controller.signal);
+    return () => {
+      controller.abort();
+      window.removeEventListener(readEvent, onRead);
+    };
   }, []);
 
   const filtered = useMemo(() => {
@@ -110,32 +131,24 @@ export default function NotificationsPage() {
     return c;
   }, [rows]);
 
-  const markAllRead = async () => {
-    if (markingAll) return;
-    setMarkingAll(true);
+  async function markRead(id?: string) {
+    if (marking) return;
+    setMarking(id || 'all');
+    setSaveFailed(false);
     try {
-      await fetch('/api/notifications/mark-read', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ all: true }),
-      });
-      setRows((prev) => prev.map((r) => (r.read_at ? r : { ...r, read_at: new Date().toISOString() })));
+      await markNotificationsRead(id);
+    } catch {
+      setSaveFailed(true);
     } finally {
-      setMarkingAll(false);
+      setMarking(null);
     }
-  };
+  }
 
-  const handleClick = async (n: NotificationRow) => {
-    if (!n.read_at) {
-      setRows((prev) => prev.map((r) => (r.id === n.id ? { ...r, read_at: new Date().toISOString() } : r)));
-      fetch('/api/notifications/mark-read', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: n.id }),
-      }).catch(() => {});
-    }
-    if (n.link_url) window.location.href = n.link_url;
-  };
+  function handleClick(n: NotificationRow) {
+    if (!n.read_at) void markRead(n.id);
+    const link = notificationDestination(n.link_url, window.location.origin);
+    if (link) router.push(link);
+  }
 
   return (
     <div className="max-w-6xl">
@@ -144,11 +157,11 @@ export default function NotificationsPage() {
           <div className="page-title-row" style={{ marginBottom: 18 }}>
             <div>
               <h1 className="page-title">Notifications</h1>
-              <p className="page-sub">Everything Paybacker has found for you — disputes, deals, reminders, and weekly digests.</p>
+              <p className="page-sub">Updates about your bills, renewals, disputes and deals.</p>
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={markAllRead} disabled={markingAll || rows.every((r) => r.read_at)} className="cta-ghost">
-                {markingAll ? 'Marking…' : 'Mark all read'}
+              <button onClick={() => markRead()} disabled={!!marking || rows.every((r) => r.read_at)} className="cta-ghost">
+                {marking === 'all' ? 'Marking…' : 'Mark all read'}
               </button>
               <Link href="/dashboard/profile?tab=notifications" className="cta-ghost" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <Settings style={{ width: 13, height: 13 }} /> Settings
@@ -156,14 +169,25 @@ export default function NotificationsPage() {
             </div>
           </div>
 
-          {loading ? (
-            <div className="card" style={{ display: 'flex', justifyContent: 'center', padding: 48 }}>
+          <label className="notif-mobile-filter mb-4 flex items-center gap-3 text-sm font-semibold">
+            Filter
+            <select className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white p-3" value={filter} onChange={event => setFilter(event.target.value)}>
+              {TYPE_FILTER_GROUPS.map(group => <option key={group.k} value={group.k}>{group.label} ({counts[group.k]})</option>)}
+            </select>
+          </label>
+          {saveFailed && <p role="alert" className="mb-3 text-sm text-rose-800">Couldn’t mark as read. Try again.</p>}
+          {loadFailed ? (
+            <p role="alert" className="card p-5 text-sm">
+              We couldn’t load your notifications. <button className="font-semibold underline" onClick={() => load()}>Try again</button>
+            </p>
+          ) : loading ? (
+            <div className="card" role="status" aria-label="Loading notifications" style={{ display: 'flex', justifyContent: 'center', padding: 48 }}>
               <Loader2 className="animate-spin" style={{ width: 24, height: 24, color: 'var(--text-3)' }} />
             </div>
           ) : filtered.length === 0 ? (
             <div className="card" style={{ padding: 40, textAlign: 'center' }}>
               <div style={{ fontSize: 32, marginBottom: 8 }}>📭</div>
-              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text)' }}>You're all caught up.</div>
+              <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text)' }}>{filter === 'all' ? 'You’re all caught up.' : 'No notifications in this category.'}</div>
               <div style={{ fontSize: 13, color: 'var(--text-3)', marginTop: 4 }}>New alerts will appear here as we spot them.</div>
             </div>
           ) : (
@@ -180,20 +204,25 @@ export default function NotificationsPage() {
                       const meta = TYPE_ICON[n.type || ''] || { icon: '🔔', tone: 'text' as const };
                       const unread = !n.read_at;
                       return (
-                        <div
+                        <button
+                          type="button"
+                          disabled={!!marking}
                           key={n.id}
                           onClick={() => handleClick(n)}
                           style={{
+                            width: '100%',
+                            textAlign: 'left',
+                            overflowWrap: 'anywhere',
                             padding: '16px 20px',
                             borderBottom: i < items.length - 1 ? '1px solid var(--divider)' : 'none',
                             display: 'flex',
                             gap: 14,
                             alignItems: 'flex-start',
                             background: unread ? '#FEFDF7' : 'transparent',
-                            cursor: n.link_url ? 'pointer' : 'default',
+                            cursor: n.link_url || unread ? 'pointer' : 'default',
                           }}
                         >
-                          <div
+                          <span
                             style={{
                               width: 36,
                               height: 36,
@@ -207,24 +236,24 @@ export default function NotificationsPage() {
                             }}
                           >
                             {meta.icon}
-                          </div>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 4 }}>
-                              <div style={{ fontSize: 14.5, fontWeight: unread ? 700 : 600, color: 'var(--text)' }}>
-                                {n.title || 'Notification'}
-                              </div>
-                              <div style={{ fontSize: 11, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>
+                          </span>
+                          <span style={{ flex: 1, minWidth: 0 }}>
+                            <span style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 4 }}>
+                              <span style={{ fontSize: 14.5, fontWeight: unread ? 700 : 600, color: 'var(--text)' }}>
+                                {unread && <span className="sr-only">Unread. </span>}{n.title || 'Notification'}
+                              </span>
+                              <span style={{ fontSize: 11, color: 'var(--text-3)', whiteSpace: 'nowrap' }}>
                                 {relativeTime(n.created_at)}
-                              </div>
-                            </div>
+                              </span>
+                            </span>
                             {n.body && (
-                              <div style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.5 }}>{n.body}</div>
+                              <span style={{ fontSize: 13, color: 'var(--text-2)', lineHeight: 1.5 }}>{n.body}</span>
                             )}
-                          </div>
+                          </span>
                           {unread && (
-                            <div style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--mint-deep)', marginTop: 16, flexShrink: 0 }} />
+                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--mint-deep)', marginTop: 16, flexShrink: 0 }} />
                           )}
-                        </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -246,6 +275,7 @@ export default function NotificationsPage() {
               return (
                 <button
                   key={g.k}
+                  aria-pressed={on}
                   onClick={() => setFilter(g.k)}
                   style={{
                     width: '100%',
@@ -275,8 +305,9 @@ export default function NotificationsPage() {
       </div>
 
       <style jsx>{`
+        @media (min-width: 901px) { :global(.notif-mobile-filter) { display: none; } }
         @media (max-width: 900px) {
-          :global(.notif-grid) { grid-template-columns: 1fr !important; }
+          :global(.notif-grid) { grid-template-columns: minmax(0, 1fr) !important; }
           :global(.notif-rail) { display: none; }
         }
       `}</style>

@@ -5,6 +5,7 @@ import { PLAN_LIMITS, getEffectiveTier } from '@/lib/plan-limits';
 import { createOAuthState, setOAuthNonceCookie } from '@/lib/oauth-state';
 
 export async function GET(request: NextRequest) {
+  const onboarding = request.nextUrl.searchParams.get('from') === 'onboarding';
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -13,6 +14,7 @@ export async function GET(request: NextRequest) {
   }
 
   if (!process.env.MICROSOFT_CLIENT_ID) {
+    if (onboarding) return NextResponse.redirect(new URL('/onboarding?error=outlook_auth_failed', request.url));
     return NextResponse.redirect(
       new URL('/dashboard/profile?error=outlook_not_configured', request.url)
     );
@@ -26,7 +28,8 @@ export async function GET(request: NextRequest) {
       .from('email_connections')
       .select('id')
       .eq('user_id', user.id)
-      .eq('status', 'active');
+      .eq('status', 'active')
+      .is('archived_at', null);
     if ((existing?.length ?? 0) >= maxEmails) {
       const back = new URL('/dashboard/profile', request.url);
       back.searchParams.set('email_limit_reached', '1');
@@ -37,8 +40,9 @@ export async function GET(request: NextRequest) {
   }
 
   // Signed state + nonce cookie, verified in the callback (CSRF protection).
-  const signed = createOAuthState(user.id, 'outlook');
+  const signed = createOAuthState(user.id, 'outlook', Date.now(), onboarding);
   if (!signed) {
+    if (onboarding) return NextResponse.redirect(new URL('/onboarding?error=outlook_auth_failed', request.url));
     return NextResponse.redirect(
       new URL(`/dashboard/profile?error=${encodeURIComponent('Outlook connection is temporarily unavailable. Please try again later.')}`, request.url),
     );

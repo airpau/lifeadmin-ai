@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { generateSocialImage, buildBrandedPrompt } from '@/lib/generate-image';
@@ -53,12 +54,11 @@ export async function GET(request: NextRequest) {
           const { imageBase64 } = await generateSocialImage(brandedPrompt);
           imageData = imageBase64;
           imageGeneratedAt = new Date().toISOString();
-        } catch (imgErr: any) {
-          console.error(`Image generation failed for ${platform} post:`, imgErr.message);
+        } catch (imgErr) {
+          console.error(`Image generation failed for ${platform} post:`, errorMessage(imgErr));
         }
       }
 
-      const postContent = `${template.content}\n\n${template.hashtags}`;
 
       const { data: savedPost, error } = await supabase.from('social_posts').insert({
         platform,
@@ -87,15 +87,15 @@ export async function GET(request: NextRequest) {
             posted = true;
             console.log(`Auto-posted to Facebook: ${fbResult.postId}`);
           }
-        } catch (fbErr: any) {
-          console.error(`Facebook auto-post failed:`, fbErr.message);
+        } catch (fbErr) {
+          console.error(`Facebook auto-post failed:`, errorMessage(fbErr));
         }
       }
 
       results.push({ platform, pillar, ok: true, imageGenerated: imageData !== null, posted });
-    } catch (err: any) {
-      console.error(`Failed to generate ${platform} post:`, err.message);
-      results.push({ platform, pillar, ok: false, error: err.message });
+    } catch (err) {
+      console.error(`Failed to generate ${platform} post:`, errorMessage(err));
+      results.push({ platform, pillar, ok: false, error: errorMessage(err) });
     }
   }
 

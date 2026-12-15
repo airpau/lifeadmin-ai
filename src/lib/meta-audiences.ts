@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 /**
  * Meta Custom Audiences API
  * Syncs leads and user segments to Facebook Custom Audiences for retargeting.
@@ -48,8 +49,8 @@ export async function createCustomAudience(
       return null;
     }
     return { id: data.id, name };
-  } catch (err: any) {
-    console.error('[meta-audiences] Create error:', err.message);
+  } catch (err) {
+    console.error('[meta-audiences] Create error:', errorMessage(err));
     return null;
   }
 }
@@ -64,7 +65,7 @@ export async function listCustomAudiences(): Promise<{ id: string; name: string;
       `https://graph.facebook.com/${API_VERSION}/${AD_ACCOUNT_ID}/customaudiences?fields=id,name,approximate_count&limit=50&access_token=${token}`
     );
     const data = await res.json();
-    return (data.data || []).map((a: any) => ({
+    return (data.data || []).map((a: { id: string; name: string; approximate_count?: number }) => ({
       id: a.id,
       name: a.name,
       approximate_count: a.approximate_count || 0,
@@ -120,8 +121,8 @@ export async function uploadToAudience(
       num_received: data.num_received || 0,
       num_invalid: data.num_invalid_entries || 0,
     };
-  } catch (err: any) {
-    console.error('[meta-audiences] Upload error:', err.message);
+  } catch (err) {
+    console.error('[meta-audiences] Upload error:', errorMessage(err));
     return null;
   }
 }
@@ -194,8 +195,8 @@ export async function createLookalikeAudience(
       return null;
     }
     return { id: data.id };
-  } catch (err: any) {
-    console.error('[meta-audiences] Lookalike error:', err.message);
+  } catch (err) {
+    console.error('[meta-audiences] Lookalike error:', errorMessage(err));
     return null;
   }
 }

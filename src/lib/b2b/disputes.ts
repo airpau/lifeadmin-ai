@@ -16,13 +16,13 @@
  * fabricated act or section number.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { generateComplaintLetter } from '@/lib/agents/complaints-agent';
 import { createClient } from '@supabase/supabase-js';
 import {
   checkRefFreshness,
   refreshSingleRef,
-  findFreshSubstitute,
-  freshnessOf,
+  type LegalRef,
   freshnessTier,
   tierWarning,
   findTieredSubstitute,
@@ -490,6 +490,12 @@ function detectScenarioCategory(scenario: string): string | null {
   return null;
 }
 
+type VerifiedRef = Pick<LegalRef, 'id' | 'law_name' | 'section' | 'summary' | 'category' | 'source_url' | 'last_verified'> & {
+  full_text?: string | null;
+  is_stale?: boolean | null;
+  last_freshness_check_at?: string | null;
+};
+
 /**
  * Pull verified UK statute references that match the scenario keywords.
  * Strategy:
@@ -500,7 +506,7 @@ function detectScenarioCategory(scenario: string): string | null {
  *      a sector-specific ref always outranks a generic one when the
  *      scenario is clearly in that sector.
  */
-async function fetchVerifiedRefs(scenario: string): Promise<any[]> {
+async function fetchVerifiedRefs(scenario: string): Promise<VerifiedRef[]> {
   const supabase = getAdmin();
   const tokens = scenario.toLowerCase().split(/\s+/).filter((t) => t.length >= 4).slice(0, 12);
   const detectedCategory = detectScenarioCategory(scenario);
@@ -613,7 +619,7 @@ function deriveEscalationPath(scenario: string): DisputeResponse['escalation_pat
  */
 export async function resolveDispute(req: DisputeRequest): Promise<DisputeResponse | DisputeError> {
   const supabase = getAdmin();
-  let verifiedRefs = await fetchVerifiedRefs(req.scenario);
+  const verifiedRefs = await fetchVerifiedRefs(req.scenario);
 
   // Accumulate compliance warnings from pre-flight (tier 2-4 usage,
   // category-chain fallback) AND post-flight (rogue citation rewrites).
@@ -638,7 +644,7 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
   // same category — refreshable refs and substitute-able refs go
   // through silently. The DisputeResponse shape stays unchanged on
   // success.
-  const idsBeingFed = verifiedRefs.map((r: any) => r.id).filter(Boolean);
+  const idsBeingFed = verifiedRefs.map((r) => r.id).filter(Boolean);
   if (idsBeingFed.length > 0) {
     const freshness = await checkRefFreshness(supabase, idsBeingFed);
     if (!freshness.ok && freshness.stale.length > 0) {
@@ -654,7 +660,7 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
         if (refreshed) {
           const t = freshnessTier(refreshed);
           if (t) {
-            const idx = verifiedRefs.findIndex((r: any) => r.id === staleId);
+            const idx = verifiedRefs.findIndex((r) => r.id === staleId);
             if (idx >= 0) verifiedRefs[idx] = { ...verifiedRefs[idx], ...refreshed };
             const w = tierWarning(refreshed, t);
             if (w) complianceWarnings.push(w);
@@ -662,13 +668,13 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
           }
         }
         // Step 2 — same-category tiered substitute. Walks tier 1 → 4.
-        const original = verifiedRefs.find((r: any) => r.id === staleId);
+        const original = verifiedRefs.find((r) => r.id === staleId);
         const category = original?.category;
         if (category) {
           const sub = await findTieredSubstitute(supabase, category, [...usedIds]);
           if (sub) {
-            const idx = verifiedRefs.findIndex((r: any) => r.id === staleId);
-            if (idx >= 0) verifiedRefs[idx] = { ...sub.ref } as any;
+            const idx = verifiedRefs.findIndex((r) => r.id === staleId);
+            if (idx >= 0) verifiedRefs[idx] = { ...sub.ref };
             usedIds.add(sub.ref.id);
             const w = tierWarning(sub.ref, sub.tier);
             if (w) complianceWarnings.push(w);
@@ -681,8 +687,8 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
           // legitimately apply across categories.
           const chained = await findChainSubstitute(supabase, category, [...usedIds]);
           if (chained) {
-            const idx = verifiedRefs.findIndex((r: any) => r.id === staleId);
-            if (idx >= 0) verifiedRefs[idx] = { ...chained.ref } as any;
+            const idx = verifiedRefs.findIndex((r) => r.id === staleId);
+            if (idx >= 0) verifiedRefs[idx] = { ...chained.ref };
             usedIds.add(chained.ref.id);
             complianceWarnings.push(
               `No fresh ref for '${category}' — substituted with '${chained.fallbackCategory}' (${chained.ref.law_name})`,
@@ -715,7 +721,7 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
   // collapses to "[object Object]" inside the prompt and silently
   // disables the anti-hallucination guard.
   const verifiedRefsText = verifiedRefs
-    .map((r: any) => {
+    .map((r) => {
       const head = [r.law_name, r.section].filter(Boolean).join(' — ');
       const body = r.summary ?? r.full_text ?? '';
       const url = r.source_url ? ` (${r.source_url})` : '';
@@ -723,7 +729,7 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
     })
     .join('\n\n');
 
-  let result: any;
+  let result: Awaited<ReturnType<typeof generateComplaintLetter>>;
   try {
     result = await generateComplaintLetter({
       // The "company" passed to the engine is the third-party merchant
@@ -747,10 +753,10 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
       voice: req.voice ?? 'business_to_customer',
       customerName: req.customer_name,
     });
-  } catch (e: any) {
+  } catch (e) {
     return {
       code: 'ENGINE_ERROR',
-      message: `Engine failed to produce a draft: ${e?.message ?? 'unknown error'}`,
+      message: `Engine failed to produce a draft: ${errorMessage(e, 'unknown error')}`,
     };
   }
 
@@ -770,21 +776,21 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
   // back-billing case). Instead, prefer the first verified ref whose
   // law_name appears in the engine's citations.
   const cited = legalRefs.map((s) => s.toLowerCase());
-  const matchingRef = verifiedRefs.find((r: any) => {
+  const matchingRef = verifiedRefs.find((r) => {
     const name = (r.law_name || '').toLowerCase();
     return name && cited.some((c) => c.includes(name) || name.includes(c.split(',')[0].trim()));
   });
   const rationale = matchingRef?.summary
-    ?? verifiedRefs.find((r: any) => r.category && cited.length > 0)?.summary
+    ?? verifiedRefs.find((r) => r.category && cited.length > 0)?.summary
     ?? `Reasoning grounded in ${legalRefs[0] ?? 'the cited UK statute'}.`;
 
   // Additional rights: only include verified refs that share a category
   // with the matching ref, so we don't dump unrelated statutes.
   const matchCategory = matchingRef?.category;
   const additionalRights = (matchCategory
-    ? verifiedRefs.filter((r: any) => r.category === matchCategory)
+    ? verifiedRefs.filter((r) => r.category === matchCategory)
     : verifiedRefs
-  ).slice(0, 3).map((r: any) => r.law_name);
+  ).slice(0, 3).map((r) => r.law_name);
 
   const disputeType = classifyDisputeType(req.scenario, matchCategory);
   const regulator = pickRegulator(disputeType);
@@ -823,9 +829,9 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
   // 503 only fires for the structured statute case. Free-text rogues
   // never break the contract — they're silently sanitised + logged.
   const postFlightT0 = Date.now();
-  const freshPool = verifiedRefs.map((r: any) => ({
-    law_name: r.law_name as string,
-    category: (r.category as string | null) ?? null,
+  const freshPool = verifiedRefs.map((r) => ({
+    law_name: r.law_name,
+    category: r.category ?? null,
   }));
   // complianceWarnings hoisted at top of function — pre-flight tier/chain
   // warnings already accumulated, post-flight rogue-citation warnings
@@ -920,7 +926,7 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
       ? result.escalationPath.map((step: string, i: number) => ({ step: i + 1, to: step }))
       : deriveEscalationPath(req.scenario),
     legal_references: sanitisedLegalRefs,
-    confidence: typeof result?.confidence === 'number' ? result.confidence : 0.8,
+    confidence: 'confidence' in result && typeof result.confidence === 'number' ? result.confidence : 0.8,
     case_reference: req.case_reference ?? null,
     customer_id: req.customer_id ?? null,
     preflight: req.proposed_reply
@@ -991,7 +997,7 @@ export async function resolveDispute(req: DisputeRequest): Promise<DisputeRespon
   // blocks the response.
   try {
     const cited = sanitisedLegalRefs.map((s: string) => s.toLowerCase());
-    const matched = (verifiedRefs as any[])
+    const matched = verifiedRefs
       .filter((r) => r?.id && cited.some((c) => c.includes((r.law_name || '').toLowerCase()) || (r.law_name || '').toLowerCase().includes(c.split(',')[0].trim())))
       .map((r) => ({
         ref_id: r.id,

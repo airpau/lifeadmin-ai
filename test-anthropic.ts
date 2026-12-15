@@ -11,7 +11,8 @@ async function test() {
     // Add a 2 second timeout manually to test network behavior if needed, but SDK will handle it
     }, { timeout: 3000 });
     console.log(res);
-  } catch (err: any) {
+  } catch (err) {
+    if (!(err instanceof Error)) throw err;
     console.log("Caught Error Name:", err.name);
     console.log("Caught Error Msg:", err.message);
   }

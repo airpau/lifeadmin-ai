@@ -9,8 +9,7 @@ import { documentEntitlements } from '@/lib/documents/plan';
 import { isMissingColumnError } from '@/lib/documents/types';
 import { looksLikeShareToken, shareLinkStatus, shareTokenMatches, shareTokenPrefix } from '@/lib/documents/share-token';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 export interface ResolvedShareLink {
   linkId: string;

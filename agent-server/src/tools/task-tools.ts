@@ -1,3 +1,4 @@
+import { defineTool, type ToolDef } from './definition';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config';
 
@@ -5,14 +6,7 @@ function getSupabase() {
   return createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
-
-const createTaskForAgent: ToolDef = {
+const createTaskForAgent = defineTool({
   name: 'create_task_for_agent',
   description: 'Create a task and assign it to another agent. The assigned agent will pick it up on their next scheduled run. Use this for cross-functional collaboration.',
   schema: {
@@ -30,7 +24,7 @@ const createTaskForAgent: ToolDef = {
   handler: async (args, agentRole) => {
     const sb = getSupabase();
 
-    const record: Record<string, any> = {
+    const record: Record<string, unknown> = {
       created_by: agentRole,
       assigned_to: args.assigned_to,
       title: args.title,
@@ -59,9 +53,9 @@ const createTaskForAgent: ToolDef = {
 
     return `Task created for ${args.assigned_to} (id: ${data.id}): "${args.title}" - they will pick it up immediately.`;
   },
-};
+});
 
-const getMyTasks: ToolDef = {
+const getMyTasks = defineTool({
   name: 'get_my_tasks',
   description: 'Get tasks assigned to you. Check this at the start of each run to see what other agents need from you.',
   schema: {
@@ -98,15 +92,15 @@ const getMyTasks: ToolDef = {
     }
 
     const formatted = data.map(t => {
-      const notes = (t.notes || []).map((n: any) => `    - ${n.agent_role}: ${n.note}`).join('\n');
+      const notes = (t.notes || []).map((n: { agent_role: string; note: string }) => `    - ${n.agent_role}: ${n.note}`).join('\n');
       return `[${t.priority}] ${t.title} (from: ${t.created_by}, status: ${t.status})\n  ${t.description}\n  Due: ${t.due_by || 'no deadline'}\n  Notes:\n${notes || '    (none)'}`;
     }).join('\n\n');
 
     return `${data.length} tasks:\n\n${formatted}`;
   },
-};
+});
 
-const completeTask: ToolDef = {
+const completeTask = defineTool({
   name: 'complete_task',
   description: 'Mark a task as completed with a result description. The creating agent will see your result.',
   schema: {
@@ -153,9 +147,9 @@ const completeTask: ToolDef = {
 
     return `Task completed. Result: "${args.result}"`;
   },
-};
+});
 
-const addTaskNote: ToolDef = {
+const addTaskNote = defineTool({
   name: 'add_task_note',
   description: 'Add a progress note to a task. Use this when you are working on a task but not yet done.',
   schema: {
@@ -174,7 +168,7 @@ const addTaskNote: ToolDef = {
     const notes = task?.notes || [];
     notes.push({ agent_role: agentRole, note: args.note, timestamp: new Date().toISOString() });
 
-    const update: Record<string, any> = { notes };
+    const update: Record<string, unknown> = { notes };
     if (args.new_status) update.status = args.new_status;
     if (args.new_status === 'in_progress') update.started_at = new Date().toISOString();
 
@@ -184,6 +178,6 @@ const addTaskNote: ToolDef = {
     }
     return `Note added to task.`;
   },
-};
+});
 
 export const taskTools: ToolDef[] = [createTaskForAgent, getMyTasks, completeTask, addTaskNote];

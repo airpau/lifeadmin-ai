@@ -8,6 +8,7 @@
  */
 
 import { redirect } from 'next/navigation';
+import { reportTime } from '../report-time';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import Link from 'next/link';
@@ -36,6 +37,7 @@ interface DecisionRow {
 
 export default async function DisputeAgentAdminPage() {
   const supabase = await createClient();
+  const now = await reportTime();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user || !user.email || !getAdminEmails().includes(user.email.toLowerCase())) {
     redirect('/dashboard');
@@ -97,7 +99,7 @@ export default async function DisputeAgentAdminPage() {
   }
 
   // Decisions firing right now — last 60 minutes.
-  const cutoff = Date.now() - 60 * 60 * 1000;
+  const cutoff = now - 60 * 60 * 1000;
   const firingNow = decs.filter((d) => Date.parse(d.decided_at) > cutoff);
 
   return (

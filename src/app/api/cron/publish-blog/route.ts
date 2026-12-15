@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -212,7 +213,7 @@ Complaint letter CTA:
 <div style="background:rgba(245,158,11,0.1);border:1px solid rgba(245,158,11,0.3);border-radius:12px;padding:24px;margin:32px 0;text-align:center;"><p style="color:#f59e0b;font-weight:700;font-size:16px;margin:0 0 8px;">Write Your Formal Complaint Letter in 30 Seconds</p><p style="color:#94a3b8;font-size:14px;margin:0 0 16px;">Paybacker's AI generates complaint letters citing exact UK law. Free to try - 3 letters per month, no credit card needed.</p><a href="/auth/signup" style="display:inline-block;background:#f59e0b;color:#0f172a;font-weight:600;padding:12px 24px;border-radius:8px;text-decoration:none;font-size:14px;">Generate Free Letter</a></div>
 
 Subscription/bill tracker CTA (use when topic involves bills or subscriptions):
-<div style="background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.3);border-radius:12px;padding:24px;margin:32px 0;text-align:center;"><p style="color:#22c55e;font-weight:700;font-size:16px;margin:0 0 8px;">Are Hidden Charges Draining Your Account?</p><p style="color:#94a3b8;font-size:14px;margin:0 0 16px;">Connect your bank to Paybacker and our AI finds every subscription, direct debit, and hidden charge - then helps you cancel or dispute them.</p><a href="/auth/signup" style="display:inline-block;background:#22c55e;color:#0f172a;font-weight:600;padding:12px 24px;border-radius:8px;text-decoration:none;font-size:14px;">Scan My Bank Free</a></div>
+<div style="background:rgba(34,197,94,0.1);border:1px solid rgba(34,197,94,0.3);border-radius:12px;padding:24px;margin:32px 0;text-align:center;"><p style="color:#22c55e;font-weight:700;font-size:16px;margin:0 0 8px;">Unsure what you are paying for?</p><p style="color:#94a3b8;font-size:14px;margin:0 0 16px;">Scan your inbox for subscriptions and renewal notices. Review what you find and draft a cancellation or complaint.</p><a href="/auth/signup" style="display:inline-block;background:#22c55e;color:#0f172a;font-weight:600;padding:12px 24px;border-radius:8px;text-decoration:none;font-size:14px;">Check my subscriptions</a></div>
 
 INTERNAL LINKS (use where naturally relevant - open as normal links):
 - Energy disputes: <a href="/dispute-energy-bill">our energy bill dispute guide</a>
@@ -248,9 +249,9 @@ ${internalLinkHint}${dealHint}${topicalBlock}${researchBlock}
 Make it genuinely useful for someone searching "${topic.keyword}" on Google. Include real UK law references, specific figures, and practical steps. The post should establish Paybacker as the go-to tool for UK consumer disputes.`,
       }],
     });
-  } catch (err: any) {
-    console.error('[blog] Claude API failed:', err.message);
-    return NextResponse.json({ error: 'Claude API failed', detail: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('[blog] Claude API failed:', errorMessage(err));
+    return NextResponse.json({ error: 'Claude API failed', detail: errorMessage(err) }, { status: 500 });
   }
 
   const textBlock = response.content.find(b => b.type === 'text');
@@ -258,15 +259,15 @@ Make it genuinely useful for someone searching "${topic.keyword}" on Google. Inc
     return NextResponse.json({ error: 'No text response from Claude' }, { status: 500 });
   }
 
-  let parsed: any;
+  let parsed: { title: string; content: string; imagePrompt?: string; metaDescription?: string; excerpt?: string };
   try {
     // Strip markdown code fences if present, then parse JSON
     const cleaned = textBlock.text.replace(/^```(?:json)?\n?/m, '').replace(/\n?```$/m, '').trim();
     const match = cleaned.match(/\{[\s\S]*\}/);
     if (match) parsed = JSON.parse(match[0]);
     else throw new Error('No JSON object found in response');
-  } catch (parseErr: any) {
-    console.error('[blog] JSON parse failed:', parseErr.message);
+  } catch (parseErr) {
+    console.error('[blog] JSON parse failed:', errorMessage(parseErr));
     return NextResponse.json({ error: 'Failed to parse blog post JSON', raw: textBlock.text.substring(0, 500) }, { status: 500 });
   }
 
@@ -352,8 +353,8 @@ Make it genuinely useful for someone searching "${topic.keyword}" on Google. Inc
   </div>
 </div></body></html>`,
     });
-  } catch (emailErr: any) {
-    console.warn('[blog] Founder email failed (non-fatal):', emailErr.message);
+  } catch (emailErr) {
+    console.warn('[blog] Founder email failed (non-fatal):', errorMessage(emailErr));
   }
 
   return NextResponse.json({

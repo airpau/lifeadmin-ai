@@ -37,7 +37,7 @@ export function buildAwinConversionPixel(params: {
 }): string {
   const { advertiserId, orderRef, amount, commissionGroup, currency = 'GBP', voucher } = params;
 
-  let url = `https://www.awin1.com/sread.img?tt=ns&tv=2&merchant=${advertiserId}` +
+  const url = `https://www.awin1.com/sread.img?tt=ns&tv=2&merchant=${advertiserId}` +
     `&amount=${amount.toFixed(2)}&cr=${currency}` +
     `&ref=${encodeURIComponent(orderRef)}` +
     `&parts=${commissionGroup}:${amount.toFixed(2)}` +

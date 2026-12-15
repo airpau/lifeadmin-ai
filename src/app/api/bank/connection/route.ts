@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getUserPlan } from '@/lib/get-user-plan';
 import { TIER_CONFIG } from '@/lib/bank-tier-config';
-import { isAtLeastPro } from '@/lib/tier-rank';
 
 export async function GET() {
   const supabase = await createClient();
@@ -35,25 +34,6 @@ export async function GET() {
   const connections = activeResult.data || [];
   const expired = expiredResult.data || [];
   const connection = connections.length > 0 ? connections[0] : null;
-
-  // For Pro users: include today's manual sync count so the UI can show the daily limit.
-  // isAtLeastPro, not === 'pro' — Household get manual sync too,
-  // so they need the same counter or the UI would show 0 of 3 used forever.
-  let manualSyncsToday = 0;
-  if (isAtLeastPro(plan.tier)) {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-
-    const { count } = await supabase
-      .from('bank_sync_log')
-      .select('*', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .eq('trigger_type', 'manual')
-      .eq('status', 'success')
-      .gte('created_at', todayStart.toISOString());
-
-    manualSyncsToday = count ?? 0;
-  }
 
   return NextResponse.json({
     connection,

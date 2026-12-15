@@ -117,7 +117,7 @@ Paybacker LTD is registered in England and Wales, company number 17107323. It op
 
 Two products share the codebase and are otherwise separate:
 
-1. **The consumer app.** Finds unfair and forgotten charges by connecting a bank account and an email inbox read-only, drafts dispute letters citing the exact UK law, and tracks each dispute to its outcome. Free tier, Essential at £4.99/month, Pro at £9.99/month. No success fee is ever charged on recovered money.
+1. **The consumer app.** Finds unfair and forgotten charges in emailed bills or details you enter yourself, drafts dispute letters citing the exact UK law, and tracks each dispute to its outcome. Free tier, Essential at £4.99/month, Pro at £9.99/month. No success fee is ever charged on recovered money.
 2. **The UK Consumer Rights API** at ${BASE_URL}/for-business. One REST endpoint, POST /v1/disputes, returning the cited statute, sector classification, regulator, entitlement summary, customer-facing response, agent talking points, claim value estimate, time sensitivity, escalation path and a draft letter.
 
 Paybacker is not a law firm and does not provide legal advice.

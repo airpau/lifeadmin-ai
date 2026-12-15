@@ -7,11 +7,11 @@ import './docs.css';
 export const metadata: Metadata = {
   title: 'Connect Paybacker to your desktop AI assistant',
   description:
-    'Ask your desktop AI assistant natural-language questions about your Paybacker data — transactions, subscriptions, budgets and net worth. Read-only, Pro feature.',
+    'Ask your desktop AI assistant natural-language questions about your Paybacker data — subscriptions, documents and open disputes. Read-only, Pro feature.',
   openGraph: {
     title: 'Connect Paybacker to your desktop AI assistant',
     description:
-      'Ask your desktop AI assistant natural-language questions about your Paybacker data — transactions, subscriptions, budgets and net worth.',
+      'Ask your desktop AI assistant natural-language questions about your Paybacker data — subscriptions, documents and open disputes.',
     url: 'https://paybacker.co.uk/docs/paybacker-assistant',
     siteName: 'Paybacker',
     type: 'article',
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     card: 'summary',
     title: 'Connect Paybacker to your desktop AI assistant',
     description:
-      'Ask your desktop AI assistant natural-language questions about your Paybacker data — transactions, subscriptions, budgets and net worth.',
+      'Ask your desktop AI assistant natural-language questions about your Paybacker data — subscriptions, documents and open disputes.',
     images: ['/logo.png'],
   },
   alternates: {
@@ -29,44 +29,26 @@ export const metadata: Metadata = {
 };
 
 const TOOLS: Array<{ name: string; blurb: string }> = [
-  {
-    name: 'get_transactions',
-    blurb:
-      'All your bank transactions, newest first. Your assistant can filter by date range and category.',
-  },
+  { name: 'search_documents', blurb: 'Find receipts, policies and bills saved in your vault.' },
+  { name: 'get_document', blurb: 'Review a saved document by its ID.' },
+  { name: 'list_email_findings', blurb: 'Review opportunities identified in your email.' },
+  { name: 'list_packs', blurb: 'List your saved document packs.' },
+  { name: 'get_pack', blurb: 'Look up a particular pack.' },
   {
     name: 'get_subscriptions',
     blurb:
       "Every tracked subscription with monthly and annual totals so your assistant can answer 'what am I spending on streaming?'.",
   },
   {
-    name: 'get_budget_summary',
-    blurb:
-      "This month's spending against each of your budget categories, with on-track / warning / over-budget status.",
-  },
-  {
-    name: 'get_net_worth_snapshot',
-    blurb:
-      'Assets minus liabilities, plus progress against each of your savings goals.',
-  },
-  {
     name: 'get_open_disputes',
     blurb:
       "Every open complaint or dispute you've logged, including the amount being disputed.",
   },
-  {
-    name: 'search_transactions',
-    blurb:
-      "Free-text search across descriptions and merchants — 'did I pay Netflix last month?', 'how much did I spend at Tesco?'.",
-  },
 ];
 
 const EXAMPLE_PROMPTS: string[] = [
-  'How much did I spend on food and drink last month?',
-  'Summarise my subscriptions, highest first, and flag anything I probably forgot about.',
-  'Am I over budget on anything this month?',
-  'How close am I to my holiday savings goal?',
-  'Did I pay British Gas twice in March?',
+  'Which of my subscriptions costs the most each year?',
+  'Find receipts for my latest insurance renewal.',
   "List every open dispute and tell me the total amount I'm trying to recover.",
 ];
 
@@ -83,8 +65,7 @@ export default function PaybackerAssistantDocsPage() {
             </span>
             <h1>Connect Paybacker to your desktop AI assistant</h1>
             <p className="subtitle">
-              Ask natural-language questions about your own finances — transactions,
-              subscriptions, budgets and net worth — without copying and pasting CSVs.
+              Ask natural-language questions about your own finances — subscriptions, documents and open disputes — without copying and pasting CSVs.
             </p>
           </section>
 
@@ -453,7 +434,7 @@ export default function PaybackerAssistantDocsPage() {
             <div className="final-cta">
               <h2>Ready to ask Paybacker about your money?</h2>
               <p>
-                Upgrade to Pro, mint a token, and be chatting to your own transactions in
+                Upgrade to Pro, mint a token, and be chatting to your own records in
                 under two minutes.
               </p>
               <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>

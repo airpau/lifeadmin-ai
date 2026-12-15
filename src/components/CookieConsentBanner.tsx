@@ -1,156 +1,75 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import {
-  getConsent,
-  setConsent,
-  hasConsentBeenGiven,
-  acceptAll,
-  rejectAll,
-  type ConsentPreferences,
-} from '@/lib/consent';
+import { getConsent, setConsent, hasConsentBeenGiven } from '@/lib/consent';
+
+const optional = [
+  ['analytics', 'Analytics', 'Help us understand how people use Paybacker.'],
+  ['marketing', 'Marketing', 'Allow advertising and referral tracking.'],
+  ['functional', 'Functional', 'Enable personalisation and enhanced features.'],
+] as const;
+const defaults = { analytics: false, marketing: false, functional: false };
+
+function listen(update: () => void) {
+  window.addEventListener('consent-updated', update);
+  return () => window.removeEventListener('consent-updated', update);
+}
 
 export default function CookieConsentBanner() {
-  const [visible, setVisible] = useState(false);
-  const [showPreferences, setShowPreferences] = useState(false);
-  const [prefs, setPrefs] = useState({ analytics: false, marketing: false, functional: false });
+  const decided = useSyncExternalStore(listen, hasConsentBeenGiven, () => true);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [prefs, setPrefs] = useState(defaults);
 
   useEffect(() => {
-    if (!hasConsentBeenGiven()) {
-      setVisible(true);
+    function open() {
+      const current = getConsent();
+      setPrefs(current ?? defaults);
+      dialog.current?.showModal();
     }
+    window.addEventListener('open-cookie-settings', open);
+    return () => window.removeEventListener('open-cookie-settings', open);
   }, []);
 
-  // Listen for "open cookie settings" events from footer link
-  useEffect(() => {
-    function handleOpen() {
-      const existing = getConsent();
-      if (existing) setPrefs({ analytics: existing.analytics, marketing: existing.marketing, functional: existing.functional });
-      setShowPreferences(true);
-      setVisible(true);
-    }
-    window.addEventListener('open-cookie-settings', handleOpen);
-    return () => window.removeEventListener('open-cookie-settings', handleOpen);
-  }, []);
-
-  function handleAcceptAll() {
-    acceptAll();
-    setVisible(false);
+  function save(choice: typeof defaults) {
+    setConsent(choice);
+    dialog.current?.close();
     window.dispatchEvent(new Event('consent-updated'));
   }
-
-  function handleRejectAll() {
-    rejectAll();
-    setVisible(false);
-    window.dispatchEvent(new Event('consent-updated'));
-  }
-
-  function handleSavePreferences() {
-    setConsent(prefs);
-    setVisible(false);
-    setShowPreferences(false);
-    window.dispatchEvent(new Event('consent-updated'));
-  }
-
-  if (!visible) return null;
 
   return (
-    <div className="fixed bottom-0 inset-x-0 z-[9999] p-4">
-      <div className="max-w-2xl mx-auto card shadow-2xl p-6">
-        {!showPreferences ? (
-          <>
-            <p className="text-sm text-slate-700 mb-4">
-              We use cookies to improve your experience and analyse how our site is used.
-              You can accept all cookies, reject non-essential ones, or manage your preferences.
-              See our <Link href="/cookie-policy" className="text-mint-400 underline hover:text-mint-300">Cookie Policy</Link> for details.
+    <>
+      {!decided && (
+        <aside id="cookie-notice" aria-label="Cookie choices" className="fixed bottom-3 inset-x-3 z-[9999] pointer-events-none">
+          <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-4 shadow-xl pointer-events-auto flex flex-col items-center gap-3 sm:flex-row sm:px-6">
+            <p className="text-sm text-slate-700">
+              We use essential cookies to run Paybacker. Optional cookies help with analytics, ads and personalisation.{' '}
+              <Link href="/cookie-policy" className="text-emerald-800 underline">Cookie Policy</Link>
             </p>
-            <div className="flex flex-wrap gap-3">
-              <button
-                onClick={handleAcceptAll}
-                className="bg-mint-400 hover:bg-mint-500 text-navy-950 text-sm font-semibold px-5 py-2.5 rounded-xl transition-all"
-              >
-                Accept All
-              </button>
-              <button
-                onClick={handleRejectAll}
-                className="bg-slate-100 hover:bg-slate-100 text-slate-700 text-sm font-medium px-5 py-2.5 rounded-xl border border-navy-600 transition-all"
-              >
-                Reject All
-              </button>
-              <button
-                onClick={() => setShowPreferences(true)}
-                className="text-slate-500 hover:text-slate-900 text-sm font-medium px-5 py-2.5 transition-all"
-              >
-                Manage Preferences
-              </button>
+            <div className="flex items-center justify-center gap-2 flex-wrap shrink-0 text-sm font-semibold">
+              <button type="button" onClick={() => save(defaults)} className="rounded-full px-4 py-3 border border-slate-300 text-slate-800 hover:bg-slate-100">Reject All</button>
+              <button type="button" onClick={() => save({ analytics: true, marketing: true, functional: true })} className="rounded-full px-4 py-3 bg-mint-400 text-navy-950 hover:bg-mint-300">Accept All</button>
+              <button type="button" onClick={() => window.dispatchEvent(new Event('open-cookie-settings'))}
+                aria-haspopup="dialog" aria-label="Manage Preferences" className="px-1 py-3 text-emerald-800 underline">Manage</button>
             </div>
-          </>
-        ) : (
-          <>
-            <h3 className="text-slate-900 font-semibold mb-4">Cookie Preferences</h3>
-            <div className="space-y-3 mb-5">
-              <label className="flex items-center justify-between p-3 bg-slate-100 rounded-xl">
-                <div>
-                  <span className="text-sm text-slate-900 font-medium">Essential</span>
-                  <p className="text-xs text-slate-500 mt-0.5">Required for login and basic functionality. Cannot be disabled.</p>
-                </div>
-                <input type="checkbox" checked disabled className="accent-mint-400 w-4 h-4" />
-              </label>
-              <label className="flex items-center justify-between p-3 bg-slate-100 rounded-xl cursor-pointer">
-                <div>
-                  <span className="text-sm text-slate-900 font-medium">Analytics</span>
-                  <p className="text-xs text-slate-500 mt-0.5">Help us understand how you use Paybacker (PostHog, Google Analytics).</p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.analytics}
-                  onChange={(e) => setPrefs(p => ({ ...p, analytics: e.target.checked }))}
-                  className="accent-mint-400 w-4 h-4"
-                />
-              </label>
-              <label className="flex items-center justify-between p-3 bg-slate-100 rounded-xl cursor-pointer">
-                <div>
-                  <span className="text-sm text-slate-900 font-medium">Marketing</span>
-                  <p className="text-xs text-slate-500 mt-0.5">Used for ads and referral tracking (Meta Pixel, Awin).</p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.marketing}
-                  onChange={(e) => setPrefs(p => ({ ...p, marketing: e.target.checked }))}
-                  className="accent-mint-400 w-4 h-4"
-                />
-              </label>
-              <label className="flex items-center justify-between p-3 bg-slate-100 rounded-xl cursor-pointer">
-                <div>
-                  <span className="text-sm text-slate-900 font-medium">Functional</span>
-                  <p className="text-xs text-slate-500 mt-0.5">Enhanced features like chat and personalisation.</p>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={prefs.functional}
-                  onChange={(e) => setPrefs(p => ({ ...p, functional: e.target.checked }))}
-                  className="accent-mint-400 w-4 h-4"
-                />
-              </label>
-            </div>
-            <div className="flex gap-3">
-              <button
-                onClick={handleSavePreferences}
-                className="bg-mint-400 hover:bg-mint-500 text-navy-950 text-sm font-semibold px-5 py-2.5 rounded-xl transition-all"
-              >
-                Save Preferences
-              </button>
-              <button
-                onClick={handleAcceptAll}
-                className="bg-slate-100 hover:bg-slate-100 text-slate-700 text-sm font-medium px-5 py-2.5 rounded-xl border border-navy-600 transition-all"
-              >
-                Accept All
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+          </div>
+        </aside>
+      )}
+      <dialog ref={dialog} aria-labelledby="preferences-heading" className="m-auto rounded-3xl w-[min(460px,94vw)] bg-white text-slate-900 shadow-xl p-5 backdrop:bg-slate-950/50">
+        <h2 id="preferences-heading" className="font-bold text-xl mb-3">Cookie preferences</h2>
+        <p className="text-sm mb-4">Essential cookies are always on. They keep you signed in and remember your choices.</p>
+        {optional.map(([key, label, description]) => (
+          <label key={key} className="flex items-center justify-between gap-4 bg-slate-50 mb-2 rounded-xl p-3">
+            <span><strong className="text-sm">{label}</strong><span className="block text-sm text-slate-600">{description}</span></span>
+            <input type="checkbox" checked={prefs[key]} className="accent-emerald-700 w-5 h-5 shrink-0"
+              onChange={event => setPrefs({ ...prefs, [key]: event.target.checked })} />
+          </label>
+        ))}
+        <div className="mt-4 flex gap-3 font-semibold text-sm">
+          <button type="button" onClick={() => save(prefs)} className="bg-mint-400 hover:bg-mint-300 text-navy-950 py-3 px-4 rounded-full">Save Preferences</button>
+          <button type="button" onClick={() => dialog.current?.close()} className="p-3">Cancel</button>
+        </div>
+      </dialog>
+    </>
   );
 }

@@ -1,8 +1,7 @@
 # @paybacker/mcp
 
 An [MCP](https://modelcontextprotocol.io) server that lets Claude Desktop read
-your own [Paybacker](https://paybacker.co.uk) account data — transactions,
-subscriptions, budgets, net worth and open disputes — so you can ask Claude
+your own [Paybacker](https://paybacker.co.uk) subscriptions, documents, email findings and open disputes — so you can ask Claude
 natural-language questions about your finances.
 
 **Read-only.** This server cannot move money, cancel subscriptions, or change
@@ -50,7 +49,7 @@ Keep the folder where it is — if you move or delete it, re-run setup.
 
 Quit and restart Claude Desktop, then ask something like:
 
-> "What did I spend on food last month?"
+> "Which subscription renews next?"
 > "Summarise my subscriptions, highest first."
 > "How close am I to my holiday savings goal?"
 
@@ -80,12 +79,8 @@ Print the absolute path with `echo "$(pwd)/dist/server.js"` from the repo root
 
 | Tool | What it returns |
 |---|---|
-| `get_transactions` | Bank transactions in the same schema as the Paybacker CSV export |
 | `get_subscriptions` | Your tracked subscriptions + monthly / annual totals |
-| `get_budget_summary` | This month's spending against each budget category |
-| `get_net_worth_snapshot` | Assets, liabilities, net worth, and savings goals progress |
 | `get_open_disputes` | Open complaint / dispute cases |
-| `search_transactions` | Free-text search across descriptions and merchants |
 | `search_documents` | Search your documents vault: receipts, invoices, bills, statements, certificates, policies, contracts and letters |
 | `get_document` | One document's details plus a download link that works for 10 minutes |
 | `list_email_findings` | What the inbox scanner found: bills, renewals, price increases, refund opportunities |

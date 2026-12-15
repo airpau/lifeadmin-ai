@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { learnFromCorrection } from '@/lib/learning-engine';
@@ -43,8 +44,8 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ success: true, rule });
-  } catch (err: any) {
-    console.error('Learn API error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('Learn API error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

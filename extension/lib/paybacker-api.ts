@@ -33,7 +33,7 @@
  *
  * POST /api/extension/ask
  *   Request:  { question: string, user_id: string, context?: string }
- *   Response: { answer: string, sources: string[], related_transactions: Transaction[] }
+ *   Response: { answer: string, sources: string[] }
  */
 
 import { getValidTokens } from './auth'
@@ -134,7 +134,7 @@ async function paybackerFetch(
  *
  * TODO (backend): Implement POST /api/extension/email-scan
  * - Use AI to classify emails into EmailCategory types
- * - Pull relevant transactions from Supabase for context
+ * - Use tracked subscriptions for context
  * - Return actionable alerts with supplier, amount, due date where available
  */
 export async function scanEmails(
@@ -161,7 +161,7 @@ export async function scanEmails(
  * - Use Claude to draft a professional dispute letter
  * - Incorporate UK consumer rights: Consumer Rights Act 2015,
  *   Direct Debit Guarantee, FCA complaint rules
- * - Pull full transaction history for the supplier from Supabase
+ * - Read relevant bills and correspondence for this supplier
  * - Save draft to Supabase dispute_drafts table with audit trail
  */
 export async function draftDispute(alertId: string): Promise<DisputeDraft | null> {
@@ -231,16 +231,16 @@ export async function sendTelegramNotification(
  */
 export async function getDealsForSupplier(
   supplierDomain: string,
-  category?: string
+  category?: string,
+  signal?: AbortSignal
 ): Promise<Deal[]> {
   const params = new URLSearchParams({ supplier_domain: supplierDomain })
   if (category) params.set('category', category)
 
-  const res = await paybackerFetch(`/api/extension/deals?${params}`)
-
-  if (!res.ok) return []
-
-  const data = await res.json() as { deals: Deal[] }
+  const res = await paybackerFetch(`/api/extension/deals?${params}`, { signal })
+  if (!res.ok) throw new Error('Could not load deals')
+  const data: { deals?: Deal[] } = await res.json()
+  if (!Array.isArray(data.deals)) throw new Error('Invalid deals response')
   return data.deals
 }
 
@@ -248,8 +248,8 @@ export async function getDealsForSupplier(
  * Ask Paybacker a natural language question with full financial context.
  *
  * TODO (backend): Implement POST /api/extension/ask
- * - Use Claude with RAG over Supabase transactions + email history
- * - Return specific answer with source transactions cited
+ * - Use tracked bills and email history
+ * - Cite the relevant bills
  */
 export async function askPaybacker(question: string, pageContext?: string): Promise<{
   answer: string

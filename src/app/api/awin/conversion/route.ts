@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 const AWIN_ADVERTISER_ID = process.env.NEXT_PUBLIC_AWIN_ADVERTISER_ID || '125502';
@@ -47,8 +48,8 @@ export async function POST(request: NextRequest) {
       commission: commission.amount,
       ref: decodeURIComponent(orderRef),
     });
-  } catch (err: any) {
-    console.error('[awin] Conversion tracking failed:', err.message);
-    return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('[awin] Conversion tracking failed:', errorMessage(err));
+    return NextResponse.json({ ok: false, error: errorMessage(err) }, { status: 500 });
   }
 }

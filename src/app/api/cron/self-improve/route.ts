@@ -39,20 +39,16 @@ export async function GET(request: NextRequest) {
     { count: legalRefsTotal },
     { count: legalRefsHighConf },
     { count: merchantRulesTotal },
-    { count: txsWithMerchant },
-    { count: txsTotal },
   ] = await Promise.all([
     supabase.from('tasks').select('id', { count: 'exact', head: true }).eq('type', 'complaint_letter').gte('created_at', weekAgo.toISOString()),
     supabase.from('disputes').select('id', { count: 'exact', head: true }).gte('created_at', weekAgo.toISOString()),
-    supabase.from('subscriptions').select('id', { count: 'exact', head: true }).eq('source', 'bank_auto'),
+    supabase.from('subscriptions').select('id', { count: 'exact', head: true }).in('source', ['email', 'gmail_scan', 'outlook_scan', 'imap_scan']),
     supabase.from('subscriptions').select('id', { count: 'exact', head: true }).eq('status', 'dismissed'),
     supabase.from('agent_feedback_events').select('id', { count: 'exact', head: true }).eq('feedback_type', 'positive').gte('created_at', weekAgo.toISOString()),
     supabase.from('agent_feedback_events').select('id', { count: 'exact', head: true }).eq('feedback_type', 'negative').gte('created_at', weekAgo.toISOString()),
     supabase.from('legal_references').select('id', { count: 'exact', head: true }),
     supabase.from('legal_references').select('id', { count: 'exact', head: true }).gte('confidence_score', 80),
     supabase.from('merchant_rules').select('id', { count: 'exact', head: true }),
-    supabase.from('bank_transactions').select('id', { count: 'exact', head: true }).not('merchant_name', 'is', null),
-    supabase.from('bank_transactions').select('id', { count: 'exact', head: true }),
   ]);
 
   const metrics = {
@@ -65,7 +61,6 @@ export async function GET(request: NextRequest) {
     legal_refs_total: legalRefsTotal || 0,
     legal_refs_high_confidence: legalRefsHighConf || 0,
     merchant_rules: merchantRulesTotal || 0,
-    merchant_match_rate: txsTotal ? Math.round(((txsWithMerchant || 0) / (txsTotal || 1)) * 100) : 0,
   };
 
   // Ask Claude to generate improvement proposals
@@ -85,7 +80,6 @@ METRICS:
 - Negative letter feedback: ${metrics.feedback_negative}
 - Legal references: ${metrics.legal_refs_total} total, ${metrics.legal_refs_high_confidence} high confidence (80%+)
 - Merchant rules: ${metrics.merchant_rules}
-- Merchant match rate: ${metrics.merchant_match_rate}% of transactions matched
 
 Return ONLY a JSON array of improvement proposals:
 [{"title": "short title", "description": "what to do and why", "category": "accuracy|coverage|ux|performance", "estimated_impact": "high|medium|low"}]
@@ -95,9 +89,9 @@ Focus on the weakest metrics. If everything looks good, return an empty array.`,
   });
 
   const content = message.content[0];
-  let proposals: any[] = [];
+  let proposals = [];
   if (content.type === 'text') {
-    let raw = content.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    const raw = content.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     const match = raw.match(/\[[\s\S]*\]/);
     if (match) proposals = JSON.parse(match[0]);
   }

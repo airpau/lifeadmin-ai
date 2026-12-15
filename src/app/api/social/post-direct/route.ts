@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -28,7 +29,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'message required' }, { status: 400 });
   }
 
-  const results: Record<string, any> = {};
+  const results: Record<string, unknown> = {};
 
   try {
     // Post to Facebook (unless platform is 'instagram' only)
@@ -104,13 +105,13 @@ export async function POST(request: NextRequest) {
         }
         const tweet = await postTweet(tweetText);
         results.twitter = tweet ? { ok: true, tweetId: tweet.id } : { error: 'Post failed' };
-      } catch (err: any) {
-        results.twitter = { error: err.message };
+      } catch (err) {
+        results.twitter = { error: errorMessage(err) };
       }
     }
 
     return NextResponse.json({ ok: true, ...results });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message, ...results }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err), ...results }, { status: 500 });
   }
 }

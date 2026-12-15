@@ -139,7 +139,7 @@ export default function TelegramSettingsPage() {
           Telegram Bot
         </h1>
         <p className="text-slate-600 mt-1">
-          Your personal financial assistant — alerts, spending summaries, and complaint letters
+          Your personal financial assistant — alerts, renewal reminders, and complaint letters
           via Telegram.
         </p>
       </div>
@@ -154,7 +154,7 @@ export default function TelegramSettingsPage() {
             </div>
             <span className="text-sm font-medium text-slate-900">Proactive alerts</span>
             <span className="text-xs text-slate-600">
-              Bill increases, expiring contracts, budget overruns — sent to you before you notice
+              Bill increases, expiring contracts, dispute updates — sent to you before you notice
             </span>
           </div>
           <div className="flex flex-col items-start gap-2">
@@ -163,7 +163,7 @@ export default function TelegramSettingsPage() {
             </div>
             <span className="text-sm font-medium text-slate-900">Real-time queries</span>
             <span className="text-xs text-slate-600">
-              &ldquo;How much on food this month?&rdquo; &mdash; answers from your live bank data
+              &ldquo;Which subscriptions renew next?&rdquo; &mdash; answers based on the bills you track
             </span>
           </div>
           <div className="flex flex-col items-start gap-2">
@@ -354,7 +354,7 @@ export default function TelegramSettingsPage() {
         <Shield className="h-4 w-4 text-slate-500 flex-shrink-0 mt-0.5" />
         <p className="text-xs text-slate-500">
           Link codes expire after 15 minutes and can only be used once. The bot can only access your
-          Paybacker account — it cannot make payments or access your actual bank credentials. You can
+          Paybacker account — it cannot make payments. You can
           unlink at any time.
         </p>
       </div>

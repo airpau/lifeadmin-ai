@@ -165,7 +165,7 @@ async function askResearch(
   refId: string,
   tier: 'first_pass' | 'escalation',
 ): Promise<PerplexityVerdict | null> {
-  const res = await tryResearchWeb<any>({
+  const res = await tryResearchWeb<Record<string, unknown>>({
     prompt,
     system: SYSTEM_PROMPT,
     model,
@@ -325,7 +325,7 @@ export async function GET(request: NextRequest) {
     .from('legal_ref_usages')
     .select('ref_id')
     .gte('used_at', since24h);
-  const usedIds = Array.from(new Set((recentlyUsed || []).map((r: any) => r.ref_id))).filter(Boolean);
+  const usedIds = Array.from(new Set((recentlyUsed || []).map((r) => r.ref_id))).filter(Boolean);
 
   let recentRefs: LegalRefRow[] = [];
   if (usedIds.length > 0) {
@@ -417,7 +417,7 @@ export async function GET(request: NextRequest) {
         after_url: ref.source_url,
         changes: { no_change: true, model: verdictModel, escalated },
         cost_gbp: COST_PER_CALL_GBP * 0.79,
-        perplexity_response: verdict as any,
+        perplexity_response: verdict,
         notes: notes || null,
       });
       counts.processed += 1;
@@ -449,7 +449,7 @@ export async function GET(request: NextRequest) {
         proposed_status: proposal.proposed_status,
         superseded_by: proposal.superseded_by,
         reasoning: notes || null,
-        raw_response: verdict as any,
+        raw_response: verdict,
         confidence: verdict.confidence,
         cost_gbp: COST_PER_CALL_GBP,
         status: 'pending',
@@ -471,7 +471,7 @@ export async function GET(request: NextRequest) {
         after_url: null,
         changes: { corrections_insert_failed: true, error: insErr.message, model: verdictModel, escalated },
         cost_gbp: COST_PER_CALL_GBP * 0.79,
-        perplexity_response: verdict as any,
+        perplexity_response: verdict,
         notes: `corrections insert failed: ${insErr.message}`,
       });
     } else {
@@ -494,7 +494,7 @@ export async function GET(request: NextRequest) {
           proposed_status: proposal.proposed_status,
         },
         cost_gbp: COST_PER_CALL_GBP * 0.79,
-        perplexity_response: verdict as any,
+        perplexity_response: verdict,
         notes: notes || null,
       });
     }

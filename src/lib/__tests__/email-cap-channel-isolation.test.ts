@@ -147,14 +147,7 @@ describe('email cap must not mute non-email channels', () => {
 
   // The same invariant across every multi-channel cron that reads the cap.
   for (const cron of MULTI_CHANNEL_CAP_CRONS) {
-    // daily-digest is deliberately left failing-but-skipped: its cap check
-    // also gates price-increase DETECTION and the price_increase_alerts
-    // inserts, so the fix is a data-flow change rather than a payload gate.
-    // That lands in its own PR so it can be reverted independently. Un-skip
-    // there.
-    test(`${cron} does not short-circuit its dispatch on a hit email cap`, {
-      skip: cron === 'daily-digest' ? 'fixed separately — see the daily-digest PR' : false,
-    }, () => {
+    test(`${cron} does not short-circuit its dispatch on a hit email cap`, () => {
       const source = readCron(cron);
 
       if (!source.includes('canSendEmail(')) return; // not cap-aware, nothing to pin
@@ -172,6 +165,14 @@ describe('email cap must not mute non-email channels', () => {
 });
 
 describe('email cap wiring', () => {
+  test('daily digest checks the email cap and tracks other deliveries separately', () => {
+    const source = readCron('daily-digest');
+    assert.ok(source.includes('email: isPaid && rateCheck.allowed ?'));
+    assert.ok(source.includes("type: 'daily_digest_dispatch'"));
+    assert.equal(source.match(/await markEmailSent\(/g)?.length, 1);
+  });
+
+
   // The dispatcher declares `rateLimited` but never enforces it, so gating the
   // email payload is the caller's job. If that ever changes, these tests are
   // the wrong shape and should be revisited.

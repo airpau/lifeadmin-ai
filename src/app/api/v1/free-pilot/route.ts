@@ -8,6 +8,7 @@
  * a billing surface.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { generateKey } from '@/lib/b2b/auth';
@@ -30,14 +31,16 @@ function escapeHtml(s: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  let body: any;
+  let body: Record<string, unknown>;
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
   const { name, work_email, company, use_case } = body ?? {};
-  if (!name || !work_email || !company || !use_case) {
+  if (typeof name !== 'string' || typeof work_email !== 'string' ||
+      typeof company !== 'string' || typeof use_case !== 'string' ||
+      !name || !work_email || !company || !use_case) {
     return NextResponse.json({ error: 'name, work_email, company and use_case are required' }, { status: 400 });
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(work_email)) {
@@ -121,8 +124,8 @@ export async function POST(request: NextRequest) {
             <p>Reply to this email with what you build — Paul, founder.</p>
           </div>`,
       });
-    } catch (e: any) {
-      console.error('[v1/free-pilot] email failed', e?.message);
+    } catch (e) {
+      console.error('[v1/free-pilot] email failed', errorMessage(e));
     }
   }
 

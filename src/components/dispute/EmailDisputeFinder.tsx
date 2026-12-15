@@ -15,7 +15,7 @@
 
 import { useEffect, useState } from 'react';
 import {
-  X, Loader2, Mail, ArrowLeft, ArrowRight, Search, Sparkles, Inbox, AlertCircle, Pencil, Check,
+  X, Loader2, Mail, ArrowLeft, ArrowRight, Search, Sparkles, Inbox, AlertCircle, Pencil,
 } from 'lucide-react';
 
 interface BrowsedThread {
@@ -107,8 +107,8 @@ export default function EmailDisputeFinder({ onClose, onCreated }: Props) {
       } else {
         setThreads(d.threads ?? []);
       }
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load emails');
+    } catch (e) {
+      setError((e instanceof Error && e.message) || 'Failed to load emails');
     } finally {
       setLoading(false);
     }
@@ -149,8 +149,8 @@ export default function EmailDisputeFinder({ onClose, onCreated }: Props) {
       // Pre-fill suggested context only if the user hasn\'t typed anything.
       if (d.suggested_user_context) setUserContext(d.suggested_user_context);
       if (d.suggested_outcome) setDesiredOutcome(d.suggested_outcome);
-    } catch (e: any) {
-      setPreviewError(e?.message || 'Couldn\'t read the email');
+    } catch (e) {
+      setPreviewError((e instanceof Error && e.message) || 'Couldn\'t read the email');
     } finally {
       setPreviewLoading(false);
     }
@@ -182,7 +182,7 @@ export default function EmailDisputeFinder({ onClose, onCreated }: Props) {
       // useful error. Parse manually so we can give the user something
       // they can act on.
       const raw = await res.text();
-      let d: any = null;
+      let d: { error?: string; dispute?: { id: string } } | null = null;
       try {
         d = raw ? JSON.parse(raw) : null;
       } catch {
@@ -195,8 +195,8 @@ export default function EmailDisputeFinder({ onClose, onCreated }: Props) {
       if (!res.ok) throw new Error(d?.error || `Failed (${res.status})`);
       if (!d?.dispute?.id) throw new Error('Server response missing dispute id.');
       onCreated(d.dispute.id);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to create dispute');
+    } catch (e) {
+      setError((e instanceof Error && e.message) || 'Failed to create dispute');
       setStep('context');
     } finally {
       setCreating(false);
@@ -246,7 +246,7 @@ export default function EmailDisputeFinder({ onClose, onCreated }: Props) {
                   <button type="submit" className="bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-medium rounded-lg px-3 py-2">Search</button>
                 </form>
                 <p className="text-[11px] text-slate-500 mb-3">
-                  Showing recent threads from the last 180 days. Try a sender keyword if you don\'t see it — search runs across subject, sender, and email body.
+                  Showing recent threads from the last 180 days. Try a sender keyword if you don&apos;t see it — search runs across subject, sender, and email body.
                 </p>
 
                 {loading && (
@@ -337,7 +337,7 @@ export default function EmailDisputeFinder({ onClose, onCreated }: Props) {
                 <Loader2 className="h-5 w-5 text-emerald-600 animate-spin" />
                 <div>
                   <p className="text-sm font-medium text-emerald-900">Reading the email…</p>
-                  <p className="text-xs text-emerald-700">Pulling out the company name, amount and what they\'re asking.</p>
+                  <p className="text-xs text-emerald-700">Pulling out the company name, amount and what they&apos;re asking.</p>
                 </div>
               </div>
             )}
@@ -346,7 +346,7 @@ export default function EmailDisputeFinder({ onClose, onCreated }: Props) {
               <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800 flex items-start gap-2">
                 <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-medium">Couldn\'t auto-read this email</p>
+                  <p className="font-medium">Couldn&apos;t auto-read this email</p>
                   <p className="text-xs">{previewError} — fill in the fields below manually.</p>
                 </div>
               </div>
@@ -356,7 +356,7 @@ export default function EmailDisputeFinder({ onClose, onCreated }: Props) {
               <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-3">
                 <div className="flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-emerald-700" />
-                  <p className="text-sm font-semibold text-emerald-900">We read your email — here\'s what we got</p>
+                  <p className="text-sm font-semibold text-emerald-900">We read your email — here&apos;s what we got</p>
                 </div>
                 <p className="text-xs text-emerald-900 leading-relaxed">{preview.thread_summary}</p>
 

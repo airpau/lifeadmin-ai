@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import {
-  FileText, Mail, Phone, MessageSquare, StickyNote, X, Paperclip, Loader2,
+  FileText, Mail, Phone, MessageSquare, StickyNote, X, Paperclip,
 } from 'lucide-react';
 
 interface Props {
@@ -33,7 +33,7 @@ export default function AddCorrespondenceModal({ disputeId, onClose, onAdded }: 
     if (!content.trim()) return;
     setSaving(true);
     try {
-      let attachments: any[] = [];
+      let attachments: Array<{ url: string; filename: string; type: string; size: number }> = [];
       if (attachedFile) {
         setUploading(true);
         const fd = new FormData();
@@ -86,7 +86,7 @@ export default function AddCorrespondenceModal({ disputeId, onClose, onAdded }: 
             <button type="button" onClick={onClose} aria-label="Close" className="text-slate-600 hover:text-slate-900 inline-flex items-center justify-center h-11 w-11 shrink-0 rounded-lg hover:bg-slate-100 active:bg-slate-200 transition-colors"><X className="h-5 w-5" /></button>
           </div>
           <div className="p-5 space-y-4 overflow-y-auto flex-1 min-h-0"
-            style={{ WebkitOverflowScrolling: 'touch' as any }}
+            style={{ WebkitOverflowScrolling: 'touch' }}
           >
             <div>
               <label className="block text-sm font-medium text-slate-600 mb-2">What are you adding?</label>

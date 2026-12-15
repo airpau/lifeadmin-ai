@@ -1,5 +1,6 @@
 'use client';
 
+import type { HubSnapshot } from './types';
 import { fmtNum } from '@/lib/format';
 import { Target, Lock, Settings, Plus, PiggyBank } from 'lucide-react';
 import Link from 'next/link';
@@ -7,7 +8,7 @@ import { useState } from 'react';
 import GoalsAndBudgetsModal from './GoalsAndBudgetsModal';
 import CategoryDrillDownModal from './CategoryDrillDownModal';
 
-export default function GoalsAndBudgetsPanel({ data, isPro, refreshData, selectedMonth }: { data: any, isPro: boolean, refreshData: () => void, selectedMonth: string }) {
+export default function GoalsAndBudgetsPanel({ data, isPro, refreshData, selectedMonth }: { data: HubSnapshot, isPro: boolean, refreshData: () => void, selectedMonth: string }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [drillCategory, setDrillCategory] = useState<string | null>(null);
   const budgets = data.budgets || [];
@@ -54,7 +55,7 @@ export default function GoalsAndBudgetsPanel({ data, isPro, refreshData, selecte
             {budgets.length === 0 ? (
               <p className="text-sm text-slate-500">No budgets set. Add one to track spending limits.</p>
             ) : (
-              budgets.slice(0, 4).map((b: any) => (
+              budgets.slice(0, 4).map((b) => (
                 <button
                   key={b.id}
                   onClick={() => setDrillCategory(b.category)}
@@ -96,7 +97,7 @@ export default function GoalsAndBudgetsPanel({ data, isPro, refreshData, selecte
             {goals.length === 0 ? (
               <p className="text-sm text-slate-500">No goals set. Create one to start saving.</p>
             ) : (
-              goals.slice(0, 3).map((g: any) => {
+              goals.slice(0, 3).map((g) => {
                 const pct = g.target_amount > 0 ? (g.current_amount / g.target_amount) * 100 : 0;
                 const remaining = Math.max(0, g.target_amount - g.current_amount);
                 return (

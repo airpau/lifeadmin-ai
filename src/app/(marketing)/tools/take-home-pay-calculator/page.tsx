@@ -119,7 +119,7 @@ export default function Page() {
       ]}
       cta={{
         title: 'Knowing your net pay is step one. Keeping it is step two.',
-        body: 'Most households lose more to subscriptions they forgot, contracts that silently rose and bills that were wrong than they would gain from a pay rise. Paybacker reads your bank feed, finds those, and writes the letters that get the money back.',
+        body: 'Add subscriptions by hand or review your email receipts. Track renewals, check for price rises and draft a complaint if a charge looks wrong.',
       }}
     disclaimer={MONEY_DISCLAIMER}
     />

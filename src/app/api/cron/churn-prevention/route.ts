@@ -59,12 +59,12 @@ export async function GET(request: NextRequest) {
       continue;
     }
 
-    // Check last activity (latest bank_transaction, task, or subscription update)
+    // Check last activity (latest subscription update or task)
     const { data: lastActivity } = await admin
-      .from('bank_transactions')
-      .select('timestamp')
+      .from('subscriptions')
+      .select('updated_at')
       .eq('user_id', userId)
-      .order('timestamp', { ascending: false })
+      .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle();
 
@@ -78,7 +78,7 @@ export async function GET(request: NextRequest) {
 
     // Use the most recent activity timestamp
     const lastActiveDate = [
-      lastActivity?.timestamp,
+      lastActivity?.updated_at,
       lastTask?.created_at,
       user.updated_at,
     ]

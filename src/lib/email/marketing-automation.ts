@@ -38,8 +38,8 @@ function buildAbandonedCart(name: string): RenderEmailInput {
     body: [
       card(
         unorderedList([
-          '<strong>Connect your bank:</strong> we automatically identify every subscription and direct debit.',
-          '<strong>Run a scan:</strong> find exactly where you can cut costs immediately.',
+          '<strong>Add a subscription</strong> with the cost and next renewal date.',
+          '<strong>Scan your inbox</strong> to find bills and subscriptions.',
           '<strong>Upgrade to Essential:</strong> unlock unlimited AI complaint letters to reclaim unfair charges.',
         ]),
         { eyebrow: 'Complete your setup in 60 seconds' },
@@ -85,13 +85,13 @@ function buildTrialExpired(name: string): RenderEmailInput {
       card(
         unorderedList([
           '3 AI dispute letters per month (was unlimited)',
-          '2 connected banks and 1 email account',
-          'Top-5 spending categories instead of the full 20+',
+          '1 email account',
+          'Manual subscription tracking',
         ]),
         { eyebrow: 'What changes on Free' },
       ),
       paragraph(
-        'Loved the unlimited letters and full Money Hub? Upgrade any time — your data is preserved.',
+        'Loved the unlimited letters and repeat inbox scans? Upgrade any time — your data is preserved.',
       ),
     ].join('\n'),
     cta: { label: 'See pricing', href: `${SITE}/pricing` },
@@ -190,7 +190,7 @@ function fallbackContent(name: string, userContext: string): WeeklyUpdateContent
       {
         title: 'Three quick wins',
         bullets: [
-          'Connect your bank to surface forgotten subscriptions and direct debits.',
+          'Scan your inbox for forgotten subscriptions or add them by hand.',
           'Scan your inbox for refund and compensation opportunities (up to £520 for delayed flights).',
           'Write a complaint letter in 30 seconds — our AI cites the exact UK law.',
         ],
@@ -249,7 +249,7 @@ function renderWeeklyUpdate(content: WeeklyUpdateContent, name: string): {
  * consistency and readable contrast across every recipient, while keeping
  * the per-user personalisation that made the previous version useful.
  */
-export async function sendIntelligentUpdate(user: any, userContext: string) {
+export async function sendIntelligentUpdate(user: { email: string; full_name?: string | null }, userContext: string) {
   const name = user.full_name?.split(' ')[0] || 'there';
   const today = new Date().toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -264,7 +264,7 @@ Generate a personalised weekly update for the user as STRICT JSON only — no pr
 User first name: ${name}
 User context: ${userContext}
 Today: ${today}
-Features you may reference where relevant: AI dispute letters citing UK consumer law (energy, broadband, flight delays under UK261), bank-connection subscription detection, duplicate-subscription warnings, weekly money digest, deals engine.
+Features you may reference where relevant: AI dispute letters citing UK consumer law (energy, broadband, flight delays under UK261), inbox scans, manual subscription tracking, renewal reminders, deals.
 
 Return ONE JSON object that matches this schema exactly:
 {

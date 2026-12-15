@@ -16,8 +16,7 @@ import { countDocumentsThisMonth } from '@/lib/documents/plan';
 import { asciiFilename } from '@/lib/documents/content-disposition';
 import { computeWarrantyUntil, purchaseDateOf, warrantyNote } from '@/lib/documents/warranty';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 export function sha256Hex(bytes: Buffer): string {
   return createHash('sha256').update(bytes).digest('hex');

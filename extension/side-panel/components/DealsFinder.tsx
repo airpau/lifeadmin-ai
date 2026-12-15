@@ -7,42 +7,55 @@ export function DealsFinder() {
   const [loading, setLoading] = useState(true)
   const [supplierDomain, setSupplierDomain] = useState<string | null>(null)
 
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+
   useEffect(() => {
-    loadDeals()
+    const key = 'paybacker_current_supplier_domain'
+    let disposed = false
+    let request: AbortController | undefined
 
-    // Listen for supplier domain changes
-    chrome.storage.onChanged.addListener((changes) => {
-      if (changes.paybacker_current_supplier_domain) {
-        const domain = changes.paybacker_current_supplier_domain.newValue as string | null
-        setSupplierDomain(domain)
-        if (domain) fetchDealsForDomain(domain)
-      }
-    })
-  }, [])
-
-  async function loadDeals() {
-    const result = await chrome.storage.local.get('paybacker_current_supplier_domain')
-    const domain = result.paybacker_current_supplier_domain as string | undefined
-    setSupplierDomain(domain ?? null)
-
-    if (domain) {
-      await fetchDealsForDomain(domain)
-    } else {
-      setLoading(false)
-    }
-  }
-
-  async function fetchDealsForDomain(domain: string) {
-    setLoading(true)
-    try {
-      const results = await getDealsForSupplier(domain)
-      setDeals(results)
-    } catch {
+    async function selectDomain(value: unknown) {
+      if (disposed) return
+      request?.abort()
+      request = new AbortController()
+      const { signal } = request
+      const domain = typeof value === 'string' ? value.trim() : ''
+      setSupplierDomain(domain || null)
       setDeals([])
-    } finally {
-      setLoading(false)
+      setFailed(false)
+      setLoading(!!domain)
+      if (!domain) return
+      try {
+        const results = await getDealsForSupplier(domain, undefined, signal)
+        if (!signal.aborted) setDeals(results)
+      } catch {
+        if (!signal.aborted) setFailed(true)
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
     }
-  }
+
+    function onChanged(changes: Record<string, chrome.storage.StorageChange>, area: string) {
+      if (area === 'local' && changes[key]) void selectDomain(changes[key].newValue)
+    }
+
+    // A supplier change observed while the initial read is pending wins.
+    chrome.storage.onChanged.addListener(onChanged)
+    chrome.storage.local.get(key)
+      .then(result => { if (!request) void selectDomain(result[key]) })
+      .catch(() => {
+        if (disposed || request) return
+        setLoading(false)
+        setFailed(true)
+      })
+
+    return () => {
+      disposed = true
+      request?.abort()
+      chrome.storage.onChanged.removeListener(onChanged)
+    }
+  }, [attempt])
 
   async function handleDealClick(deal: Deal) {
     await logAuditEvent('deal_clicked', { deal_id: deal.id, provider: deal.provider })
@@ -52,7 +65,19 @@ export function DealsFinder() {
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-mint text-sm">Finding deals…</div>
+        <div role="status" className="text-mint text-sm">Finding deals…</div>
+      </div>
+    )
+  }
+
+  if (failed) {
+    return (
+      <div role="alert" className="p-6 text-center text-sm">
+        <p>We couldn’t load supplier deals.</p>
+        <button className="mt-3 text-mint underline" onClick={() => {
+          setLoading(true)
+          setAttempt(previous => previous + 1)
+        }}>Try again</button>
       </div>
     )
   }

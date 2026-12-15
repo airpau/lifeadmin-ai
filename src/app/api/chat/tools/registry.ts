@@ -1,12 +1,11 @@
 export interface ChatTool {
   name: string;
   description: string;
-  input_schema: Record<string, any>;
-  handler: (args: any, userId: string) => Promise<any>;
+  input_schema: Record<string, unknown>;
+  handler(args: Record<string, unknown>, userId: string): Promise<unknown>;
 }
 
 import { subscriptionTools } from './subscriptions';
-import { moneyHubTools } from './money-hub';
 import { crossTabTools } from './cross-tab';
 import { disputeTools } from './disputes';
 import { pocketAgentBridgedTools } from './pocket-agent-bridge';
@@ -32,7 +31,6 @@ export function getAllTools(): ChatTool[] {
   const all = [
     ...pocketAgentBridgedTools,
     ...subscriptionTools,
-    ...moneyHubTools,
     ...crossTabTools,
     ...disputeTools,
   ];
@@ -44,7 +42,7 @@ export function getAllTools(): ChatTool[] {
 export function getToolDefinitions(): Array<{
   name: string;
   description: string;
-  input_schema: Record<string, any>;
+  input_schema: Record<string, unknown>;
 }> {
   return getAllTools().map(({ name, description, input_schema }) => ({
     name,
@@ -55,12 +53,15 @@ export function getToolDefinitions(): Array<{
 
 export async function executeTool(
   toolName: string,
-  args: any,
+  args: unknown,
   userId: string
-): Promise<any> {
+): Promise<unknown> {
   const tool = getAllTools().find((t) => t.name === toolName);
   if (!tool) {
     return { error: `Unknown tool: ${toolName}` };
   }
-  return tool.handler(args, userId);
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) {
+    return { error: 'Tool input must be an object.' };
+  }
+  return tool.handler(args as Record<string, unknown>, userId);
 }

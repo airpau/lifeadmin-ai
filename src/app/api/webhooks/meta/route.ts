@@ -32,7 +32,17 @@ export async function POST(request: NextRequest) {
   return NextResponse.json({ ok: true });
 }
 
-async function processWebhook(body: any) {
+interface MetaWebhook {
+  entry?: Array<{
+    changes?: Array<{
+      field: string;
+      value?: { item?: string; comment_id?: string; message?: string; sender_id?: string; id?: string; text?: string };
+    }>;
+    messaging?: Array<{ message?: { text?: string }; sender: { id: string }; recipient?: { id: string } }>;
+  }>;
+}
+
+async function processWebhook(body: MetaWebhook) {
   const systemToken = process.env.META_ACCESS_TOKEN;
   if (!systemToken) return;
 
@@ -52,7 +62,7 @@ async function processWebhook(body: any) {
         const senderId = change.value.sender_id;
 
         // Skip our own comments
-        if (senderId === PAGE_ID) continue;
+        if (!commentId || !message || senderId === PAGE_ID) continue;
 
         // Generate reply
         const reply = await generateReply(anthropic, 'facebook_comment', message);
@@ -140,7 +150,7 @@ async function generateReply(anthropic: Anthropic, type: string, message: string
     max_tokens: 200,
     system: `${prompts[type] || prompts.facebook_comment}
 
-Paybacker is a UK consumer rights platform. Free AI complaint letters citing UK law. Bank scanning. 59+ deals. Subscription tracking.
+Paybacker is a UK consumer rights platform. Free AI complaint letters citing UK law. Inbox scans, deals and manual subscription tracking. Only discuss these current product features.
 
 Rules: Never use em dashes. Never share revenue, user counts, or technical details. If spam, respond SKIP. Keep it natural, not corporate.`,
     messages: [{ role: 'user', content: `Message: "${message}"\n\nReply (or SKIP if spam):` }],

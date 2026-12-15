@@ -6,7 +6,9 @@ import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Mail, Lock } from 'lucide-react';
+import { Mail } from 'lucide-react';
+import PasswordField from '../PasswordField';
+import { returnPath } from '../flow';
 import { MarkNav } from '@/app/blog/_shared';
 import '../../(marketing)/styles.css';
 import '../auth.css';
@@ -25,9 +27,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [magicLinkSent, setMagicLinkSent] = useState(false);
-  const [error, setError] = useState('');
+  const searchParams = useSearchParams();
+  const [error, setError] = useState(searchParams.get('error') === 'callback'
+    ? 'We couldn’t verify your sign-in. Try again or request a new link in this browser.'
+    : '');
   const [useMagicLink, setUseMagicLink] = useState(false);
-  const [stayLoggedIn, setStayLoggedIn] = useState(true);
   const [loginAttempts, setLoginAttempts] = useState(0);
   const [lockoutUntil, setLockoutUntil] = useState<number | null>(null);
   // Hide Google sign-in button when running inside the iOS Capacitor
@@ -37,12 +41,7 @@ export default function LoginPage() {
   const [hideGoogleAuth, setHideGoogleAuth] = useState(false);
   useEffect(() => { setHideGoogleAuth(detectNativeShell()); }, []);
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get('redirect');
-  const redirectTo = rawRedirect?.startsWith('/') && !rawRedirect.startsWith('//')
-    ? rawRedirect
-    : '/dashboard';
-
+  const redirectTo = returnPath(searchParams.get('redirect')) ?? '/dashboard';
   const supabase = createClient();
 
   // Redirect to dashboard if already logged in
@@ -50,7 +49,7 @@ export default function LoginPage() {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) router.replace(redirectTo);
     });
-  }, []);
+  }, [router, redirectTo, supabase]);
 
   const handleEmailLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,68 +65,44 @@ export default function LoginPage() {
 
     try {
       const { error } = await supabase.auth.signInWithPassword({
-        email,
+        email: email.trim(),
         password,
       });
 
       if (error) throw error;
 
-      // Persist the user's "stay signed in" choice so the dashboard
-      // auto-signout timer (TODO) can honour it. Supabase's own session
-      // cookie is long-lived by default, so today this flag is purely
-      // a UX affordance + audit hook — the functional difference lands
-      // in a follow-up PR that watches `pb_stay_signed_in=false` and
-      // calls supabase.auth.signOut() after ~60 min of inactivity.
-      try {
-        localStorage.setItem('pb_stay_signed_in', stayLoggedIn ? 'true' : 'false');
-      } catch {
-        /* storage unavailable — default (stay signed in) applies */
-      }
-
-      router.push(redirectTo);
+      router.replace(redirectTo);
       router.refresh();
-      setLoginAttempts(0); // Reset on success
-    } catch (err: any) {
-      setLoginAttempts(prev => {
-        const next = prev + 1;
-        if (next >= 5) {
-          setLockoutUntil(Date.now() + 60000); // 1 minute lockout
-          setError('Too many failed attempts. Please try again in 1 minute.');
-        } else {
-          setError(err.message || 'Failed to sign in');
-        }
-        return next;
-      });
+    } catch (err: unknown) {
+      const attempts = lockoutUntil ? 1 : loginAttempts + 1;
+      setLoginAttempts(attempts);
+      if (attempts >= 5) {
+        setLockoutUntil(Date.now() + 60000);
+        setError('Too many failed attempts. Please try again in 1 minute.');
+      } else {
+        setLockoutUntil(null);
+        setError(err instanceof Error ? err.message : 'Failed to sign in');
+      }
     } finally {
       setLoading(false);
     }
   };
 
-  const handleGoogleLogin = async () => {
+  const handleOAuth = async (provider: 'google' | 'apple') => {
+    setLoading(true);
+    setError('');
     try {
       const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
+        provider,
         options: {
           redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo)}`,
         },
       });
       if (error) throw error;
-    } catch (err: any) {
-      setError(err.message || 'Failed to sign in with Google');
-    }
-  };
-
-  const handleAppleLogin = async () => {
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'apple',
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo)}`,
-        },
-      });
-      if (error) throw error;
-    } catch (err: any) {
-      setError(err.message || 'Failed to sign in with Apple');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to sign in. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -138,8 +113,9 @@ export default function LoginPage() {
 
     try {
       const { error } = await supabase.auth.signInWithOtp({
-        email,
+        email: email.trim(),
         options: {
+          shouldCreateUser: false,
           emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo)}`,
         },
       });
@@ -147,8 +123,8 @@ export default function LoginPage() {
       if (error) throw error;
 
       setMagicLinkSent(true);
-    } catch (err: any) {
-      setError(err.message || 'Failed to send magic link');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to send magic link');
     } finally {
       setLoading(false);
     }
@@ -159,11 +135,6 @@ export default function LoginPage() {
       <MarkNav />
       <main className="auth-shell">
         <div className="auth-wrap">
-          <Link href="/" className="auth-brand">
-            <span className="pay">Pay</span>
-            <span className="backer">backer</span>
-          </Link>
-
           <div className="auth-head">
             <h1>Welcome back</h1>
             <p>Sign in to your Paybacker account.</p>
@@ -171,23 +142,25 @@ export default function LoginPage() {
 
           <div className="auth-card">
             {magicLinkSent ? (
-              <div className="auth-sent">
+              <div className="auth-sent" role="status">
                 <div className="icon">
                   <Mail className="h-6 w-6" />
                 </div>
                 <h3>Check your email</h3>
                 <p>
-                  We sent a magic link to <strong>{email}</strong>. Click it to
-                  finish signing in.
+                  Open the magic link sent to <strong>{email}</strong> in this browser to finish signing in.
                 </p>
-                <Link className="back" href="/auth/login">Back to sign in</Link>
+                <button type="button" className="back" onClick={() => { setMagicLinkSent(false); setUseMagicLink(false); }}>
+                  Back to sign in
+                </button>
               </div>
             ) : (
               <>
                 {!hideGoogleAuth && (
                   <button
                     type="button"
-                    onClick={handleGoogleLogin}
+                    onClick={() => handleOAuth('google')}
+                    disabled={loading}
                     className="oauth-btn"
                   >
                     <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
@@ -202,7 +175,8 @@ export default function LoginPage() {
 
                 <button
                   type="button"
-                  onClick={handleAppleLogin}
+                  onClick={() => handleOAuth('apple')}
+                  disabled={loading}
                   className="oauth-btn"
                 >
                   <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
@@ -215,17 +189,21 @@ export default function LoginPage() {
                   <span>Or continue with email</span>
                 </div>
 
-                <div className="seg-tabs">
+                <div className="seg-tabs" role="group" aria-label="Email sign-in method">
                   <button
                     type="button"
-                    onClick={() => setUseMagicLink(false)}
+                    onClick={() => { setUseMagicLink(false); setError(''); }}
+                    disabled={loading}
+                    aria-pressed={!useMagicLink}
                     className={!useMagicLink ? 'is-active' : undefined}
                   >
                     Password
                   </button>
                   <button
                     type="button"
-                    onClick={() => setUseMagicLink(true)}
+                    onClick={() => { setUseMagicLink(true); setError(''); }}
+                    disabled={loading}
+                    aria-pressed={useMagicLink}
                     className={useMagicLink ? 'is-active' : undefined}
                   >
                     Magic Link
@@ -241,6 +219,7 @@ export default function LoginPage() {
                         id="email"
                         type="email"
                         required
+                        disabled={loading}
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="you@example.com"
@@ -251,37 +230,14 @@ export default function LoginPage() {
 
                   {!useMagicLink && (
                     <>
-                      <div className="field">
-                        <label htmlFor="password">Password</label>
-                        <div className="field-control">
-                          <Lock className="lead h-4 w-4" aria-hidden="true" />
-                          <input
-                            id="password"
-                            type="password"
-                            required
-                            value={password}
-                            onChange={(e) => setPassword(e.target.value)}
-                            placeholder="••••••••"
-                            autoComplete="current-password"
-                          />
-                        </div>
-                        <div className="field-footer">
-                          <Link href="/auth/reset-password">Forgot password?</Link>
-                        </div>
+                      <PasswordField id="password" kind="current" value={password} onChange={setPassword} />
+                      <div className="field-footer">
+                        <Link href="/auth/reset-password">Forgot password?</Link>
                       </div>
-
-                      <label className="stay-signed-in">
-                        <input
-                          type="checkbox"
-                          checked={stayLoggedIn}
-                          onChange={(e) => setStayLoggedIn(e.target.checked)}
-                        />
-                        <span>Keep me signed in on this device</span>
-                      </label>
                     </>
                   )}
 
-                  {error && <div className="form-error">{error}</div>}
+                  {error && <div className="form-error" role="alert">{error}</div>}
 
                   <button type="submit" disabled={loading} className="auth-submit">
                     {loading ? 'Please wait…' : useMagicLink ? 'Send magic link' : 'Sign in'}

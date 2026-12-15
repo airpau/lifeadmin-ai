@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -32,6 +33,7 @@ import { isGentleInstitution } from '@/lib/yapily/institution-policy';
 export const maxDuration = 60;
 
 export async function GET(request: NextRequest) {
+  if (isRetiredApi('/api/yapily/callback')) return retiredResponse();
   const { searchParams } = new URL(request.url);
   // Hosted Pages returns ONLY consentRequestId on the redirect — the
   // consentToken comes from GET /hosted/consent-requests/{id} below.

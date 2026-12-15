@@ -262,8 +262,8 @@ export async function POST(request: NextRequest) {
         body: [
           card(
             paragraph(
-              'Unlimited AI dispute letters, unlimited bank and email connections, '
-              + 'the Money Hub, and the Pocket Agent on WhatsApp and Telegram.',
+              'Unlimited AI dispute letters, unlimited email connections, '
+              + 'and the Pocket Agent on WhatsApp and Telegram.',
             ),
             { eyebrow: 'What you get' },
           ),

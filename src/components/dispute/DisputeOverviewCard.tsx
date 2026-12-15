@@ -22,7 +22,7 @@
  * the server-side cache.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Sparkles, RefreshCw, Loader2, ArrowRight, AlertCircle, Bell } from 'lucide-react';
 
 export interface OverviewPayload {
@@ -35,12 +35,7 @@ export interface OverviewPayload {
   cached: boolean;
 }
 
-export default function DisputeOverviewCard({
-  disputeId,
-  refreshKey = 0,
-  embedded = false,
-  onLoaded,
-}: {
+interface OverviewProps {
   disputeId: string;
   /** Bump to force a refetch (with ?refresh=1) from the parent. */
   refreshKey?: number;
@@ -48,42 +43,54 @@ export default function DisputeOverviewCard({
   embedded?: boolean;
   /** Called whenever a payload loads, so the parent can read next_action. */
   onLoaded?: (data: OverviewPayload) => void;
-}) {
-  const [data, setData] = useState<OverviewPayload | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const lastRefreshKey = useRef<number | null>(null);
+}
 
-  const load = async (force = false) => {
-    if (force) setRefreshing(true);
-    else setLoading(true);
-    setError(null);
-    try {
-      const url = `/api/disputes/${disputeId}/ai-overview${force ? '?refresh=1' : ''}`;
-      const res = await fetch(url, { credentials: 'include', cache: 'no-store' });
-      const d = await res.json();
-      if (!res.ok) throw new Error(d.error || 'Failed to load');
-      setData(d as OverviewPayload);
-      onLoaded?.(d as OverviewPayload);
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
+export default function DisputeOverviewCard(props: OverviewProps) {
+  return <Overview key={props.disputeId} {...props} />;
+}
+
+function Overview({
+  disputeId,
+  refreshKey = 0,
+  embedded = false,
+  onLoaded,
+}: OverviewProps) {
+  const [data, setData] = useState<OverviewPayload | null>(null);
+  const lastRefreshKey = useRef(refreshKey);
+  const [retry, setRetry] = useState(0);
+  const [completed, setCompleted] = useState<{ key: number; retry: number; error?: string } | null>(null);
+  const refreshing = completed?.key !== refreshKey || completed.retry !== retry;
+  const error = completed?.error;
+  const reportLoaded = useEffectEvent((payload: OverviewPayload) => onLoaded?.(payload));
 
   useEffect(() => {
-    // First mount: plain load (server cache is fine). Subsequent
-    // refreshKey bumps: force ?refresh=1 so the narrative regenerates
-    // even though the server caches on correspondence count.
-    const force = lastRefreshKey.current !== null && lastRefreshKey.current !== refreshKey;
+    const controller = new AbortController();
+    const force = refreshKey !== lastRefreshKey.current || retry > 0;
     lastRefreshKey.current = refreshKey;
-    void load(force);
-  }, [disputeId, refreshKey]);
+    const url = `/api/disputes/${disputeId}/ai-overview${force ? '?refresh=1' : ''}`;
+    async function load() {
+      try {
+        const res = await fetch(url, { credentials: 'include', cache: 'no-store', signal: controller.signal });
+        if (!res.ok) {
+          const details = await res.json();
+          throw new Error(details.error || 'Failed to load');
+        }
+        const payload: OverviewPayload = await res.json();
+        if (controller.signal.aborted) return;
+        setData(payload);
+        setCompleted({ key: refreshKey, retry });
+        reportLoaded(payload);
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        const error = (e instanceof Error && e.message) || 'Failed to load';
+        setCompleted({ key: refreshKey, retry, error });
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [disputeId, refreshKey, retry]);
 
-  if ((loading || refreshing) && !data) {
+  if (refreshing && !data) {
     const row = (
       <div className="flex items-center gap-2 text-sm text-emerald-700">
         <Loader2 className="h-4 w-4 animate-spin" /> Reading the thread for you…
@@ -103,7 +110,7 @@ export default function DisputeOverviewCard({
         <AlertCircle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
         <div>
           <p className="text-sm font-medium text-amber-900">Couldn&apos;t generate the story</p>
-          <button onClick={() => load(true)} className="text-xs text-amber-700 underline hover:text-amber-900">
+          <button onClick={() => setRetry(n => n + 1)} className="text-xs text-amber-700 underline hover:text-amber-900">
             Retry
           </button>
         </div>
@@ -171,7 +178,7 @@ export default function DisputeOverviewCard({
           <h3 className="text-sm font-semibold text-emerald-900">Where this dispute stands</h3>
         </div>
         <button
-          onClick={() => load(true)}
+          onClick={() => setRetry(n => n + 1)}
           disabled={refreshing}
           className="text-xs text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1 disabled:opacity-50"
           title="Re-run AI overview"

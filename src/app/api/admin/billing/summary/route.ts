@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 
@@ -22,7 +22,7 @@ interface Row {
   cost_gbp: string | number;
 }
 
-export async function GET(_req: NextRequest) {
+export async function GET() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!isFounder(user?.email)) {
@@ -98,7 +98,7 @@ export async function GET(_req: NextRequest) {
       .from('profiles')
       .select('id, email, subscription_tier')
       .in('id', userIds);
-    const profMap = new Map((profiles || []).map((p: any) => [p.id, p]));
+    const profMap = new Map((profiles || []).map((p) => [p.id, p]));
     topUsers = topUserIds.map(([id, cost]) => ({
       user_id: id,
       email: profMap.get(id)?.email ?? null,
@@ -115,7 +115,7 @@ export async function GET(_req: NextRequest) {
       .from('profiles')
       .select('id, subscription_tier')
       .in('id', allUserIds);
-    const tierMap = new Map((profiles || []).map((p: any) => [p.id, p.subscription_tier || 'unknown']));
+    const tierMap = new Map((profiles || []).map((p) => [p.id, p.subscription_tier || 'unknown']));
     for (const uid of allUserIds) {
       const tier = (tierMap.get(uid) as string) || 'unknown';
       perTier[tier] = (perTier[tier] || 0) + byUser[uid];

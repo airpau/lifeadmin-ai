@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { redeemPoints, REDEMPTION_OPTIONS } from '@/lib/loyalty';
@@ -29,8 +30,8 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({ success: true, message: result.message });
-  } catch (err: any) {
-    console.error('[loyalty] Redeem error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('[loyalty] Redeem error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

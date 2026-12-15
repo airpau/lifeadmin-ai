@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
   const stamp = new Date().toLocaleTimeString('en-GB', { timeZone: 'Europe/London' });
   const text = `🧪 *Paybacker test alert*\n\nIf you\'re reading this in the *Paybacker* bot (not Paybacker Assistant), the dispatcher routing fix is live.\n\nSent at ${stamp} BST.`;
 
-  const dispatch = await sendNotification(admin as any, {
+  const dispatch = await sendNotification(admin, {
     userId: user.id,
     event: 'price_increase',
     telegram: { text },

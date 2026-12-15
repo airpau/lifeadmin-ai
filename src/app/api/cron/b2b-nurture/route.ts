@@ -12,6 +12,7 @@
  *   - status = 'new' (form-only signups, lower intent — gentler tone)
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { authorizeAdminOrCron } from '@/lib/admin-auth';
@@ -170,8 +171,8 @@ export async function GET(request: NextRequest) {
         .update({ notes: newNotes })
         .eq('id', lead.id);
       sent++;
-    } catch (e: any) {
-      skipped.push({ id: lead.id, reason: e?.message || 'send failed' });
+    } catch (e) {
+      skipped.push({ id: lead.id, reason: errorMessage(e, '') || 'send failed' });
     }
   }
 

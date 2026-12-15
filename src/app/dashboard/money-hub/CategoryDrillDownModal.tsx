@@ -1,10 +1,19 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { X, Search, ChevronDown, CheckCircle2, Check, Loader2, ArrowRight, Plus } from 'lucide-react';
+import { X, Check, Loader2, Plus } from 'lucide-react';
 import { fmtNum } from '@/lib/format';
-import { cleanMerchantName, isGarbageMerchantName, pickRawMerchantSource } from '@/lib/merchant-utils';
+import { cleanMerchantName, pickRawMerchantSource } from '@/lib/merchant-utils';
 import { USER_SELECTABLE_CATEGORIES } from '@/lib/categories';
 import { normalizeSpendingCategoryKey } from '@/lib/money-hub-category-keys';
 import { createClient } from '@/lib/supabase/client';
+
+interface CategoryDetail {
+  transactions: {
+    id: string; merchant_name: string | null; description: string | null; user_subcategory?: string | null;
+    timestamp: string; amount: number; kind: string;
+  }[];
+  merchants: { merchant: string; total: number; count: number }[];
+  totalSpent: number;
+}
 
 interface UserSubcategory {
   id: string;
@@ -33,7 +42,6 @@ interface CategoryDrillDownModalProps {
 
 // Derived from the canonical category taxonomy — always in sync with categories.ts.
 // USER_SELECTABLE_CATEGORIES excludes 'income' and 'transfers' (system-only).
-const ALL_CATEGORIES = USER_SELECTABLE_CATEGORIES.map(c => c.id);
 
 // Income types the user can pick from when drilling into income.
 // Must match the CHECK constraint on bank_transactions.income_type and REAL_INCOME_TYPES in money-hub-classification.
@@ -67,7 +75,7 @@ function ReassignSheet({ onClose, children }: { onClose: () => void; children: R
 }
 
 export default function CategoryDrillDownModal({ isOpen, onClose, category, incomeType, searchQuery, selectedMonth, onRecategorised, activeSpaceId, activeSpaceType }: CategoryDrillDownModalProps) {
-  const [data, setData] = useState<{ transactions: any[]; merchants: any[]; totalSpent: number } | null>(null);
+  const [data, setData] = useState<CategoryDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [recatDropdown, setRecatDropdown] = useState<string | null>(null);
   const [merchantRecatIdx, setMerchantRecatIdx] = useState<number | null>(null);
@@ -94,6 +102,32 @@ export default function CategoryDrillDownModal({ isOpen, onClose, category, inco
     }
   }, []);
 
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const params = new URLSearchParams();
+      if (searchQuery) params.set('searchQuery', searchQuery);
+      else if (incomeType) params.set('income_type', incomeType);
+      else if (category) params.set('category', category);
+      if (selectedMonth) params.set('month', selectedMonth);
+      if (activeSpaceId) params.set('space_id', activeSpaceId);
+
+      const res = await fetch(`/api/money-hub/transactions?${params.toString()}`);
+      if (!res.ok) {
+        setErrorMsg('Could not load transactions — please retry.');
+        setData(null);
+        return;
+      }
+      const d = await res.json();
+      setData(d);
+    } catch {
+      setErrorMsg('Could not load transactions — please retry.');
+      setData(null);
+    }
+    setLoading(false);
+  }, [searchQuery, incomeType, category, selectedMonth, activeSpaceId]);
+
   useEffect(() => {
     if (isOpen && (category || incomeType || searchQuery)) {
       loadData();
@@ -104,8 +138,7 @@ export default function CategoryDrillDownModal({ isOpen, onClose, category, inco
       setShowCustomInput(null);
       setCustomCategoryValue('');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, category, incomeType, searchQuery, selectedMonth, activeSpaceId]);
+  }, [isOpen, category, incomeType, searchQuery, loadData, refreshSubcats]);
 
   // Lock the page behind the modal — without this, scrolling inside the modal
   // chains to the page underneath on mobile and the modal appears to "jump".
@@ -136,32 +169,6 @@ export default function CategoryDrillDownModal({ isOpen, onClose, category, inco
     })();
   }, [isOpen]);
 
-  const loadData = async () => {
-    setLoading(true);
-    setErrorMsg(null);
-    try {
-      const params = new URLSearchParams();
-      if (searchQuery) params.set('searchQuery', searchQuery);
-      else if (incomeType) params.set('income_type', incomeType);
-      else if (category) params.set('category', category);
-      if (selectedMonth) params.set('month', selectedMonth);
-      if (activeSpaceId) params.set('space_id', activeSpaceId);
-
-      const res = await fetch(`/api/money-hub/transactions?${params.toString()}`);
-      if (!res.ok) {
-        setErrorMsg('Could not load transactions — please retry.');
-        setData(null);
-        return;
-      }
-      const d = await res.json();
-      setData(d);
-    } catch {
-      setErrorMsg('Could not load transactions — please retry.');
-      setData(null);
-    }
-    setLoading(false);
-  };
-
   // Unified recategorise handler.
   // `mode` decides whether we POST { newIncomeType } (income-type change) or
   // { newCategory } (spending-category / non-income label).
@@ -177,7 +184,7 @@ export default function CategoryDrillDownModal({ isOpen, onClose, category, inco
     setRecatLoading(true);
     setErrorMsg(null);
     try {
-      const body: Record<string, any> =
+      const body: Record<string, string | boolean> =
         mode === 'incomeType'
           ? { merchantPattern, newIncomeType: newValue, applyToAll: true }
           : { merchantPattern, newCategory: newValue, applyToAll: true };
@@ -201,7 +208,7 @@ export default function CategoryDrillDownModal({ isOpen, onClose, category, inco
       // Teach the learning engine with the matching signal. A failure here
       // means the change applied to existing transactions but won't stick
       // for future ones — surface that so the user can retry.
-      const learnBody: Record<string, any> = { rawName: merchantPattern };
+      const learnBody: Record<string, string> = { rawName: merchantPattern };
       if (mode === 'incomeType') learnBody.incomeType = newValue;
       else learnBody.category = newValue;
       const learnRes = await fetch('/api/learn', {

@@ -1,8 +1,9 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
 import { calculateHealthScore } from '@/lib/financial-health-score';
-import { normalizeSpendingCategoryKey, buildMoneyHubOverrideMaps, applyInternalTransferHeuristic, createMoneyHubResolver, type ResolvedMoneyHubTransaction } from '@/lib/money-hub-classification';
+import { normalizeSpendingCategoryKey, buildMoneyHubOverrideMaps, applyInternalTransferHeuristic, createMoneyHubResolver, type ResolvedMoneyHubTransaction, type MoneyHubTransactionLike } from '@/lib/money-hub-classification';
 import { normaliseMerchantName } from '@/lib/merchant-normalise';
 import { pickRawMerchantSource } from '@/lib/merchant-utils';
 import { loadLearnedRules } from '@/lib/learning-engine';
@@ -37,7 +38,7 @@ function isTransactionInMonth(timestamp: string | null | undefined, monthKey: st
  * same amount + same date + same merchant/description → keep only the first (newest sync).
  * This catches duplicates from overlapping bank connections.
  */
-function deduplicateTransactions(txns: any[]): any[] {
+function deduplicateTransactions<T extends MoneyHubTransactionLike>(txns: T[]): T[] {
   const seen = new Map<string, boolean>();
   return txns.filter(txn => {
     const date = (txn.timestamp || '').substring(0, 10); // YYYY-MM-DD
@@ -50,10 +51,10 @@ function deduplicateTransactions(txns: any[]): any[] {
   });
 }
 
-function summariseTransactionsForMonth(txns: any[], resolve: (txn: any) => ResolvedMoneyHubTransaction, monthKey: string) {
+function summariseTransactionsForMonth<T extends MoneyHubTransactionLike>(txns: T[], resolve: (txn: T) => ResolvedMoneyHubTransaction, monthKey: string) {
   const categoryTotals: Record<string, number> = {};
   const incomeRows: Record<string, number> = {};
-  const spendingTransactions: any[] = [];
+  const spendingTransactions = [];
   
   let monthlyIncome = 0;
   let monthlyOutgoings = 0;
@@ -237,9 +238,6 @@ export async function GET(request: Request) {
       // rpcBreakdown shape: [{ fixed_cost_total, variable_cost_total,
       //   discretionary_total, spending_total, internal_transfer_total }]
       { data: rpcBreakdown },
-      { data: rpcIncomeTotal },
-      { data: rpcSpendingCategories },
-      { data: rpcIncomeCategories },
     ] = await Promise.all([
       txnQuery,
       connQuery,
@@ -255,9 +253,6 @@ export async function GET(request: Request) {
       // get_monthly_spending_total — returns fixed_cost / variable_cost /
       // discretionary / spending_total / internal_transfer_total.
       admin.rpc('get_monthly_spending_breakdown', { p_user_id: user.id, p_year: selYear, p_month: selMonth }),
-      admin.rpc('get_monthly_income_total', { p_user_id: user.id, p_year: selYear, p_month: selMonth }),
-      admin.rpc('get_monthly_spending', { p_user_id: user.id, p_year: selYear, p_month: selMonth }),
-      admin.rpc('get_monthly_income', { p_user_id: user.id, p_year: selYear, p_month: selMonth }),
     ]);
 
     // Deduplicate transactions before any computation
@@ -389,13 +384,13 @@ export async function GET(request: Request) {
     const healthScore = calculateHealthScore({
       monthlyIncome: authIncome > 0 ? authIncome : avgMonthlyIncome,
       monthlyOutgoings: authSpending > 0 ? authSpending : avgMonthlyOutgoings,
-      budgets: (budgets || []).map((b: any) => ({
+      budgets: (budgets || []).map((b) => ({
         monthly_limit: b.monthly_limit,
         spent: authCategoryTotals[normalizeSpendingCategoryKey(b.category)] || 0,
       })),
       monthlyTrends,
       liquidSavings,
-      goals: (goals || []).map((g: any) => ({ target_amount: g.target_amount || 0, current_amount: g.current_amount || 0 })),
+      goals: (goals || []).map((g) => ({ target_amount: g.target_amount || 0, current_amount: g.current_amount || 0 })),
       totalMonthlyDebtPayments: (liabilities || []).reduce((s, l) => s + (parseFloat(String(l.monthly_payment)) || 0), 0),
       totalDebt: totalLiabilities,
       previousMonthDebt: totalLiabilities,
@@ -410,7 +405,7 @@ export async function GET(request: Request) {
     });
 
     // Formatting outputs
-    const accounts = (bankConns || []).flatMap((conn: any) => {
+    const accounts = (bankConns || []).flatMap((conn) => {
       const accountIds = conn.account_ids || [];
       const displayNames = conn.account_display_names || [];
       if (accountIds.length <= 1) return [{ id: conn.id, bank_name: conn.bank_name || 'Bank', status: conn.status, last_synced_at: conn.last_synced_at, last_manual_sync_at: conn.last_manual_sync_at }];
@@ -464,7 +459,7 @@ export async function GET(request: Request) {
         assetsList: isPro ? (assets || []) : [],
         liabilitiesList: isPro ? (liabilities || []) : [],
       },
-      budgets: isPaid ? (budgets || []).map((b: any) => {
+      budgets: isPaid ? (budgets || []).map((b) => {
         const cat = normalizeSpendingCategoryKey(b.category);
         const spent = authCategoryTotals[cat] || 0;
         const pct = b.monthly_limit > 0 ? (spent / b.monthly_limit) * 100 : 0;
@@ -474,8 +469,8 @@ export async function GET(request: Request) {
       alerts: isPro ? (alerts || []) : [],
     });
 
-  } catch (err: any) {
-    console.error('Money Hub error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('Money Hub error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

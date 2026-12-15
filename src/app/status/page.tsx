@@ -85,7 +85,7 @@ export default async function StatusPage() {
             <li><strong>Operational</strong>: error rate &lt; 1%.</li>
             <li><strong>Degraded</strong>: error rate 1–5%.</li>
             <li><strong>Outage</strong>: error rate ≥ 5%.</li>
-            <li>Latency is reported separately. /v1/disputes is LLM-bound and a complex statute-citation scenario normally runs 15–25s on p95 — this is the engine's working range, not a degradation signal.</li>
+            <li>Latency is reported separately. /v1/disputes is LLM-bound and a complex statute-citation scenario normally runs 15–25s on p95 — this is the engine&apos;s working range, not a degradation signal.</li>
             <li>Aggregated across all customers and tiers. We do not display per-customer status here.</li>
           </ul>
         </div>

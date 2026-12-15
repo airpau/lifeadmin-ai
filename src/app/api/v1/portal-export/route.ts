@@ -8,7 +8,6 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import crypto from 'node:crypto';
 import { authPortal } from '@/lib/b2b/session';
 
 export const runtime = 'nodejs';
@@ -44,7 +43,7 @@ export async function GET(request: NextRequest) {
       .from('b2b_api_keys')
       .select('id')
       .eq('owner_email', email);
-    const ids = (keys ?? []).map((k: any) => k.id);
+    const ids = (keys ?? []).map((k) => k.id);
     if (ids.length === 0) return new NextResponse('', { status: 200, headers: csvHeaders('paybacker-usage.csv') });
     const { data } = await supabase
       .from('b2b_api_usage')
@@ -54,7 +53,7 @@ export async function GET(request: NextRequest) {
       .limit(5000);
     const lines = [
       'created_at,key_id,endpoint,status_code,latency_ms,scenario_kind,error_code',
-      ...(data ?? []).map((r: any) => [r.created_at, r.key_id, r.endpoint, r.status_code, r.latency_ms ?? '', r.scenario_kind ?? '', r.error_code ?? ''].map(csvEscape).join(',')),
+      ...(data ?? []).map((r) => [r.created_at, r.key_id, r.endpoint, r.status_code, r.latency_ms ?? '', r.scenario_kind ?? '', r.error_code ?? ''].map(csvEscape).join(',')),
     ];
     return new NextResponse(lines.join('\n'), { status: 200, headers: csvHeaders('paybacker-usage.csv') });
   }
@@ -68,7 +67,7 @@ export async function GET(request: NextRequest) {
       .limit(5000);
     const lines = [
       'created_at,action,actor,key_id,ip_address,user_agent,metadata',
-      ...(data ?? []).map((r: any) => [r.created_at, r.action, r.actor, r.key_id ?? '', r.ip_address ?? '', r.user_agent ?? '', JSON.stringify(r.metadata ?? {})].map(csvEscape).join(',')),
+      ...(data ?? []).map((r) => [r.created_at, r.action, r.actor, r.key_id ?? '', r.ip_address ?? '', r.user_agent ?? '', JSON.stringify(r.metadata ?? {})].map(csvEscape).join(',')),
     ];
     return new NextResponse(lines.join('\n'), { status: 200, headers: csvHeaders('paybacker-audit.csv') });
   }

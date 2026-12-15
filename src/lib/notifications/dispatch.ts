@@ -13,7 +13,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { EVENT_CATALOG, type NotificationEventType } from './events';
+import { EVENT_CATALOG, RETIRED_EVENTS, type NotificationEventType } from './events';
 import { isAtLeastPro } from '@/lib/tier-rank';
 
 export type Channel = 'email' | 'telegram' | 'whatsapp' | 'push';
@@ -369,6 +369,7 @@ export async function sendNotification(
   supabase: SupabaseClient,
   input: DispatchInput,
 ): Promise<DispatchResult> {
+  if (RETIRED_EVENTS.has(input.event)) return { delivered: [], skipped: [] };
   const routing = await loadUserRouting(supabase, input.userId);
   if (!routing) {
     return { delivered: [], skipped: [{ channel: 'email', reason: 'user not found' }] };

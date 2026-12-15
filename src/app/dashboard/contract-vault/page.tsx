@@ -15,7 +15,6 @@ import {
   Trash2,
   ChevronDown,
   ChevronUp,
-  Shield,
   AlertCircle,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -38,7 +37,7 @@ interface ContractExtraction {
   unfair_clauses: string[];
   raw_summary: string | null;
   file_name: string | null;
-  extracted_terms: any;
+  extracted_terms: { extracted_terms?: string[] } | null;
   created_at: string;
   disputes?: { id: string; provider_name: string; status: string } | null;
   subscriptions?: { id: string; provider_name: string; status: string; amount: number } | null;
@@ -127,7 +126,7 @@ export default function ContractVaultPage() {
       setLoading(false);
     }
     load();
-  }, []);
+  }, [supabase]);
 
   // Handle file upload
   const handleFileUpload = async (files: FileList | null) => {
@@ -208,7 +207,7 @@ export default function ContractVaultPage() {
       } else {
         setError('Failed to delete contract');
       }
-    } catch (err) {
+    } catch {
       setError('Failed to delete contract');
     }
   };

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { resend, FROM_EMAIL, REPLY_TO } from '@/lib/resend';
+import { resend, FROM_EMAIL } from '@/lib/resend';
 
 /**
  * POST /api/careers

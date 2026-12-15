@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -136,8 +137,8 @@ export async function GET(request: NextRequest) {
       categories: prevSummary.categories,
       spendChange: spendChange !== null ? parseFloat(spendChange.toFixed(1)) : null,
     });
-  } catch (err: any) {
-    console.error('Previous month error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('Previous month error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

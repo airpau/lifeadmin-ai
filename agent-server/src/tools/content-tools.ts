@@ -1,3 +1,6 @@
+import { record, records } from '../lib/json';
+import { errorMessage } from '../lib/errors';
+import { defineTool, type ToolDef } from './definition';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config';
 
@@ -5,14 +8,7 @@ function getSupabase() {
   return createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY);
 }
 
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
-
-const generateImage: ToolDef = {
+const generateImage = defineTool({
   name: 'generate_image',
   description: 'Generate an image using fal.ai. Returns the image URL. Images must NEVER contain text (AI produces garbled text). Use for social media posts, blog illustrations.',
   schema: {
@@ -44,10 +40,9 @@ const generateImage: ToolDef = {
         }),
       });
 
-      const data: any = await response.json();
-      if (data.images?.[0]?.url) {
-        return `Image generated: ${data.images[0].url}`;
-      }
+      const data = record(await response.json());
+      const imageUrl = records(data.images)[0]?.url;
+      if (imageUrl) return `Image generated: ${imageUrl}`;
 
       // If queued, return request ID for polling
       if (data.request_id) {
@@ -55,13 +50,13 @@ const generateImage: ToolDef = {
       }
 
       return `Unexpected response: ${JSON.stringify(data)}`;
-    } catch (err: any) {
-      return `Image generation failed: ${err.message}`;
+    } catch (err) {
+      return `Image generation failed: ${errorMessage(err)}`;
     }
   },
-};
+});
 
-const createContentDraft: ToolDef = {
+const createContentDraft = defineTool({
   name: 'create_content_draft',
   description: 'Create a social media content draft for founder approval. Drafts are reviewed before posting. NEVER auto-post.',
   schema: {
@@ -93,9 +88,9 @@ const createContentDraft: ToolDef = {
     }
     return `Content draft created (id: ${data.id}) for ${args.platform}. Status: pending founder approval.`;
   },
-};
+});
 
-const getRecentPosts: ToolDef = {
+const getRecentPosts = defineTool({
   name: 'get_recent_posts',
   description: 'Get recent social media posts and drafts to avoid repetition and understand what has been posted.',
   schema: {
@@ -123,15 +118,15 @@ const getRecentPosts: ToolDef = {
       return 'No recent posts found.';
     }
 
-    const formatted = data.map((p: any) =>
+    const formatted = data.map(p =>
       `[${p.platform}/${p.status}] ${p.caption?.substring(0, 100)}...`
     ).join('\n');
 
     return formatted;
   },
-};
+});
 
-const publishToFacebook: ToolDef = {
+const publishToFacebook = defineTool({
   name: 'publish_to_facebook',
   description: 'Publish a post to Facebook and/or Instagram. Requires caption text. Optionally include an image URL from generate_image (REQUIRED for Instagram). Set platform to "facebook", "instagram", or "both". Only use when the founder has requested posting.',
   schema: {
@@ -150,7 +145,7 @@ const publishToFacebook: ToolDef = {
     try {
       // Save as content draft first
       const sb = getSupabase();
-      const { data: draft } = await sb.from('content_drafts').insert({
+      await sb.from('content_drafts').insert({
         platform: 'facebook',
         content_type: args.image_url ? 'image_post' : 'text_post',
         caption: message,
@@ -172,21 +167,22 @@ const publishToFacebook: ToolDef = {
         }),
       });
 
-      const result: any = await res.json();
+      const result = record(await res.json());
       if (result.error) {
         return `Post FAILED: ${result.error}`;
       }
 
       const parts: string[] = [];
-      if (result.facebook?.ok) parts.push(`Facebook: posted (${result.facebook.postId})`);
-      if (result.facebook?.error) parts.push(`Facebook: FAILED (${result.facebook.error})`);
-      if (result.instagram?.ok) parts.push(`Instagram: posted (${result.instagram.postId})`);
-      if (result.instagram?.error) parts.push(`Instagram: FAILED (${result.instagram.error})`);
+      for (const platform of ['Facebook', 'Instagram']) {
+        const post = record(result[platform.toLowerCase()]);
+        if (post.ok) parts.push(`${platform}: posted (${post.postId})`);
+        if (post.error) parts.push(`${platform}: FAILED (${post.error})`);
+      }
       return parts.length > 0 ? parts.join('\n') : `Post result: ${JSON.stringify(result)}`;
-    } catch (err: any) {
-      return `Post FAILED: ${err.message}`;
+    } catch (err) {
+      return `Post FAILED: ${errorMessage(err)}`;
     }
   },
-};
+});
 
 export const contentTools: ToolDef[] = [generateImage, createContentDraft, getRecentPosts, publishToFacebook];

@@ -1,3 +1,5 @@
+import { errorMessage } from '../lib/errors';
+import { defineTool, type ToolDef } from './definition';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { config } from '../config';
@@ -16,14 +18,7 @@ async function resolveTicketId(sb: ReturnType<typeof getSupabase>, ticketId: str
   return ticketId;
 }
 
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
-
-const listTickets: ToolDef = {
+const listTickets = defineTool({
   name: 'list_tickets',
   description: 'List support tickets with optional filters. Use to understand current support load and identify priority issues.',
   schema: {
@@ -62,9 +57,9 @@ const listTickets: ToolDef = {
 
     return `${data.length} tickets:\n${formatted}`;
   },
-};
+});
 
-const getTicket: ToolDef = {
+const getTicket = defineTool({
   name: 'get_ticket',
   description: 'Get full ticket details including conversation history. Use before responding to understand full context.',
   schema: {
@@ -79,8 +74,8 @@ const getTicket: ToolDef = {
     let resolvedId: string;
     try {
       resolvedId = await resolveTicketId(sb, args.ticket_id);
-    } catch (e: any) {
-      return `Error: ${e.message}`;
+    } catch (e) {
+      return `Error: ${errorMessage(e)}`;
     }
     const [ticketRes, messagesRes] = await Promise.all([
       sb.from('support_tickets').select('*').eq('id', resolvedId).single(),
@@ -92,7 +87,7 @@ const getTicket: ToolDef = {
     }
 
     const t = ticketRes.data;
-    const msgs = (messagesRes.data || []).map((m: any) =>
+    const msgs = (messagesRes.data || []).map(m =>
       `[${m.sender_type}] ${m.sender_name || 'Unknown'}: ${m.message}`
     ).join('\n\n');
 
@@ -105,9 +100,9 @@ const getTicket: ToolDef = {
 
     return `Ticket: ${t.ticket_number}\nSubject: ${t.subject}\nCategory: ${t.category}\nPriority: ${t.priority}\nStatus: ${t.status}\nSource: ${t.source}\nUser email: ${userEmail}\nCreated: ${t.created_at}\nFirst response: ${t.first_response_at || 'NONE'}\n\nConversation:\n${msgs || '(no messages)'}`;
   },
-};
+});
 
-const respondToTicket: ToolDef = {
+const respondToTicket = defineTool({
   name: 'respond_to_ticket',
   description: 'Send a response to a support ticket. This adds the message to the conversation thread, updates the ticket status, and optionally emails the user.',
   schema: {
@@ -124,8 +119,8 @@ const respondToTicket: ToolDef = {
     let resolvedId: string;
     try {
       resolvedId = await resolveTicketId(sb, args.ticket_id);
-    } catch (e: any) {
-      return `Error: ${e.message}`;
+    } catch (e) {
+      return `Error: ${errorMessage(e)}`;
     }
 
     // GUARDRAIL: Prevent duplicate responses - check if an agent already replied
@@ -148,6 +143,9 @@ const respondToTicket: ToolDef = {
       'cron job', 'deployment', 'git', 'github', 'docker', 'dockerfile',
     ];
     const msgLower = args.message.toLowerCase();
+    if (/money[ _-]*hub|open[ _-]*banking|(?:connect|link|sync|scan)\w*.{0,30}\bbanks?\b|bank (?:account )?(?:connect|sync|link|feed|scan)/i.test(msgLower)) {
+      return 'BLOCKED: Recommend manual subscription entry or an optional inbox scan instead.';
+    }
     const leaked = blockedTerms.filter(term => msgLower.includes(term));
     if (leaked.length > 0) {
       return `BLOCKED: Response contains sensitive internal terms (${leaked.join(', ')}). Rewrite without mentioning any internal systems, tech stack, APIs, or tools. Only discuss user-facing features.`;
@@ -166,7 +164,7 @@ const respondToTicket: ToolDef = {
     }
 
     // Update ticket status
-    const update: Record<string, any> = { status: 'awaiting_reply' };
+    const update: Record<string, unknown> = { status: 'awaiting_reply' };
     // Set first_response_at if this is the first response
     const { data: ticket } = await sb.from('support_tickets').select('first_response_at, user_id, ticket_number').eq('id', resolvedId).single();
     if (ticket && !ticket.first_response_at) {
@@ -219,7 +217,7 @@ const respondToTicket: ToolDef = {
   </div>
 </body></html>`,
           });
-        } catch (e) {
+        } catch {
           // Email failure shouldn't block ticket response
         }
       }
@@ -227,9 +225,9 @@ const respondToTicket: ToolDef = {
 
     return `Response added to ticket. Status updated to awaiting_reply.`;
   },
-};
+});
 
-const escalateTicket: ToolDef = {
+const escalateTicket = defineTool({
   name: 'escalate_ticket',
   description: 'Escalate a ticket that needs human attention. Use when the issue is too complex for automated resolution.',
   schema: {
@@ -246,8 +244,8 @@ const escalateTicket: ToolDef = {
     let resolvedId: string;
     try {
       resolvedId = await resolveTicketId(sb, args.ticket_id);
-    } catch (e: any) {
-      return `Error: ${e.message}`;
+    } catch (e) {
+      return `Error: ${errorMessage(e)}`;
     }
 
     // Get ticket details
@@ -347,9 +345,9 @@ const escalateTicket: ToolDef = {
 
     return `Ticket ${ticketRef} escalated. ${isFeatureRequest ? 'Queued for feature review.' : isBug ? 'Queued for Claude Code fix.' : 'Assigned to human.'} Founder notified via Telegram.`;
   },
-};
+});
 
-const updateTicketStatus: ToolDef = {
+const updateTicketStatus = defineTool({
   name: 'update_ticket_status',
   description: 'Update a ticket status, priority, or assignment.',
   schema: {
@@ -367,10 +365,10 @@ const updateTicketStatus: ToolDef = {
     let resolvedId: string;
     try {
       resolvedId = await resolveTicketId(sb, args.ticket_id);
-    } catch (e: any) {
-      return `Error: ${e.message}`;
+    } catch (e) {
+      return `Error: ${errorMessage(e)}`;
     }
-    const update: Record<string, any> = {};
+    const update: Record<string, unknown> = {};
     if (args.status) update.status = args.status;
     if (args.priority) update.priority = args.priority;
     if (args.assigned_to) update.assigned_to = args.assigned_to;
@@ -384,9 +382,9 @@ const updateTicketStatus: ToolDef = {
     }
     return `Ticket updated.`;
   },
-};
+});
 
-const searchResolutions: ToolDef = {
+const searchResolutions = defineTool({
   name: 'search_resolutions',
   description: 'Search the knowledge base for past ticket resolutions. Use this BEFORE responding to a ticket to see if a similar issue has been solved before. Search by category or keywords.',
   schema: {
@@ -437,9 +435,9 @@ const searchResolutions: ToolDef = {
       instruction: 'Use these past solutions as reference when crafting your response. Adapt the solution to the specific ticket context.',
     });
   },
-};
+});
 
-const logResolution: ToolDef = {
+const logResolution = defineTool({
   name: 'log_resolution',
   description: 'Log a ticket resolution to the knowledge base after a ticket is resolved. This helps future tickets with similar issues get faster, better responses.',
   schema: {
@@ -471,6 +469,6 @@ const logResolution: ToolDef = {
     if (error) return `Error logging resolution: ${error.message}`;
     return 'Resolution logged to knowledge base. This will help resolve similar issues faster in the future.';
   },
-};
+});
 
 export const supportTools: ToolDef[] = [listTickets, getTicket, respondToTicket, escalateTicket, updateTicketStatus, searchResolutions, logResolution];

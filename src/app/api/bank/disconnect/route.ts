@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 /**
  * POST /api/bank/disconnect
  *
@@ -120,6 +121,7 @@ async function revokeYapilyConsentIfPossible(
 }
 
 export async function POST(request: NextRequest) {
+  if (isRetiredApi('/api/bank/disconnect')) return retiredResponse();
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (authError || !user) {

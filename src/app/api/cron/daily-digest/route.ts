@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { detectPriceIncreases } from '@/lib/price-increase-detector';
+import { subscriptionTotals } from '@/lib/subscriptions/billing';
 import { findDealOpportunities } from '@/lib/email/deal-alerts';
 import { updateUserOpportunityScore } from '@/lib/opportunity-scoring';
 import { buildDailyDigestEmail } from '@/lib/email/daily-digest';
@@ -17,18 +17,7 @@ function getAdmin() {
   );
 }
 
-/**
- * Daily digest cron — consolidates price increases, deal opportunities, and
- * targeted savings alerts into ONE email per user per day.
- *
- * Replaces three separate crons:
- *   - deal-alerts (Mon 9am)
- *   - targeted-deals (Wed+Fri 9am)
- *   - price-increases (daily 8am)
- *
- * Schedule: daily at 8:00 UTC — after bank sync completes (3am, 6am)
- * so price-increase detection sees fresh transactions.
- */
+// Daily summary of opportunities for tracked subscriptions.
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
@@ -39,8 +28,6 @@ export async function GET(request: NextRequest) {
   const now = new Date();
 
   // ── Fetch eligible users ──────────────────────────────────────────────
-  // Users with active bank connections OR active subscriptions.
-  // Using a union query via profiles + left join to avoid N+1.
   const { data: userRows, error: userError } = await supabase
     .from('profiles')
     .select('id, email, full_name, first_name, subscription_tier, digest_frequency')
@@ -50,7 +37,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: true, sent: 0, reason: 'No eligible users' });
   }
 
-  // Filter to users who have either bank connections or subscriptions.
+  // Only include people with active subscriptions.
   // We do this in batches to keep the query simple.
   const userIds = userRows.map((u) => u.id);
   const batchSize = 200;
@@ -59,12 +46,8 @@ export async function GET(request: NextRequest) {
   for (let i = 0; i < userIds.length; i += batchSize) {
     const batch = userIds.slice(i, i + batchSize);
 
-    const [connRes, subRes] = await Promise.all([
-      supabase.from('bank_connections').select('user_id').eq('status', 'active').is('archived_at', null).in('user_id', batch),
-      supabase.from('subscriptions').select('user_id').eq('status', 'active').is('dismissed_at', null).in('user_id', batch),
-    ]);
-
-    for (const c of connRes.data || []) eligibleUserIds.add(c.user_id);
+    const subRes = await supabase.from('subscriptions').select('user_id')
+      .eq('status', 'active').is('dismissed_at', null).is('archived_at', null).in('user_id', batch);
     for (const s of subRes.data || []) eligibleUserIds.add(s.user_id);
   }
 
@@ -78,9 +61,6 @@ export async function GET(request: NextRequest) {
   let noContent = 0;
   const errors: string[] = [];
 
-  // Weekly digest sends on Wednesday to avoid colliding with the
-  // weekly-money-digest cron (Monday 7am). Both are marketing emails
-  // and the rate limiter caps at 1 per day.
   const isWednesday = now.getUTCDay() === 3;
 
   for (const user of userRows) {
@@ -90,7 +70,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Respect digest_frequency preference
-    const freq = (user as any).digest_frequency ?? 'daily';
+    const freq = user.digest_frequency ?? 'daily';
     if (freq === 'off') {
       skipped++;
       continue;
@@ -101,61 +81,19 @@ export async function GET(request: NextRequest) {
     }
 
     try {
-      // 1) Rate limit check
+      // Apply the marketing cap to email only. Keep push and Telegram
+      // subject to their own delivery preferences and cooldowns.
       const rateCheck = await canSendEmail(supabase, user.id, 'daily_digest');
-      if (!rateCheck.allowed) {
-        skipped++;
-        continue;
-      }
 
-      // 2) Price increases (always run — time-sensitive)
-      const increases = await detectPriceIncreases(user.id);
-      const { data: existingAlerts } = await supabase
-        .from('price_increase_alerts')
-        .select('merchant_normalized')
-        .eq('user_id', user.id)
-        .in('status', ['active', 'dismissed', 'actioned']);
-
-      const existingMerchants = new Set(
-        (existingAlerts || []).map((a) => a.merchant_normalized)
-      );
-
-      const newIncreases = [];
-      for (const inc of increases) {
-        if (existingMerchants.has(inc.merchantNormalized)) continue;
-
-        // Insert new alert
-        const { error: insertErr } = await supabase
-          .from('price_increase_alerts')
-          .insert({
-            user_id: user.id,
-            merchant_name: inc.merchantName,
-            merchant_normalized: inc.merchantNormalized,
-            old_amount: inc.oldAmount,
-            new_amount: inc.newAmount,
-            increase_pct: inc.increasePct,
-            annual_impact: inc.annualImpact,
-            old_date: inc.oldDate,
-            new_date: inc.newDate,
-            category: inc.category,
-            status: 'active',
-          });
-
-        if (insertErr) {
-          errors.push(`Price alert insert failed for ${user.id}: ${insertErr.message}`);
-          continue;
-        }
-        newIncreases.push(inc);
-      }
-
-      // 3) Deal opportunities (weekly cadence baked into daily digest)
+      // Deal opportunities (weekly cadence baked into daily digest)
       // Only include if user hasn't had deal content in last 3 days.
       const { data: recentDealContent } = await supabase
         .from('tasks')
         .select('id')
         .eq('user_id', user.id)
-        .in('type', ['deal_alert_email', 'daily_digest'])
+        .in('type', ['deal_alert_email', 'daily_digest', 'daily_digest_dispatch'])
         .gte('created_at', threeDaysAgo.toISOString())
+        .limit(1)
         .maybeSingle();
 
       // Fetch subscriptions once — used by both deal opportunities and total spend
@@ -164,6 +102,8 @@ export async function GET(request: NextRequest) {
         .select('provider_name, amount, category, billing_cycle')
         .eq('user_id', user.id)
         .is('dismissed_at', null)
+        .is('archived_at', null)
+        .or('detection_status.is.null,detection_status.neq.dismissed_by_system')
         .eq('status', 'active');
 
       let dealAlerts: ReturnType<typeof findDealOpportunities> = [];
@@ -178,7 +118,7 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      // 4) Opportunity score (targeted section — cooldown by tier)
+      // Opportunity score (targeted section — cooldown by tier)
       const score = await updateUserOpportunityScore(user.id, supabase);
 
       // Tier-based cooldown for score section
@@ -194,24 +134,20 @@ export async function GET(request: NextRequest) {
         .from('tasks')
         .select('id')
         .eq('user_id', user.id)
-        .in('type', ['targeted_deal_email', 'daily_digest'])
+        .in('type', ['targeted_deal_email', 'daily_digest', 'daily_digest_dispatch'])
         .gte('created_at', cooldownDate.toISOString())
+        .limit(1)
         .maybeSingle();
 
       const includeScore = !recentTargeted && score.tier !== 'low';
 
-      // 5) Compute total monthly spend for the score section intro text
-      const totalMonthly = (subs || []).reduce((sum, s) => {
-        const amt = parseFloat(String(s.amount)) || 0;
-        if (s.billing_cycle === 'yearly') return sum + amt / 12;
-        if (s.billing_cycle === 'quarterly') return sum + amt / 3;
-        return sum + amt;
-      }, 0);
+      // Compute total monthly spend for the score section intro text
+      const totalMonthly = subscriptionTotals(subs ?? []).monthly_total;
 
-      // 6) Build email if any section has content
+      // Build email if any section has content
       const emailData = buildDailyDigestEmail(
         user.first_name || user.full_name?.split(' ')[0] || 'there',
-        newIncreases,
+        [],
         dealAlerts,
         includeScore ? score : null,
         totalMonthly
@@ -222,19 +158,13 @@ export async function GET(request: NextRequest) {
         continue;
       }
 
-      // 6) Send via unified dispatcher
+      // Send via unified dispatcher
       // Any paid tier, not just essential/pro — a literal check would have
       // downgraded household users to the free-tier digest.
       const isPaid = isPaidTier(user.subscription_tier);
 
       // Telegram/WhatsApp text — short summary
       const lines: string[] = [];
-      if (newIncreases.length > 0) {
-        lines.push(`💸 *${newIncreases.length} price increase${newIncreases.length === 1 ? '' : 's'} detected*`);
-        newIncreases.slice(0, 3).forEach((i) =>
-          lines.push(`• ${i.merchantNormalized}: £${i.oldAmount.toFixed(2)} → £${i.newAmount.toFixed(2)} (+${i.increasePct}%)`)
-        );
-      }
       if (dealAlerts.length > 0) {
         lines.push(`💡 *${dealAlerts.length} switching deal${dealAlerts.length === 1 ? '' : 's'} found*`);
       }
@@ -247,13 +177,11 @@ export async function GET(request: NextRequest) {
       const result = await sendNotification(supabase, {
         userId: user.id,
         event: 'daily_digest',
-        email: isPaid ? { subject: emailData.subject, html: emailData.html } : undefined,
+        email: isPaid && rateCheck.allowed ? { subject: emailData.subject, html: emailData.html } : undefined,
         telegram: { text: telegramText },
         push: {
           title: 'Daily digest ready',
-          body: newIncreases.length > 0
-            ? `${newIncreases.length} price increase${newIncreases.length === 1 ? '' : 's'} detected`
-            : dealAlerts.length > 0
+          body: dealAlerts.length > 0
               ? `${dealAlerts.length} switching deal${dealAlerts.length === 1 ? '' : 's'} found`
               : 'Your daily Paybacker digest is ready',
         },
@@ -264,23 +192,23 @@ export async function GET(request: NextRequest) {
           supabase,
           user.id,
           'daily_digest',
-          `Daily digest: ${newIncreases.length} price ↑, ${dealAlerts.length} deals, ${includeScore ? `score ${score.total}` : 'no score'}`
+          `Daily digest: ${dealAlerts.length} deals, ${includeScore ? `score ${score.total}` : 'no score'}`
         );
         sent++;
       } else if (result.delivered.length > 0) {
-        // Delivered on non-email channel — still log it
-        await markEmailSent(
-          supabase,
-          user.id,
-          'daily_digest',
-          `Daily digest (non-email): ${newIncreases.length} price ↑, ${dealAlerts.length} deals`
-        );
+        // Keep the cooldown without consuming a marketing email slot.
+        const label = `Daily digest delivered by app: ${dealAlerts.length} deals`;
+        const { error } = await supabase.from('tasks').insert({
+          user_id: user.id, type: 'daily_digest_dispatch', status: 'completed',
+          title: label, description: label,
+        });
+        if (error) errors.push(`Could not record digest for ${user.id}`);
         sent++;
       } else {
         skipped++;
       }
-    } catch (err: any) {
-      errors.push(`User ${user.id}: ${err.message}`);
+    } catch (err) {
+      errors.push(`User ${user.id}: ${err instanceof Error ? err.message : 'Digest failed'}`);
       console.error(`Daily digest error for ${user.id}:`, err);
     }
   }

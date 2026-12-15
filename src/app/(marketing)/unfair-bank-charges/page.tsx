@@ -3,12 +3,12 @@ import LandingPage, { LandingPageData } from '@/components/LandingPage';
 
 const data: LandingPageData = {
   h1: 'Dispute Unfair Bank & Overdraft Charges Instantly',
-  subtitle: 'Hit with an unexpected overdraft fee, failed direct debit charge, or hidden account fee? Don\'t just accept it. Our AI securely scans your bank and generates custom, legally-sound dispute letters citing UK consumer law to get your money back.',
+  subtitle: 'An unexpected fee on your statement? Tell us what happened and draft a letter asking your provider to review it.',
   badge: 'Free to use — challenge fees from all major UK banks',
   heroStat: '100%',
   heroStatLabel: 'custom drafted AI dispute letters based on your exact bank',
   heroStatColor: 'text-rose-500',
-  ctaPrimary: 'Scan Your Bank & Dispute Charges Now',
+  ctaPrimary: 'Start a complaint',
   socialProof: 'Millions of pounds in unfair bank charges are paid by UK consumers every year simply because they don\'t know how to fight back.',
   legislationTitle: 'Financial Ombudsman and FCA Guidelines — your right to fair treatment',
   legislationParagraphs: [
@@ -28,8 +28,8 @@ const data: LandingPageData = {
   howItWorks: [
     {
       step: '1',
-      title: 'Securely link your bank',
-      description: 'Connect via Open Banking to safely scan your statements for overdraft, late payment, or account fees from the last 12 months.',
+      title: 'Check the statement yourself',
+      description: 'Note the amount, the date and the wording of the charge you want to query.',
     },
     {
       step: '2',
@@ -61,7 +61,7 @@ const data: LandingPageData = {
     },
   ],
   finalCtaTitle: 'Ready to reclaim your bank fees?',
-  finalCtaSubtitle: 'Connect your bank safely and generate a formal dispute letter in seconds. Free to use.',
+  finalCtaSubtitle: 'Describe the charge to get started with a draft letter.',
 };
 
 export const metadata: Metadata = {

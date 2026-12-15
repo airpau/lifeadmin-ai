@@ -1,23 +1,21 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import Script from 'next/script';
 import { hasConsent } from '@/lib/consent';
 
+function subscribeToConsent(notify: () => void) {
+  window.addEventListener('consent-updated', notify);
+  return () => window.removeEventListener('consent-updated', notify);
+}
+
+const noConsent = () => false;
+const hasAnalyticsConsent = () => hasConsent('analytics');
+const hasMarketingConsent = () => hasConsent('marketing');
+
 export default function TrackingScripts() {
-  const [analyticsAllowed, setAnalyticsAllowed] = useState(false);
-  const [marketingAllowed, setMarketingAllowed] = useState(false);
-
-  function checkConsent() {
-    setAnalyticsAllowed(hasConsent('analytics'));
-    setMarketingAllowed(hasConsent('marketing'));
-  }
-
-  useEffect(() => {
-    checkConsent();
-    window.addEventListener('consent-updated', checkConsent);
-    return () => window.removeEventListener('consent-updated', checkConsent);
-  }, []);
+  const analyticsAllowed = useSyncExternalStore(subscribeToConsent, hasAnalyticsConsent, noConsent);
+  const marketingAllowed = useSyncExternalStore(subscribeToConsent, hasMarketingConsent, noConsent);
 
   return (
     <>

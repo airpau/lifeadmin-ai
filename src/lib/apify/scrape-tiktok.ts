@@ -61,7 +61,13 @@ export async function scrapeTikTokCreators(input: ScrapeInput): Promise<Creator[
     throw new Error(`Apify actor failed ${runRes.status}: ${body.slice(0, 300)}`);
   }
 
-  const items: any[] = await runRes.json();
+  const items: {
+    authorMeta?: { name?: string; nickName?: string; fans?: number };
+    diggCount?: number;
+    playCount?: number;
+    text?: string;
+    hashtags?: (string | { name?: string })[];
+  }[] = await runRes.json();
   const creatorsMap = new Map<string, Creator>();
 
   for (const post of items) {
@@ -78,8 +84,8 @@ export async function scrapeTikTokCreators(input: ScrapeInput): Promise<Creator[
 
     const title = String(post.text ?? '');
     const tags: string[] = (post.hashtags ?? [])
-      .map((h: any) => (typeof h === 'string' ? h : h?.name))
-      .filter(Boolean);
+      .map(h => (typeof h === 'string' ? h : h?.name))
+      .filter((tag): tag is string => Boolean(tag));
 
     const next: Creator = {
       handle,

@@ -1,8 +1,9 @@
+import type { HubSnapshot } from './types';
 import { useState, useEffect } from 'react';
 import { X, Plus, Trash2, Target, PlusCircle } from 'lucide-react';
 import { fmtNum } from '@/lib/format';
 
-export default function GoalsAndBudgetsModal({ isOpen, onClose, data, onUpdated }: { isOpen: boolean, onClose: () => void, data: any, onUpdated: () => void }) {
+export default function GoalsAndBudgetsModal({ isOpen, onClose, data, onUpdated }: { isOpen: boolean, onClose: () => void, data: HubSnapshot, onUpdated: () => void }) {
   const [activeTab, setActiveTab] = useState<'budgets' | 'goals'>('budgets');
   const [loading, setLoading] = useState(false);
   
@@ -171,7 +172,7 @@ export default function GoalsAndBudgetsModal({ isOpen, onClose, data, onUpdated 
                 <button onClick={handleAddBudget} disabled={loading || !budgetAmount || !budgetCategory} className="w-full bg-green-500 hover:bg-green-600 disabled:opacity-50 text-slate-900 font-semibold py-2 rounded-lg text-sm flex justify-center items-center gap-2"><Plus className="h-4 w-4" /> Save Budget</button>
               </div>
               <div>
-                {budgets.length === 0 ? <p className="text-slate-500 text-sm">No budgets set.</p> : budgets.map((b: any) => (
+                {budgets.length === 0 ? <p className="text-slate-500 text-sm">No budgets set.</p> : budgets.map((b) => (
                   <div key={b.id} className="flex justify-between items-center py-3 border-b border-slate-200 last:border-0">
                     <div><p className="text-slate-900 text-sm capitalize">{b.category.replace(/_/g, ' ')}</p><p className="text-xs text-slate-500">Target: £{fmtNum(b.monthly_limit)}</p></div>
                     <button onClick={() => handleDeleteBudget(b.id)} disabled={loading} aria-label="Delete budget" className="text-slate-500 hover:text-red-400 inline-flex items-center justify-center h-10 w-10 rounded-lg hover:bg-slate-100 active:bg-slate-200 transition-colors"><Trash2 className="h-4 w-4" /></button>
@@ -198,7 +199,7 @@ export default function GoalsAndBudgetsModal({ isOpen, onClose, data, onUpdated 
                 <button onClick={handleAddGoal} disabled={loading || !goalForm.name || !goalForm.targetAmount} className="w-full bg-mint-400 hover:bg-mint-500 disabled:opacity-50 text-navy-950 font-semibold py-2 rounded-lg text-sm flex justify-center items-center gap-2"><Plus className="h-4 w-4" /> Save Goal</button>
               </div>
               <div>
-                {goals.length === 0 ? <p className="text-slate-500 text-sm">No goals set.</p> : goals.map((g: any) => (
+                {goals.length === 0 ? <p className="text-slate-500 text-sm">No goals set.</p> : goals.map((g) => (
                   <div key={g.id} className="flex justify-between items-center py-3 border-b border-slate-200 last:border-0">
                     <div>
                       <p className="text-slate-900 text-sm">{g.emoji} {g.goal_name}</p>

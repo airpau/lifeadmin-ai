@@ -8,6 +8,7 @@
  * with a "no account" message — OAuth doesn't create accounts.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createSession, setSessionCookie } from '@/lib/b2b/session';
@@ -76,8 +77,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       email = (u.mail || u.userPrincipalName || '').toLowerCase();
       sub = u.id || '';
     }
-  } catch (e: any) {
-    return errorRedirect(e?.message || 'OAuth exchange failed.');
+  } catch (e) {
+    return errorRedirect(errorMessage(e, '') || 'OAuth exchange failed.');
   }
 
   if (!email || !sub) return errorRedirect('OAuth response did not include an email.');

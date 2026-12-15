@@ -1,6 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 // NOTE: This route is DISABLED — social posts now use templates (zero Claude API cost)
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   return NextResponse.json({ error: 'This endpoint is disabled. Social posts use templates.' }, { status: 410 });
 }

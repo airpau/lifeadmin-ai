@@ -27,6 +27,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
+import { subscriptionCounts } from "../../../../mcp-server/src/subscription-counts";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -162,8 +163,6 @@ const READ_ALLOWED_TABLES = [
   "business_log",
   "profiles",
   "plan_downgrade_events",
-  "subscriptions_expiring_soon",
-  "upcoming_payments",
   // New (added 2026-04-25 to give agents real signal):
   "support_tickets",     // support-triager
   "nps_responses",       // ux-auditor + support-triager
@@ -697,7 +696,7 @@ function createPaybackerMcpServer(): McpServer {
 
   server.tool(
     "get_finance_snapshot",
-    "Returns a structured snapshot of Paybacker financial state: paying users by tier, MRR/ARR, signups (7d/30d), active trials, conversions/expiries, plan downgrade events, expiring subscriptions, upcoming payments. Aggregates only — no per-user PII. Test accounts (test+%, googletest%, %@example.com) excluded.",
+    "Returns a structured snapshot of Paybacker financial state: paying users by tier, MRR/ARR, signups (7d/30d), active trials, conversions/expiries, plan downgrade events, expiring subscriptions and active tracked bills due in the next seven UK calendar days including today. Aggregates only — no per-user PII. Test accounts (test+%, googletest%, %@example.com) excluded.",
     {
       tier_prices_gbp: z
         .object({
@@ -720,8 +719,9 @@ function createPaybackerMcpServer(): McpServer {
       // Fetch only the columns we aggregate. No raw email returned in output.
       const profilesRaw = (await supabaseReadOnly(
         "profiles",
-        "select=email,subscription_tier,trial_ends_at,trial_converted_at,trial_expired_at,stripe_subscription_id,created_at&limit=10000"
+        "select=id,email,subscription_tier,trial_ends_at,trial_converted_at,trial_expired_at,stripe_subscription_id,created_at&limit=10000"
       )) as Array<{
+        id: string;
         email: string | null;
         subscription_tier: string | null;
         trial_ends_at: string | null;
@@ -800,28 +800,9 @@ function createPaybackerMcpServer(): McpServer {
         // leave as 'unavailable'
       }
 
-      let expiringSoon: number | string = "unavailable";
-      try {
-        const rows = (await supabaseReadOnly(
-          "subscriptions_expiring_soon",
-          "select=id"
-        )) as unknown[];
-        expiringSoon = rows.length;
-      } catch {
-        // leave as 'unavailable'
-      }
-
-      let upcoming7d: number | string = "unavailable";
-      try {
-        const sevenAhead = new Date(now + 7 * 24 * 60 * 60 * 1000).toISOString();
-        const rows = (await supabaseReadOnly(
-          "upcoming_payments",
-          `select=id&due_date=lte.${encodeURIComponent(sevenAhead)}`
-        )) as unknown[];
-        upcoming7d = rows.length;
-      } catch {
-        // leave as 'unavailable'
-      }
+      const contracts = await subscriptionCounts(
+        getSupabaseCredentials(), now, profilesRaw.filter(p => isTestEmail(p.email)).map(p => p.id),
+      );
 
       const mrr = mrrPence / 100;
       const arr = mrr * 12;
@@ -854,10 +835,7 @@ function createPaybackerMcpServer(): McpServer {
             conv30d + exp30d === 0 ? null : Number((conv30d / (conv30d + exp30d)).toFixed(3)),
         },
         churn: { plan_downgrade_events_7d: downgrades7d },
-        contracts: {
-          subscriptions_expiring_soon: expiringSoon,
-          upcoming_payments_next_7d: upcoming7d,
-        },
+        contracts,
         notes: {
           test_email_filter:
             "Excluded emails matching: test+%, %@example.com, googletest%",

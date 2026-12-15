@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import Anthropic from '@anthropic-ai/sdk';
@@ -97,7 +98,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { subscriptionId, providerName, amount, billingCycle, accountEmail, category, cancelMethod, cancelEmail, cancelPhone, feedback, previousEmail } = body;
+    const { providerName, amount, billingCycle, accountEmail, category, cancelMethod, cancelEmail, cancelPhone, feedback, previousEmail } = body;
 
     if (!providerName) {
       return NextResponse.json({ error: 'Missing providerName' }, { status: 400 });
@@ -240,8 +241,8 @@ Return as JSON with keys: subject (string), body (string)`;
       body: result.body,
       taskId: task?.id,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Cancellation email error:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
   }
 }

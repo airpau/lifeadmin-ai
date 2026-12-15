@@ -165,7 +165,7 @@ export async function GET(request: NextRequest) {
 
   // Get message counts for each ticket
   const ticketIds = sorted.map((t) => t.id);
-  let messageCounts: Record<string, number> = {};
+  const messageCounts: Record<string, number> = {};
 
   if (ticketIds.length > 0) {
     const { data: counts } = await supabase

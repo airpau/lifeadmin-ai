@@ -129,11 +129,11 @@ export default function TransactionsLedgerPage() {
   }, [q]);
 
   // Fetch reset whenever filters change
-  const fetchPage = useCallback(async (resetCursor: boolean) => {
+  const fetchPage = useCallback(async (resetCursor: boolean, after?: string | null) => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (!resetCursor && cursor) params.set('cursor', cursor);
+      if (!resetCursor && after) params.set('cursor', after);
       params.set('limit', '60');
       if (kind !== 'all') params.set('kind', kind);
       if (categoryFilter.length > 0) params.set('category', categoryFilter.join(','));
@@ -153,7 +153,7 @@ export default function TransactionsLedgerPage() {
       setLoading(false);
       setInitialLoading(false);
     }
-  }, [cursor, kind, categoryFilter, accountFilter, debouncedQ]);
+  }, [kind, categoryFilter, accountFilter, debouncedQ]);
 
   // Reset on filter change
   useEffect(() => {
@@ -162,8 +162,7 @@ export default function TransactionsLedgerPage() {
     setHasMore(true);
     setSelected(new Set());
     fetchPage(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, categoryFilter, accountFilter, debouncedQ]);
+  }, [fetchPage]);
 
   // Infinite scroll observer
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -172,11 +171,11 @@ export default function TransactionsLedgerPage() {
     const node = sentinelRef.current;
     if (!node) return;
     const io = new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) fetchPage(false);
+      if (entries[0].isIntersecting) fetchPage(false, cursor);
     }, { rootMargin: '300px' });
     io.observe(node);
     return () => io.disconnect();
-  }, [hasMore, loading, initialLoading, fetchPage]);
+  }, [hasMore, loading, initialLoading, fetchPage, cursor]);
 
   // Group items by calendar date
   const grouped = useMemo(() => {
@@ -348,7 +347,10 @@ export default function TransactionsLedgerPage() {
           </div>
           <select
             value={kind}
-            onChange={(e) => setKind(e.target.value as any)}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value === 'all' || value === 'spending' || value === 'income' || value === 'transfer') setKind(value);
+            }}
             className="px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
             <option value="all">All</option>

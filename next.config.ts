@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Keep file watching and module resolution inside this repository even
+  // when a parent directory has its own lockfile.
+  turbopack: { root: __dirname },
   // Redirect paybacker.ai → paybacker.co.uk
   async redirects() {
     return [
@@ -16,6 +19,11 @@ const nextConfig: NextConfig = {
         destination: 'https://paybacker.co.uk/:path*',
         permanent: true,
       },
+      // Old links for the retired financial dashboard now point to the
+      // standalone subscription tracker. Keep this redirect reversible.
+      { source: '/solutions/money-hub', destination: '/solutions/subscriptions', permanent: false },
+      { source: '/switch/moneyhub', destination: '/switch', permanent: false },
+      { source: '/switch/money-dashboard', destination: '/switch', permanent: false },
       // Legacy /login path — route to the real auth page
       {
         source: '/login',

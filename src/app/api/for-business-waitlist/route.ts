@@ -12,6 +12,7 @@
  * expected_volume enum if either layer slips.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { resend, FROM_EMAIL } from '@/lib/resend';
@@ -78,8 +79,8 @@ async function sendConfirmation(submitter: { name: string; email: string; compan
       subject: 'You\'re on the Paybacker for Business waitlist',
       html,
     });
-  } catch (e: any) {
-    console.error('[for-business-waitlist] confirmation email failed', e?.message);
+  } catch (e) {
+    console.error('[for-business-waitlist] confirmation email failed', errorMessage(e));
   }
 }
 
@@ -105,8 +106,8 @@ async function emailFounder(s: { name: string; work_email: string; company: stri
       html,
       replyTo: s.work_email,
     });
-  } catch (e: any) {
-    console.error('[for-business-waitlist] founder email failed', e?.message);
+  } catch (e) {
+    console.error('[for-business-waitlist] founder email failed', errorMessage(e));
   }
 }
 
@@ -136,8 +137,8 @@ async function notifyFounder(s: { name: string; work_email: string; company: str
         disable_web_page_preview: true,
       }),
     });
-  } catch (e: any) {
-    console.error('[for-business-waitlist] telegram notify failed', e?.message);
+  } catch (e) {
+    console.error('[for-business-waitlist] telegram notify failed', errorMessage(e));
   }
 }
 

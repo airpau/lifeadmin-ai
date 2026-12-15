@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { buildWeeklyDigestEmail } from '@/lib/email/weekly-money-digest';
@@ -326,8 +327,8 @@ export async function GET(request: NextRequest) {
         status: 'completed',
       });
       sent++;
-    } catch (err: any) {
-      console.error(`[weekly-digest] Error for user ${userId}:`, err.message);
+    } catch (err) {
+      console.error(`[weekly-digest] Error for user ${userId}:`, errorMessage(err));
     }
   }
 

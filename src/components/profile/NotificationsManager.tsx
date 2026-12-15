@@ -21,7 +21,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft, Loader2, Mail, MessageCircle, Smartphone, Moon, Save,
+  type LucideIcon, Loader2, Mail, MessageCircle, Smartphone, Moon, Save,
   Bell, Calendar, BarChart3, Megaphone, ShieldCheck, CheckCircle2,
   Send, Lock, Sparkles,
 } from 'lucide-react';
@@ -53,7 +53,7 @@ interface Payload {
   digest_frequency: 'daily' | 'weekly' | 'off';
 }
 
-const GROUP_LABELS: Record<EventRow['group'], { label: string; icon: any; blurb: string }> = {
+const GROUP_LABELS: Record<EventRow['group'], { label: string; icon: LucideIcon; blurb: string }> = {
   alerts:     { label: 'Real-time alerts',           icon: Bell,         blurb: 'Fires the moment something changes.' },
   reminders:  { label: 'Reminders',                  icon: Calendar,     blurb: 'Upcoming renewals, contract endings, dispute escalations.' },
   summaries:  { label: 'Daily & weekly summaries',   icon: BarChart3,    blurb: 'Scheduled recaps of where your money went.' },
@@ -77,8 +77,8 @@ export function NotificationsManager() {
       const res = await fetch('/api/notification-preferences', { credentials: 'include', cache: 'no-store' });
       if (!res.ok) throw new Error(`${res.status}`);
       setData(await res.json());
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load');
+    } catch (e) {
+      setError((e instanceof Error && e.message) || 'Failed to load');
     } finally {
       setLoading(false);
     }
@@ -131,8 +131,8 @@ export function NotificationsManager() {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `Switch failed (${res.status})`);
       await load();
-    } catch (e: any) {
-      setError(e?.message || 'Switch failed');
+    } catch (e) {
+      setError((e instanceof Error && e.message) || 'Switch failed');
     } finally {
       setSwitchingChannel(false);
     }
@@ -165,8 +165,8 @@ export function NotificationsManager() {
       }
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
-    } catch (e: any) {
-      setError(e?.message || 'Save failed');
+    } catch (e) {
+      setError((e instanceof Error && e.message) || 'Save failed');
     } finally {
       setSaving(false);
     }
@@ -185,9 +185,9 @@ export function NotificationsManager() {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || `Update failed (${res.status})`);
       }
-    } catch (e: any) {
+    } catch (e) {
       setData((prev) => prev ? { ...prev, newsletter_opted_in: !next } : prev);
-      setError(e?.message || 'Could not update newsletter preference');
+      setError((e instanceof Error && e.message) || 'Could not update newsletter preference');
     }
   };
 

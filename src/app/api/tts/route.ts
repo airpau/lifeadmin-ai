@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
@@ -82,8 +83,8 @@ export async function POST(request: NextRequest) {
         'Cache-Control': 'private, max-age=3600',
       },
     });
-  } catch (err: any) {
-    console.error('[tts] ElevenLabs error:', err.message);
+  } catch (err) {
+    console.error('[tts] ElevenLabs error:', errorMessage(err));
     return NextResponse.json({ error: 'TTS service unavailable' }, { status: 500 });
   }
 }

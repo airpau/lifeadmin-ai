@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 const AWIN_ADVERTISER_ID = process.env.NEXT_PUBLIC_AWIN_ADVERTISER_ID || '125502';
@@ -20,8 +21,8 @@ export async function POST(request: NextRequest) {
     const res = await fetch(awinUrl);
     console.log(`[awin] Signup tracked: ref=${orderRef} awc=${awcRaw || 'none'} status=${res.status}`);
     return NextResponse.json({ ok: true, ref: decodeURIComponent(orderRef), awc: awcRaw || '' });
-  } catch (err: any) {
-    console.error('[awin] Signup tracking failed:', err.message);
+  } catch (err) {
+    console.error('[awin] Signup tracking failed:', errorMessage(err));
     return NextResponse.json({ ok: false });
   }
 }

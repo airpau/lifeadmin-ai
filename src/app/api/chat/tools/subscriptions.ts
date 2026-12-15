@@ -212,7 +212,7 @@ const updateSubscription: ChatTool = {
     const admin = getAdmin();
 
     // Build update payload with only provided fields
-    const updates: Record<string, any> = {};
+    const updates: Record<string, unknown> = {};
     if (args.category !== undefined) updates.category = args.category;
     if (args.amount !== undefined) updates.amount = args.amount;
     if (args.billing_cycle !== undefined) updates.billing_cycle = args.billing_cycle;
@@ -521,51 +521,7 @@ const recategoriseSubscription: ChatTool = {
       }
     }
 
-    // 2. Update Money Hub Bank Transactions and Overrides
-    const pattern = args.provider_name.toLowerCase().trim();
-    const corePattern = pattern
-      .replace(/^\d{4}\s+\d{2}[a-z]{3}\d{2}\s+/i, '')
-      .replace(/\s+(london|gb|uk|manchester|birmingham)\s*(gb|uk)?$/i, '')
-      .replace(/\s+fp\s+\d{2}\/\d{2}\/\d{2}.*$/i, '')
-      .trim();
-
-    await admin.from('money_hub_category_overrides').upsert({
-      user_id: userId,
-      merchant_pattern: corePattern || pattern,
-      user_category: args.new_category,
-    }, { onConflict: 'user_id,merchant_pattern' });
-
-    // Update historical bank_transactions matching this provider
-    const { data: matchingTxns } = await admin.from('bank_transactions')
-      .select('id, description, merchant_name')
-      .eq('user_id', userId);
-
-    let txnsUpdated = 0;
-    if (matchingTxns) {
-      for (const txn of matchingTxns) {
-        const merchantName = (txn.merchant_name || '').toLowerCase();
-        const desc = (txn.description || '').toLowerCase();
-        const txnCore = desc
-          .replace(/^\d{4}\s+\d{2}[a-z]{3}\d{2}\s+/i, '')
-          .replace(/\s+(london|gb|uk|manchester|birmingham)\s*(gb|uk)?$/i, '')
-          .replace(/\s+fp\s+\d{2}\/\d{2}\/\d{2}.*$/i, '')
-          .trim();
-
-        if (
-          merchantName === pattern || merchantName.includes(pattern) || desc.includes(pattern) ||
-          (corePattern.length > 3 && (txnCore.includes(corePattern) || txnCore.startsWith(corePattern)))
-        ) {
-          await admin.from('bank_transactions')
-            .update({ user_category: args.new_category })
-            .eq('id', txn.id);
-          txnsUpdated++;
-        }
-      }
-    }
-
-    if (subUpdated === 0 && txnsUpdated === 0) {
-      return { error: `No subscription or bank transactions found matching "${args.provider_name}".` };
-    }
+    if (subUpdated === 0) return { error: 'No matching subscription found.' };
 
     // Log the correction for future auto-categorisation improvement
     try {
@@ -575,81 +531,14 @@ const recategoriseSubscription: ChatTool = {
         correction_type: 'category',
         original_value: originalCategory,
         corrected_value: args.new_category,
-        merchant_pattern: corePattern || pattern,
+        merchant_pattern: args.provider_name.trim().toLowerCase(),
         context: `Recategorised "${args.provider_name}" from "${originalCategory}" to "${args.new_category}"`,
       });
     } catch { /* non-critical */ }
 
     return {
-      message: `Recategorised ${subUpdated} subscription(s) and ${txnsUpdated} transaction(s) to "${args.new_category}".`,
-      updated: results.length > 0 ? results : { updated_transactions: txnsUpdated, new_category: args.new_category },
-      dashboard_refresh: true,
-    };
-  },
-};
-
-/**
- * Recategorise bank transactions by keyword.
- * E.g. "categorise all Tesco transactions as groceries"
- */
-const recategoriseTransactions: ChatTool = {
-  name: 'recategorise_transactions',
-  description:
-    'Recategorise bank transactions matching a description keyword. Use when the user says "categorise Tesco as groceries" or "my Costa transactions should be food". Only updates the user_category field on the user\'s own transactions.',
-  input_schema: {
-    type: 'object' as const,
-    properties: {
-      keyword: {
-        type: 'string',
-        description: 'Description keyword to match transactions (e.g. "Tesco", "Costa")',
-      },
-      new_category: {
-        type: 'string',
-        description: 'The new category to assign',
-      },
-    },
-    required: ['keyword', 'new_category'],
-  },
-  handler: async (args: { keyword: string; new_category: string }, userId: string) => {
-    const admin = getAdmin();
-
-    // Count matching transactions
-    const { data: matches } = await admin
-      .from('bank_transactions')
-      .select('id')
-      .eq('user_id', userId)
-      .ilike('description', `%${args.keyword}%`);
-
-    if (!matches || matches.length === 0) {
-      return { error: `No transactions found matching "${args.keyword}".` };
-    }
-
-    // Update user_category for all matching transactions
-    const { error } = await admin
-      .from('bank_transactions')
-      .update({ user_category: args.new_category })
-      .eq('user_id', userId)
-      .ilike('description', `%${args.keyword}%`);
-
-    if (error) {
-      return { error: error.message };
-    }
-
-    // Log the correction for future auto-categorisation improvement
-    try {
-      await admin.from('chatbot_corrections').insert({
-        user_id: userId,
-        correction_type: 'category',
-        original_value: null,
-        corrected_value: args.new_category,
-        merchant_pattern: args.keyword.toLowerCase().trim(),
-        context: `Recategorised ${matches.length} transaction(s) matching "${args.keyword}" to "${args.new_category}"`,
-      });
-    } catch { /* non-critical */ }
-
-    return {
-      message: `Updated ${matches.length} transaction(s) matching "${args.keyword}" to category "${args.new_category}".`,
-      count: matches.length,
+      message: `Recategorised ${subUpdated} subscription(s) to "${args.new_category}".`,
+      updated: results,
       dashboard_refresh: true,
     };
   },
@@ -662,5 +551,4 @@ export const subscriptionTools: ChatTool[] = [
   createSubscription,
   dismissSubscription,
   recategoriseSubscription,
-  recategoriseTransactions,
 ];

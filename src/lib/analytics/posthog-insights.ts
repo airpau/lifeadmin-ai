@@ -45,7 +45,6 @@ export interface AnalyticsReport {
     dau: number;
     pageviews: number;
     signups: number;
-    bankConnected: number;
     disputesCreated: number;
     rageClicks: number;
   };
@@ -84,11 +83,21 @@ type Creds = NonNullable<ReturnType<typeof getReadCreds>>;
 // Low-level query helpers
 // ---------------------------------------------------------------------------
 
+interface Insight {
+  result?: {
+    name?: string;
+    count?: number;
+    aggregated_value?: number;
+    data?: number[];
+    breakdown_value?: string;
+  }[];
+}
+
 async function postInsight(
   creds: Creds,
   kind: 'trend' | 'funnel',
   body: Record<string, unknown>,
-): Promise<any | null> {
+): Promise<Insight | null> {
   try {
     const res = await fetch(
       `${creds.host}/api/projects/${creds.projectId}/insights/${kind}/`,
@@ -116,7 +125,7 @@ async function postInsight(
 }
 
 /** Pull a scalar total out of a trend insight `result[0]`. */
-function trendScalar(json: any): number {
+function trendScalar(json: Insight | null): number {
   const series = json?.result?.[0];
   if (!series) return 0;
   if (typeof series.aggregated_value === 'number') return series.aggregated_value;
@@ -127,10 +136,10 @@ function trendScalar(json: any): number {
   return 0;
 }
 
-function parseFunnel(json: any, labels: string[]): FunnelStats | null {
+function parseFunnel(json: Insight | null, labels: string[]): FunnelStats | null {
   const result = json?.result;
   if (!Array.isArray(result) || result.length === 0) return null;
-  const steps = result.map((r: any, i: number) => ({
+  const steps = result.map((r, i) => ({
     name: r?.name || labels[i] || `Step ${i + 1}`,
     count: Number(r?.count ?? 0),
   }));
@@ -240,7 +249,7 @@ async function fetchTopPages(
   const result = json?.result;
   if (!Array.isArray(result)) return [];
   return result
-    .map((s: any) => ({
+    .map(s => ({
       url: String(s?.breakdown_value ?? '(unknown)'),
       views:
         typeof s?.aggregated_value === 'number'
@@ -258,7 +267,7 @@ export async function getAnalyticsReport(): Promise<AnalyticsReport> {
   const empty: AnalyticsReport = {
     available: false,
     reason: 'POSTHOG_PERSONAL_API_KEY (or POSTHOG_API_KEY) not configured',
-    yesterday: { dau: 0, pageviews: 0, signups: 0, bankConnected: 0, disputesCreated: 0, rageClicks: 0 },
+    yesterday: { dau: 0, pageviews: 0, signups: 0, disputesCreated: 0, rageClicks: 0 },
     funnel7d: null,
     funnel30d: null,
     topPages: [],
@@ -273,7 +282,6 @@ export async function getAnalyticsReport(): Promise<AnalyticsReport> {
     dau,
     pageviews,
     signups,
-    bankConnected,
     disputesCreated,
     rageClicks,
     funnel7d,
@@ -284,7 +292,6 @@ export async function getAnalyticsReport(): Promise<AnalyticsReport> {
     fetchDailyEventTotal(creds, '$pageview', dateStr, 'dau'),
     fetchDailyEventTotal(creds, '$pageview', dateStr, 'total'),
     fetchDailyEventTotal(creds, 'user_signed_up', dateStr, 'total'),
-    fetchDailyEventTotal(creds, 'bank_connected', dateStr, 'total'),
     fetchDailyEventTotal(creds, 'dispute_created', dateStr, 'total'),
     fetchDailyEventTotal(creds, '$rageclick', dateStr, 'total'),
     fetchSignupFunnel(creds, '-7d'),
@@ -295,7 +302,7 @@ export async function getAnalyticsReport(): Promise<AnalyticsReport> {
 
   return {
     available: true,
-    yesterday: { dau, pageviews, signups, bankConnected, disputesCreated, rageClicks },
+    yesterday: { dau, pageviews, signups, disputesCreated, rageClicks },
     funnel7d,
     funnel30d,
     topPages,
@@ -313,7 +320,7 @@ export function formatAnalyticsReport(r: AnalyticsReport): string {
   lines.push('📊 *Web Analytics — yesterday*');
   lines.push(
     `Visitors: *${y.dau}* | Pageviews: *${y.pageviews}*\n` +
-      `Signups: *${y.signups}* | Banks connected: *${y.bankConnected}* | Disputes: *${y.disputesCreated}*` +
+      `Signups: *${y.signups}* | Disputes: *${y.disputesCreated}*` +
       (y.rageClicks > 0 ? `\n😡 Rage clicks: *${y.rageClicks}*` : ''),
   );
 

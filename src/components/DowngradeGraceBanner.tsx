@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, X } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
 import { type PlanTier } from '@/lib/tier-rank';
 import { tierDisplayName } from '@/lib/tier-utils';
 
@@ -14,7 +13,7 @@ import { tierDisplayName } from '@/lib/tier-utils';
  * customer.subscription.deleted, plan-downgrade.openDowngradeEvent()
  * snapshots how far over the new tier's caps the user is and starts a
  * 14-day clock. After the clock runs out the cron auto-archives the
- * over-cap connections (transactions retained — sync just stops).
+ * extra inboxes.
  *
  * This banner makes the clock visible so the user can either:
  *   - upgrade back to the previous tier and avoid auto-archive, or
@@ -78,7 +77,7 @@ export default function DowngradeGraceBanner() {
           — {grace.daysRemaining > 0 ? `${grace.daysRemaining} day${grace.daysRemaining === 1 ? '' : 's'} left` : 'grace period ending today'} to act
         </p>
         <p className="text-xs opacity-90">
-          We&apos;ll keep your <strong>oldest-connected</strong> banks/emails active and pause sync on the rest after <strong>{dateLabel}</strong>. Transaction history is preserved either way — only sync pauses. Upgrade back to {tierDisplayName(grace.fromTier)} to keep everything live, or pick which connections to keep manually.
+          We&apos;ll keep your <strong>oldest-connected</strong> inboxes active and pause sync on the rest after <strong>{dateLabel}</strong>. Upgrade back to {tierDisplayName(grace.fromTier)} to keep everything live, or pick which connections to keep manually.
         </p>
         <div className="flex items-center gap-3 mt-2">
           <Link
@@ -88,7 +87,7 @@ export default function DowngradeGraceBanner() {
             Upgrade to {tierDisplayName(grace.fromTier)}
           </Link>
           <Link
-            href="/dashboard/profile"
+            href="/dashboard/profile?tab=accounts"
             className="text-xs font-semibold underline-offset-2 hover:underline"
           >
             Manage connections

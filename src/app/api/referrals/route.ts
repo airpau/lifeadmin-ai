@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getReferralStats } from '@/lib/referrals';
@@ -13,7 +14,7 @@ export async function GET() {
 
     const stats = await getReferralStats(user.id);
     return NextResponse.json(stats);
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

@@ -32,6 +32,6 @@ export async function GET(request: NextRequest) {
   }
 
   const admin = getAdmin();
-  const result = await processActiveEvents(admin as any);
+  const result = await processActiveEvents(admin);
   return NextResponse.json({ ok: true, ...result });
 }

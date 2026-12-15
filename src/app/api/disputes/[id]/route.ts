@@ -110,8 +110,11 @@ export async function GET(
   // same entry_date (common when a user pastes a manual entry on the
   // same day other activity happened) appear in insert order — most
   // recently saved goes last.
-  if (dispute.correspondence) {
-    dispute.correspondence.sort((a: any, b: any) => {
+  const correspondence: Array<{
+      task_id: string | null; entry_date: string; created_at: string;
+    }> = dispute.correspondence ?? [];
+    if (correspondence.length) {
+    correspondence.sort((a, b) => {
       const da = new Date(a.entry_date).getTime() - new Date(b.entry_date).getTime();
       if (da !== 0) return da;
       return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
@@ -119,11 +122,11 @@ export async function GET(
   }
 
   // Fetch linked agent_runs for AI letters to get legal refs + success rate
-  const letterTaskIds = (dispute.correspondence || [])
-    .filter((c: any) => c.task_id)
-    .map((c: any) => c.task_id);
+  const letterTaskIds = correspondence
+    .filter((c) => c.task_id)
+    .map((c) => c.task_id);
 
-  let agentRuns: any[] = [];
+  let agentRuns: Array<{ task_id: string; output_data: Record<string, unknown> | null }> = [];
   if (letterTaskIds.length > 0) {
     const { data } = await supabase
       .from('agent_runs')
@@ -133,9 +136,9 @@ export async function GET(
   }
 
   // Attach agent run data to correspondence entries
-  const enrichedCorrespondence = (dispute.correspondence || []).map((c: any) => {
+  const enrichedCorrespondence = correspondence.map((c) => {
     if (c.task_id) {
-      const run = agentRuns.find((r: any) => r.task_id === c.task_id);
+      const run = agentRuns.find((r) => r.task_id === c.task_id);
       if (run?.output_data) {
         return {
           ...c,
@@ -408,7 +411,7 @@ export async function PATCH(
   }
 
   // Otherwise, general field update (existing behaviour)
-  const allowedFields: Record<string, any> = {};
+  const allowedFields: Record<string, unknown> = {};
   if (body.status) allowedFields.status = body.status;
   if (body.provider_name) allowedFields.provider_name = body.provider_name;
   if (body.desired_outcome !== undefined) allowedFields.desired_outcome = body.desired_outcome;

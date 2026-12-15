@@ -1,126 +1,86 @@
-'use client'
-// src/components/DataExportCard.tsx
-// One-shot CSV / Excel downloads for the user's full transaction history.
-// Sits alongside GoogleSheetsConnect — that card is for live sync, this card
-// is for users who just want a file.
-//
-// Usage:
-//   import DataExportCard from '@/components/DataExportCard'
-//   <DataExportCard />
+'use client';
 
-import { useState } from 'react'
+import { useState } from 'react';
+import { Download, Loader2, CalendarClock, Scale } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { createCsv, exportColumns } from '@/components/dashboard/csv';
 
-type Format = 'csv' | 'xlsx'
+const downloads = [
+  { dataset: 'subscriptions', title: 'Subscriptions', icon: CalendarClock, description: 'Bills, prices, payment dates and contract end dates.' },
+  { dataset: 'disputes', title: 'Disputes', icon: Scale, description: 'Providers, issues, case status and amounts recovered.' },
+] as const;
+
+type Dataset = keyof typeof exportColumns;
 
 export default function DataExportCard() {
-  const [downloading, setDownloading] = useState<Format | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<Dataset | null>(null);
+  const [message, setMessage] = useState('');
 
-  async function handleDownload(format: Format) {
-    setDownloading(format)
-    setError(null)
+  async function download(dataset: Dataset) {
+    if (busy) return;
+    setBusy(dataset);
+    setMessage('');
     try {
-      const res = await fetch(`/api/export/${format}`, { method: 'GET' })
-      if (!res.ok) {
-        const body = await res.text().catch(() => '')
-        throw new Error(body || `Export failed (${res.status})`)
+      const supabase = createClient();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Sign in required');
+      const columns = exportColumns[dataset];
+      const rows: Record<string, unknown>[] = [];
+      // Keep each request below the default database row limit. Keyset paging
+      // avoids skipping rows if an earlier record is removed during the export.
+      let cursor: string | undefined;
+      for (;;) {
+        const query = supabase.from(dataset).select('id,' + Object.keys(columns).join(','))
+          .eq('user_id', user.id).order('id').limit(500);
+        if (cursor) query.gt('id', cursor);
+        const { data, error } = await query;
+        if (error || !data) throw new Error('Could not load records');
+        if (!data.length) break;
+        const batch = data as unknown as Array<Record<string, unknown> & { id: string }>;
+        rows.push(...batch);
+        cursor = batch[batch.length - 1].id;
+        if (batch.length < 500) break;
       }
-
-      const blob = await res.blob()
-      const url = window.URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-
-      // Prefer the filename the server suggested.
-      const disposition = res.headers.get('content-disposition') ?? ''
-      const match = disposition.match(/filename="?([^"]+)"?/i)
-      a.download = match?.[1] ?? `paybacker-transactions.${format}`
-
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      window.URL.revokeObjectURL(url)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Download failed'
-      setError(msg)
+      if (!rows.length) {
+        setMessage('You have no ' + dataset + ' to download yet.');
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([createCsv(columns, rows)], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'paybacker-' + dataset + '-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      setMessage('Prepared ' + rows.length + ' ' + (rows.length === 1 ? 'record' : 'records') + ' for download.');
+    } catch {
+      setMessage('Couldn’t download your ' + dataset + '. Please try again.');
     } finally {
-      setDownloading(null)
+      setBusy(null);
     }
   }
 
   return (
-    <div className="rounded-xl border border-gray-100 bg-white p-5 shadow-sm">
-      <div className="flex items-center gap-3 mb-3">
-        <div className="w-9 h-9 rounded-lg bg-blue-50 flex items-center justify-center flex-shrink-0">
-          {/* Download icon */}
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2E75B6" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" y1="15" x2="12" y2="3" />
-          </svg>
-        </div>
-        <div>
-          <h3 className="font-semibold text-gray-900 text-sm">Download your data</h3>
-          <p className="text-xs text-gray-500">
-            Grab every transaction as a file — no sync, no setup.
-          </p>
-        </div>
+    <>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {downloads.map(({ dataset, title, icon: Icon, description }) => (
+          <section key={dataset} className="flex flex-col rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <span className="mb-4 grid size-10 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
+              <Icon className="size-5" aria-hidden />
+            </span>
+            <h2 className="font-semibold text-slate-900">{title}</h2>
+            <p className="mt-1 mb-5 flex-1 text-sm leading-relaxed text-slate-600">{description}</p>
+            <button type="button" onClick={() => download(dataset)} disabled={!!busy}
+              aria-label={'Download ' + dataset + ' CSV'}
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60">
+              {busy === dataset ? <><Loader2 className="size-4 animate-spin" aria-hidden /> Preparing…</>
+                : <><Download className="size-4" aria-hidden /> Download CSV</>}
+            </button>
+          </section>
+        ))}
       </div>
-
-      <ul className="text-xs text-gray-500 space-y-1 pl-1 mb-3">
-        <li className="flex items-center gap-2">
-          <span className="text-green-500">✓</span> Full history across every connected bank
-        </li>
-        <li className="flex items-center gap-2">
-          <span className="text-green-500">✓</span> Matches the Google Sheets column layout
-        </li>
-        <li className="flex items-center gap-2">
-          <span className="text-green-500">✓</span> Excel version includes a separate tab per account
-        </li>
-      </ul>
-
-      <div className="flex gap-2">
-        <button
-          onClick={() => handleDownload('csv')}
-          disabled={downloading !== null}
-          className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 transition-colors rounded-lg py-2.5 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          {downloading === 'csv' ? (
-            <>
-              <svg className="animate-spin h-4 w-4 text-gray-500" viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeDasharray="42" strokeDashoffset="0" />
-              </svg>
-              Preparing…
-            </>
-          ) : (
-            <>Download CSV</>
-          )}
-        </button>
-        <button
-          onClick={() => handleDownload('xlsx')}
-          disabled={downloading !== null}
-          className="flex-1 inline-flex items-center justify-center gap-2 text-sm font-medium text-slate-900 bg-[#0F7B6C] hover:bg-[#0b6357] transition-colors rounded-lg py-2.5 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-        >
-          {downloading === 'xlsx' ? (
-            <>
-              <svg className="animate-spin h-4 w-4 text-slate-900" viewBox="0 0 24 24" fill="none">
-                <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeDasharray="42" strokeDashoffset="0" />
-              </svg>
-              Preparing…
-            </>
-          ) : (
-            <>Download Excel (.xlsx)</>
-          )}
-        </button>
-      </div>
-
-      {error && (
-        <p className="text-xs text-red-600 mt-3">{error}</p>
-      )}
-
-      <p className="text-[11px] text-gray-400 text-center mt-3">
-        Large accounts may take a few seconds to build the file.
-      </p>
-    </div>
-  )
+      <p role="status" className="mt-3 text-sm text-slate-700">{message}</p>
+    </>
+  );
 }

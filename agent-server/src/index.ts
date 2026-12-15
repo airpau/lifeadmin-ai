@@ -23,7 +23,7 @@ app.listen(config.PORT, () => {
   console.log('');
 
   // List all agents and their schedules
-  for (const [role, agent] of Object.entries(agentRegistry)) {
+  for (const agent of Object.values(agentRegistry)) {
     console.log(`  ${agent.name.padEnd(30)} ${agent.schedule.padEnd(20)} ${agent.model}`);
   }
   console.log('');

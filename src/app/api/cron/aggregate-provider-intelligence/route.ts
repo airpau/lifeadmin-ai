@@ -140,9 +140,6 @@ export async function GET(request: NextRequest) {
     const monthlyCosts = rows
       .map(r => parseFloat(String(r.monthly_cost)))
       .filter(n => !isNaN(n) && n > 0);
-    const annualCosts = rows
-      .map(r => parseFloat(String(r.annual_cost)))
-      .filter(n => !isNaN(n) && n > 0);
     const avgMonthly = monthlyCosts.length > 0
       ? monthlyCosts.reduce((a, b) => a + b, 0) / monthlyCosts.length
       : null;

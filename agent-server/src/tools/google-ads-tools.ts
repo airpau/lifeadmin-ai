@@ -1,11 +1,5 @@
-import { config } from '../config';
-
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
+import { defineTool, type ToolDef } from './definition';
+import { record, records } from '../lib/json';
 
 const CUSTOMER_ID = (process.env.GOOGLE_ADS_CUSTOMER_ID || '').replace(/-/g, '');
 const DEVELOPER_TOKEN = process.env.GOOGLE_ADS_DEVELOPER_TOKEN || '';
@@ -24,14 +18,15 @@ async function getAccessToken(): Promise<string> {
       grant_type: 'refresh_token',
     }),
   });
-  const data: any = await res.json();
+  const data = record(await res.json());
   if (data.error) throw new Error(`OAuth error: ${data.error_description || data.error}`);
+  if (typeof data.access_token !== 'string') throw new Error('OAuth error: No access token returned');
   return data.access_token;
 }
 
-async function googleAdsQuery(query: string): Promise<any> {
+async function googleAdsQuery(query: string) {
   if (!DEVELOPER_TOKEN || !REFRESH_TOKEN || !CUSTOMER_ID) {
-    return { error: 'Google Ads API not configured. Missing developer token, refresh token, or customer ID.' };
+    return 'Google Ads API not configured. Missing developer token, refresh token, or customer ID.';
   }
 
   const accessToken = await getAccessToken();
@@ -49,14 +44,27 @@ async function googleAdsQuery(query: string): Promise<any> {
     }
   );
 
-  const data: any = await res.json();
-  if (data.error) {
-    return { error: `Google Ads API error: ${data.error.message || JSON.stringify(data.error)}` };
+  const data = await res.json();
+  const error = record(data).error;
+  if (error) {
+    return `Google Ads API error: ${record(error).message || JSON.stringify(error)}`;
   }
-  return data;
+
+  const firstBatch = records(data)[0];
+  return records(firstBatch?.results).map(row => {
+    const criterion = record(row.adGroupCriterion);
+    return {
+      campaign: record(row.campaign),
+      campaignBudget: record(row.campaignBudget),
+      adGroup: record(row.adGroup),
+      adGroupCriterion: { status: criterion.status, keyword: record(criterion.keyword) },
+      searchTermView: record(row.searchTermView),
+      metrics: record(row.metrics),
+    };
+  });
 }
 
-const getCampaigns: ToolDef = {
+const getCampaigns = defineTool({
   name: 'google_ads_get_campaigns',
   description: 'Get all Google Ads campaigns with their status, budget, and performance metrics. Use this to check what campaigns are running and how they are performing.',
   schema: {
@@ -85,27 +93,27 @@ const getCampaigns: ToolDef = {
       ORDER BY metrics.cost_micros DESC
     `);
 
-    if (data.error) return data.error;
+    if (typeof data === 'string') return data;
 
-    const results = (data[0]?.results || []).map((r: any) => ({
+    const results = data.map(r => ({
       name: r.campaign?.name,
       status: r.campaign?.status,
       type: r.campaign?.advertisingChannelType,
-      dailyBudget: r.campaignBudget?.amountMicros ? `GBP ${(r.campaignBudget.amountMicros / 1000000).toFixed(2)}` : 'unknown',
+      dailyBudget: r.campaignBudget?.amountMicros ? `GBP ${(Number(r.campaignBudget.amountMicros) / 1000000).toFixed(2)}` : 'unknown',
       impressions: r.metrics?.impressions,
       clicks: r.metrics?.clicks,
-      cost: r.metrics?.costMicros ? `GBP ${(r.metrics.costMicros / 1000000).toFixed(2)}` : 'GBP 0',
+      cost: r.metrics?.costMicros ? `GBP ${(Number(r.metrics.costMicros) / 1000000).toFixed(2)}` : 'GBP 0',
       conversions: r.metrics?.conversions,
-      ctr: r.metrics?.ctr ? `${(r.metrics.ctr * 100).toFixed(2)}%` : '0%',
-      avgCpc: r.metrics?.averageCpc ? `GBP ${(r.metrics.averageCpc / 1000000).toFixed(2)}` : 'unknown',
+      ctr: r.metrics?.ctr ? `${(Number(r.metrics.ctr) * 100).toFixed(2)}%` : '0%',
+      avgCpc: r.metrics?.averageCpc ? `GBP ${(Number(r.metrics.averageCpc) / 1000000).toFixed(2)}` : 'unknown',
     }));
 
     if (results.length === 0) return 'No campaigns found.';
     return JSON.stringify(results, null, 2);
   },
-};
+});
 
-const getAdGroups: ToolDef = {
+const getAdGroups = defineTool({
   name: 'google_ads_get_ad_groups',
   description: 'Get ad groups and their performance for a specific campaign or all campaigns.',
   schema: {
@@ -137,25 +145,25 @@ const getAdGroups: ToolDef = {
     query += ' ORDER BY metrics.cost_micros DESC';
 
     const data = await googleAdsQuery(query);
-    if (data.error) return data.error;
+    if (typeof data === 'string') return data;
 
-    const results = (data[0]?.results || []).map((r: any) => ({
+    const results = data.map(r => ({
       campaign: r.campaign?.name,
       adGroup: r.adGroup?.name,
       status: r.adGroup?.status,
       impressions: r.metrics?.impressions,
       clicks: r.metrics?.clicks,
-      cost: r.metrics?.costMicros ? `GBP ${(r.metrics.costMicros / 1000000).toFixed(2)}` : 'GBP 0',
+      cost: r.metrics?.costMicros ? `GBP ${(Number(r.metrics.costMicros) / 1000000).toFixed(2)}` : 'GBP 0',
       conversions: r.metrics?.conversions,
-      ctr: r.metrics?.ctr ? `${(r.metrics.ctr * 100).toFixed(2)}%` : '0%',
+      ctr: r.metrics?.ctr ? `${(Number(r.metrics.ctr) * 100).toFixed(2)}%` : '0%',
     }));
 
     if (results.length === 0) return 'No ad groups found.';
     return JSON.stringify(results, null, 2);
   },
-};
+});
 
-const getKeywords: ToolDef = {
+const getKeywords = defineTool({
   name: 'google_ads_get_keywords',
   description: 'Get keyword performance data. See which search terms are driving clicks and conversions.',
   schema: {
@@ -189,9 +197,9 @@ const getKeywords: ToolDef = {
     query += ' ORDER BY metrics.clicks DESC LIMIT 50';
 
     const data = await googleAdsQuery(query);
-    if (data.error) return data.error;
+    if (typeof data === 'string') return data;
 
-    const results = (data[0]?.results || []).map((r: any) => ({
+    const results = data.map(r => ({
       campaign: r.campaign?.name,
       adGroup: r.adGroup?.name,
       keyword: r.adGroupCriterion?.keyword?.text,
@@ -199,18 +207,18 @@ const getKeywords: ToolDef = {
       status: r.adGroupCriterion?.status,
       impressions: r.metrics?.impressions,
       clicks: r.metrics?.clicks,
-      cost: r.metrics?.costMicros ? `GBP ${(r.metrics.costMicros / 1000000).toFixed(2)}` : 'GBP 0',
+      cost: r.metrics?.costMicros ? `GBP ${(Number(r.metrics.costMicros) / 1000000).toFixed(2)}` : 'GBP 0',
       conversions: r.metrics?.conversions,
-      ctr: r.metrics?.ctr ? `${(r.metrics.ctr * 100).toFixed(2)}%` : '0%',
-      avgCpc: r.metrics?.averageCpc ? `GBP ${(r.metrics.averageCpc / 1000000).toFixed(2)}` : 'unknown',
+      ctr: r.metrics?.ctr ? `${(Number(r.metrics.ctr) * 100).toFixed(2)}%` : '0%',
+      avgCpc: r.metrics?.averageCpc ? `GBP ${(Number(r.metrics.averageCpc) / 1000000).toFixed(2)}` : 'unknown',
     }));
 
     if (results.length === 0) return 'No keywords found.';
     return JSON.stringify(results, null, 2);
   },
-};
+});
 
-const getSearchTerms: ToolDef = {
+const getSearchTerms = defineTool({
   name: 'google_ads_get_search_terms',
   description: 'Get actual search terms that triggered your ads. Shows what people are searching for when they find your ads.',
   schema: {
@@ -235,23 +243,23 @@ const getSearchTerms: ToolDef = {
       LIMIT 30
     `);
 
-    if (data.error) return data.error;
+    if (typeof data === 'string') return data;
 
-    const results = (data[0]?.results || []).map((r: any) => ({
+    const results = data.map(r => ({
       campaign: r.campaign?.name,
       searchTerm: r.searchTermView?.searchTerm,
       impressions: r.metrics?.impressions,
       clicks: r.metrics?.clicks,
-      cost: r.metrics?.costMicros ? `GBP ${(r.metrics.costMicros / 1000000).toFixed(2)}` : 'GBP 0',
+      cost: r.metrics?.costMicros ? `GBP ${(Number(r.metrics.costMicros) / 1000000).toFixed(2)}` : 'GBP 0',
       conversions: r.metrics?.conversions,
     }));
 
     if (results.length === 0) return 'No search terms found.';
     return JSON.stringify(results, null, 2);
   },
-};
+});
 
-const getAccountOverview: ToolDef = {
+const getAccountOverview = defineTool({
   name: 'google_ads_account_overview',
   description: 'Get a high-level overview of the Google Ads account: total spend, clicks, impressions, conversions, and cost per conversion.',
   schema: {
@@ -275,21 +283,21 @@ const getAccountOverview: ToolDef = {
       WHERE segments.date DURING LAST_${days}_DAYS
     `);
 
-    if (data.error) return data.error;
+    if (typeof data === 'string') return data;
 
-    const r = data[0]?.results?.[0];
+    const r = data[0];
     if (!r) return 'No data found for this period.';
 
     return `Google Ads Account Overview (last ${days} days):
 - Impressions: ${r.metrics?.impressions || 0}
 - Clicks: ${r.metrics?.clicks || 0}
-- Cost: GBP ${r.metrics?.costMicros ? (r.metrics.costMicros / 1000000).toFixed(2) : '0.00'}
+- Cost: GBP ${r.metrics?.costMicros ? (Number(r.metrics.costMicros) / 1000000).toFixed(2) : '0.00'}
 - Conversions: ${r.metrics?.conversions || 0}
-- CTR: ${r.metrics?.ctr ? (r.metrics.ctr * 100).toFixed(2) : '0'}%
-- Avg CPC: GBP ${r.metrics?.averageCpc ? (r.metrics.averageCpc / 1000000).toFixed(2) : '0.00'}
-- Cost per conversion: GBP ${r.metrics?.costPerConversion ? (r.metrics.costPerConversion / 1000000).toFixed(2) : 'N/A'}`;
+- CTR: ${r.metrics?.ctr ? (Number(r.metrics.ctr) * 100).toFixed(2) : '0'}%
+- Avg CPC: GBP ${r.metrics?.averageCpc ? (Number(r.metrics.averageCpc) / 1000000).toFixed(2) : '0.00'}
+- Cost per conversion: GBP ${r.metrics?.costPerConversion ? (Number(r.metrics.costPerConversion) / 1000000).toFixed(2) : 'N/A'}`;
   },
-};
+});
 
 export const googleAdsTools: ToolDef[] = [
   getAccountOverview,

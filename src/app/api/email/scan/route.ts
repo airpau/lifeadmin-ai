@@ -1,5 +1,6 @@
+import { errorMessage } from '@/lib/error-message';
+import { toFindingRow } from '@/lib/email/scan-persistence';
 import { NextRequest, NextResponse } from 'next/server';
-import { toMoneyHubAlertRow } from '@/lib/email/scan-persistence';
 
 // Matches /api/gmail/scan and /api/outlook/scan, which this route proxies
 // to for OAuth connections (Vercel Pro limit, as other routes use).
@@ -127,8 +128,8 @@ export async function POST(req: NextRequest) {
     let password: string;
     try {
       password = decryptPassword(conn.imap_password_encrypted);
-    } catch (err: any) {
-      console.error('[email/scan] Decryption error:', err.message);
+    } catch (err) {
+      console.error('[email/scan] Decryption error:', errorMessage(err));
       return NextResponse.json({ error: 'Failed to decrypt credentials' }, { status: 500 });
     }
 
@@ -235,7 +236,7 @@ CRITICAL: The sender email address and subject line are your primary signals. Ev
 - Any email mentioning "price increase", "new prices", "tariff change" = dispute opportunity
 - Any email mentioning "renewal", "renewing", "contract end" = switching opportunity
 - Any email from insurance companies = renewal comparison opportunity
-- Any email from banks, loan companies, credit cards = track balances and suggest better rates
+- Lender or credit card messages = flag announced rate changes and renewal deadlines
 - Any email from councils = council tax band challenge opportunity
 - Any email from HMRC = potential tax rebate opportunity
 
@@ -326,17 +327,17 @@ IMPORTANT:
         .eq('user_id', user.id)
         .eq('type', 'opportunity');
 
-      const existingTitles = new Set((existing || []).map((t: any) => t.title));
+      const existingTitles = new Set((existing || []).map((t) => t.title));
 
       // Separate opportunities by type
-      const newSubs = opportunities.filter((o: any) => !existingTitles.has(o.title) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
-      const newAlerts = opportunities.filter((o: any) => !existingTitles.has(o.title) && (o.type !== 'subscription' && o.type !== 'forgotten_subscription'));
+      const newSubs = opportunities.filter((o) => !existingTitles.has(o.title) && (o.type === 'subscription' || o.type === 'forgotten_subscription'));
+      const newAlerts = opportunities.filter((o) => !existingTitles.has(o.title) && (o.type !== 'subscription' && o.type !== 'forgotten_subscription'));
       const newOpportunities = [...newSubs, ...newAlerts];
 
       if (newOpportunities.length > 0) {
         // Log to tasks (audit trail for scanner)
         await admin.from('tasks').insert(
-          newOpportunities.map((o: any) => ({
+          newOpportunities.map((o) => ({
             user_id: user.id,
             type: 'opportunity',
             title: o.title,
@@ -350,7 +351,7 @@ IMPORTANT:
         // Populate Subscriptions
         if (newSubs.length > 0) {
           await admin.from('subscriptions').insert(
-            newSubs.map((o: any) => ({
+            newSubs.map((o) => ({
               user_id: user.id,
               provider_name: o.provider || 'Unknown',
               amount: o.amount || o.paymentAmount || 0,
@@ -365,64 +366,20 @@ IMPORTANT:
           ).then(({ error: e }) => { if (e) console.error('[email/scan] subscriptions insert error:', e.message); });
         }
 
-        // Populate Deals / Alerts
-        if (newAlerts.length > 0) {
-          // The column is `alert_type`, not `type`, and it is NOT NULL.
-          // Every insert on this path violated the constraint and was
-          // swallowed by the .then() below, so Money Hub alerts from
-          // Outlook and IMAP scans have never landed. Mapped through
-          // toMoneyHubAlertRow so the CHECK constraint is respected too.
-          const alertRows = newAlerts
-            .map((o: any) => toMoneyHubAlertRow(o, user.id))
-            .filter((r): r is Record<string, unknown> => r !== null);
-          if (alertRows.length > 0) {
-          await admin.from('money_hub_alerts').insert(alertRows)
-          .then(({ error: e }) => { if (e) console.error('[email/scan] money_hub_alerts insert error:', e.message); });
-          }
-        }
-
-        // The dashboard's "Email scanner" card reads from
-        // `email_scan_findings` (status in [new, reviewing]). Gmail
-        // writes there; IMAP previously did not, so non-Gmail scans
-        // produced findings the user never saw. Mirror Gmail's insert
-        // here — filtered to the CHECK-constraint type allowlist.
-        const FINDING_TYPES = new Set([
-          'subscription', 'bill', 'contract', 'dispute_response',
-          'cancellation_confirmation', 'price_increase', 'refund_opportunity',
-          'flight_delay', 'debt_dispute', 'tax_rebate', 'renewal',
-          'forgotten_subscription', 'upcoming_payment', 'deal_expiry',
-          'bank_gap',
-        ]);
-        const findings = newOpportunities.filter((o: any) => FINDING_TYPES.has(o.type));
+        const sessionId = `scan_${Date.now()}`;
+        const findings = newOpportunities
+          .map(o => toFindingRow(o, user.id, sessionId, 'imap'))
+          .filter(row => row !== null);
         if (findings.length > 0) {
-          await admin.from('email_scan_findings').insert(
-            findings.map((o: any) => ({
-              user_id: user.id,
-              finding_type: o.type,
-              provider: o.provider || 'Unknown',
-              email_id: o.emailId || null,
-              title: o.title,
-              description: o.description || null,
-              amount: o.amount || o.paymentAmount || null,
-              due_date: o.nextPaymentDate || null,
-              contract_end_date: o.contractEndDate || null,
-              previous_amount: o.previousAmount || null,
-              price_change_date: o.priceChangeDate || null,
-              payment_frequency: o.paymentFrequency || null,
-              confidence: o.confidence || 70,
-              urgency: o.urgency || 'routine',
-              status: 'new',
-              source: 'imap',
-              metadata: o,
-            }))
-          ).then(({ error: e }) => { if (e) console.error('[email/scan] email_scan_findings insert:', e.message); });
+          const { error } = await admin.from('email_scan_findings').insert(findings);
+          if (error) console.error('[email/scan] email_scan_findings insert:', error.message);
         }
       }
 
       // Also save to scanned_receipts for the Scanner UI
       const receiptDate = new Date().toISOString().split('T')[0];
       await admin.from('scanned_receipts').insert(
-        newOpportunities.map((o: any) => ({
+        newOpportunities.map((o) => ({
           user_id: user.id,
           provider_name: o.provider || 'Unknown',
           receipt_type: o.category || o.type || 'other',
@@ -458,10 +415,10 @@ IMPORTANT:
       },
       scanWindowNotice: buildScanWindowNotice(scanWindow, opportunities.length),
     });
-  } catch (err: any) {
-    console.error('[email/scan] Error:', err.message);
+  } catch (err) {
+    console.error('[email/scan] Error:', errorMessage(err));
     return NextResponse.json({
-      error: err.message || 'Scan failed',
+      error: errorMessage(err, '') || 'Scan failed',
       opportunities: [],
       emailsFound: 0,
       emailsScanned: 0,

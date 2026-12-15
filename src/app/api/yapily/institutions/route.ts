@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextResponse } from 'next/server';
 import { getInstitutions } from '@/lib/yapily';
 
@@ -18,6 +19,7 @@ const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
  * Cached in-memory for 24 hours with Cache-Control headers.
  */
 export async function GET() {
+  if (isRetiredApi('/api/yapily/institutions')) return retiredResponse();
   const now = Date.now();
 
   // Serve from in-memory cache if fresh

@@ -11,11 +11,12 @@
  * default "Everything" Space and can rename it but can't add more.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft, Loader2, Plus, Trash2, Check, Sparkles, Briefcase,
-  Users as UsersIcon, PiggyBank, Home, Globe, CircleDot, X, Star, Info,
+  ArrowLeft, Loader2, Plus, Trash2, Check, Sparkles,
+  X, Star, Info,
 } from 'lucide-react';
 import UpgradeLock from '@/components/UpgradeLock';
 import { isAtLeastPro, type PlanTier } from '@/lib/tier-rank';
@@ -71,8 +72,8 @@ export default function SpacesSettingsPage() {
       setSpaces(d.spaces ?? []);
       setConnections(d.connections ?? []);
       setPreferredSpaceId(d.preferred_space_id ?? null);
-    } catch (e: any) {
-      setError(e.message || 'Failed to load');
+    } catch (e) {
+      setError(errorMessage(e, 'Failed to load'));
     } finally {
       setLoading(false);
     }
@@ -390,7 +391,7 @@ export default function SpacesSettingsPage() {
                 {orphans.length} account{orphans.length === 1 ? '' : 's'} not in any custom Space
               </p>
               <p className="text-sm text-blue-800 mb-2">
-                These accounts show up in <strong>Everything</strong> but not in Personal, Business or any Space you\'ve created. Their transactions won\'t match if you add the Space totals yourself.
+                These accounts show up in <strong>Everything</strong> but not in Personal, Business or any Space you&apos;ve created. Their transactions won&apos;t match if you add the Space totals yourself.
               </p>
               <ul className="text-xs text-blue-800 space-y-0.5">
                 {orphans.map((o, i) => (

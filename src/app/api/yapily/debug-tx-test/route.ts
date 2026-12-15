@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/encrypt';
@@ -29,6 +30,7 @@ export const maxDuration = 60;
  * it does count toward the daily API ceiling.
  */
 export async function GET(request: NextRequest) {
+  if (isRetiredApi('/api/yapily/debug-tx-test')) return retiredResponse();
   const auth = request.headers.get('authorization');
   if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

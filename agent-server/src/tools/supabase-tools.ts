@@ -1,3 +1,4 @@
+import { defineTool, type ToolDef } from './definition';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { config } from '../config';
 
@@ -7,16 +8,7 @@ function getSupabase() {
   return _supabase;
 }
 
-const BLOCKED_SQL = /\b(DROP|DELETE|TRUNCATE|ALTER|INSERT|UPDATE|CREATE|GRANT|REVOKE)\b/i;
-
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
-
-const queryTable: ToolDef = {
+const queryTable = defineTool({
   name: 'query_table',
   description: 'Query rows from a Supabase table with optional filters, ordering, and limits.',
   schema: {
@@ -35,7 +27,7 @@ const queryTable: ToolDef = {
   },
   handler: async (args) => {
     const sb = getSupabase();
-    let q: any = sb.from(args.table).select(args.select || '*');
+    let q = sb.from(args.table).select(args.select || '*');
     for (const f of args.filters || []) {
       if (f.operator === 'eq') q = q.eq(f.column, f.value);
       else if (f.operator === 'neq') q = q.neq(f.column, f.value);
@@ -43,20 +35,23 @@ const queryTable: ToolDef = {
       else if (f.operator === 'gte') q = q.gte(f.column, f.value);
       else if (f.operator === 'lt') q = q.lt(f.column, f.value);
       else if (f.operator === 'lte') q = q.lte(f.column, f.value);
-      else if (f.operator === 'like') q = q.like(f.column, f.value);
-      else if (f.operator === 'ilike') q = q.ilike(f.column, f.value);
+      else if (f.operator === 'like') q = q.like(f.column, String(f.value));
+      else if (f.operator === 'ilike') q = q.ilike(f.column, String(f.value));
       else if (f.operator === 'is') q = q.is(f.column, f.value);
-      else if (f.operator === 'in') q = q.in(f.column, f.value);
+      else if (f.operator === 'in') {
+        if (!Array.isArray(f.value)) return 'Error: The in filter requires a list of values.';
+        q = q.in(f.column, f.value);
+      }
     }
-    if (args.order) q = q.order(args.order.column, { ascending: args.order.ascending ?? false });
+    if (args.order?.column) q = q.order(args.order.column, { ascending: args.order.ascending ?? false });
     q = q.limit(args.limit || 50);
     const { data, error } = await q;
     if (error) return `Error: ${error.message}`;
     return JSON.stringify(data, null, 2);
   },
-};
+});
 
-const countRows: ToolDef = {
+const countRows = defineTool({
   name: 'count_rows',
   description: 'Count rows in a table matching filters.',
   schema: {
@@ -69,7 +64,7 @@ const countRows: ToolDef = {
   },
   handler: async (args) => {
     const sb = getSupabase();
-    let q: any = sb.from(args.table).select('*', { count: 'exact', head: true });
+    let q = sb.from(args.table).select('*', { count: 'exact', head: true });
     for (const f of args.filters || []) {
       if (f.operator === 'eq') q = q.eq(f.column, f.value);
       else if (f.operator === 'gte') q = q.gte(f.column, f.value);
@@ -79,9 +74,9 @@ const countRows: ToolDef = {
     if (error) return `Error: ${error.message}`;
     return `Count: ${count}`;
   },
-};
+});
 
-const insertRow: ToolDef = {
+const insertRow = defineTool({
   name: 'insert_row',
   description: 'Insert a row into a table. Only available for tables the agent has write access to.',
   schema: {
@@ -98,9 +93,9 @@ const insertRow: ToolDef = {
     if (error) return `Error: ${error.message}`;
     return `Inserted: ${JSON.stringify(data)}`;
   },
-};
+});
 
-const updateRow: ToolDef = {
+const updateRow = defineTool({
   name: 'update_row',
   description: 'Update rows matching filters. At least one filter required.',
   schema: {
@@ -114,7 +109,7 @@ const updateRow: ToolDef = {
   },
   handler: async (args) => {
     const sb = getSupabase();
-    let q: any = sb.from(args.table).update(args.data);
+    let q = sb.from(args.table).update(args.data);
     for (const f of args.filters) {
       if (f.operator === 'eq') q = q.eq(f.column, f.value);
     }
@@ -122,7 +117,7 @@ const updateRow: ToolDef = {
     if (error) return `Error: ${error.message}`;
     return `Updated ${(data || []).length} rows`;
   },
-};
+});
 
 export const supabaseTools: ToolDef[] = [queryTable, countRows, insertRow, updateRow];
 export const supabaseReadOnlyTools: ToolDef[] = [queryTable, countRows];

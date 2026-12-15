@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const maxDuration = 120;
@@ -36,7 +37,7 @@ export async function POST(request: NextRequest) {
     
     const result = await res.json();
     return NextResponse.json({ ok: true, forwardedToAgent: true, result });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

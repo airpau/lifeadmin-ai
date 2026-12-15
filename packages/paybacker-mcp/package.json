@@ -1,7 +1,7 @@
 {
   "name": "@paybacker/mcp",
   "version": "0.4.0",
-  "description": "Paybacker MCP server — let Claude Desktop read your accounts, transactions, subscriptions, budgets and net worth from paybacker.co.uk",
+  "description": "Paybacker MCP server — let Claude Desktop read your subscriptions, disputes, documents and email findings from paybacker.co.uk",
   "license": "MIT",
   "author": "Paybacker LTD <hello@paybacker.co.uk>",
   "homepage": "https://paybacker.co.uk",
@@ -19,7 +19,7 @@
     "claude",
     "paybacker",
     "personal-finance",
-    "open-banking"
+    "subscriptions"
   ],
   "type": "module",
   "main": "dist/server.js",

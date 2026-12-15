@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * Channel-agnostic Pocket Agent alert dispatcher.
  *
@@ -22,11 +23,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { isWithinSessionWindow } from '@/lib/whatsapp/session-window';
 
-// Loose typing — the cron passes a Supabase client with a different
-// generic instantiation than this lib's createClient inference would
-// produce. We only call .from() so the loose shape is fine.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type AdminClient = any;
+type AdminClient = SupabaseClient;
 
 export type AlertType =
   | 'price_increase'
@@ -219,6 +216,9 @@ export async function dispatchPocketAgentAlert(args: {
   whatsappVars?: Record<string, string | number>;
 }): Promise<DispatchResult> {
   const { session, alertType, detectedIssueId, telegram, whatsappVars } = args;
+  if (alertType === 'budget_overrun' || alertType === 'unusual_charge') {
+    return { ok: false, channel: session.channel, error: 'Alert unavailable' };
+  }
 
   if (session.channel === 'telegram') {
     if (!telegram) {
@@ -643,26 +643,12 @@ function buildInWindowAlertText(
       const when = date ? `on ${date}` : days ? `in ${days} days` : 'soon';
       return `Heads up — ${merchant} renews ${when} for £${amount}. Reply CANCEL if you want to stop it, or KEEP to leave it running.`;
     }
-    case 'unusual_charge': {
-      const merchant = v('merchant') ?? 'a merchant';
-      const amount = v('amount') ?? v('current_amount') ?? '?';
-      const date = v('date');
-      return `Unusual charge spotted: £${amount} from ${merchant}${date ? ` on ${date}` : ''}. Reply DISPUTE to challenge it or EXPLAIN if you know what it is.`;
-    }
     case 'money_recovered': {
       const amount = v('amount_recovered') ?? v('amount') ?? '?';
       const supplier = v('supplier') ?? v('merchant') ?? 'a supplier';
       const total = v('total_recovered') ?? v('lifetime_total');
       const totalLine = total ? ` Your total recovered with Paybacker is now £${total}.` : '';
       return `Great news — £${amount} recovered from ${supplier}!${totalLine} Reply DISPUTES to see all your cases.`;
-    }
-    case 'budget_overrun': {
-      const pct = v('pct_used') ?? v('percent_used') ?? '?';
-      const category = v('category') ?? 'category';
-      const spent = v('spent') ?? '?';
-      const limit = v('limit') ?? v('amount_left') ?? '?';
-      const days = v('days_remaining');
-      return `Budget alert: you've used ${pct}% of your ${category} budget this month (£${spent} of £${limit}).${days ? ` ${days} days left.` : ''} Reply BUDGET for a full breakdown.`;
     }
     case 'dispute_followup': {
       const merchant = v('merchant') ?? 'A supplier';
@@ -791,10 +777,8 @@ function digestUrlForAlertType(alertType: AlertType, detectedIssueId: string): s
     case 'contract_expiring':
     case 'subscription_renewing':
       return 'paybacker.co.uk/dashboard/subscriptions';
-    case 'budget_overrun':
-    case 'unusual_charge':
     default:
-      return 'paybacker.co.uk/dashboard/money-hub';
+      return 'paybacker.co.uk/dashboard';
   }
 }
 
@@ -805,16 +789,12 @@ function templateForAlertType(alertType: AlertType): string | null {
     case 'contract_expiring':
     case 'subscription_renewing':
       return 'paybacker_alert_renewal';
-    case 'unusual_charge':
-      return 'paybacker_alert_unusual_charge';
     case 'money_recovered':
       return 'paybacker_money_recovered';
     case 'dispute_followup':
       // Use the dispute_reply template's SID — same shape (merchant /
       // summary / link) and is already Meta-approved.
       return 'paybacker_dispute_reply';
-    case 'budget_overrun':
-      return 'paybacker_budget_alert';
     case 'dispute_agent_action':
       return 'paybacker_dispute_agent_action';
     default:

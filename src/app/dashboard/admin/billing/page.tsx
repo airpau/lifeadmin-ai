@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
 import { headers } from 'next/headers';
@@ -56,8 +57,8 @@ export default async function AdminBillingPage() {
     });
     if (res.ok) summary = await res.json();
     else fetchErr = `Summary fetch failed: ${res.status}`;
-  } catch (e: any) {
-    fetchErr = e?.message || 'Summary fetch failed';
+  } catch (e) {
+    fetchErr = errorMessage(e, 'Summary fetch failed');
   }
 
   if (!summary) {
@@ -73,7 +74,7 @@ export default async function AdminBillingPage() {
   return (
     <AdminPage
       title="API Billing"
-      description={`Internal cost ledger — actual paid third-party API spend across Anthropic, Perplexity, Resend, Stripe, TrueLayer. Generated ${new Date(summary.generatedAt).toLocaleString('en-GB')}.`}
+      description={`Internal cost ledger — actual paid third-party API spend across Anthropic, Perplexity, Resend, Stripe. Generated ${new Date(summary.generatedAt).toLocaleString('en-GB')}.`}
     >
       <section className="grid md:grid-cols-3 gap-4">
         <Card label="This month so far" value={gbp(summary.monthSoFar.total_gbp)} />

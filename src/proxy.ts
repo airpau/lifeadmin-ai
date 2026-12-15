@@ -1,15 +1,26 @@
+import { isRetiredApi, isRetiredPage, retiredResponse } from './lib/retired-routes';
+import { returnPath } from './app/auth/flow';
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 export async function proxy(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({
-    request,
-  });
+  const path = request.nextUrl.pathname;
+  if (isRetiredApi(path)) return retiredResponse();
+  if (isRetiredPage(path)) return NextResponse.redirect(new URL('/dashboard', request.url));
+
+  // Keep all writes, including attribution, refresh and sign-out cookies,
+  // when the session check replaces the response or a gate redirects.
+  const pending = NextResponse.next();
+  function withCookies(response: NextResponse) {
+    for (const cookie of pending.cookies.getAll()) response.cookies.set(cookie);
+    return response;
+  }
+  const redirect = (url: URL) => withCookies(NextResponse.redirect(url));
 
   // Awin 1st-party cookie tracking — capture ?awc= on every request
   const awc = request.nextUrl.searchParams.get('awc');
   if (awc) {
-    supabaseResponse.cookies.set('awc', awc, {
+    pending.cookies.set('awc', awc, {
       httpOnly: true,
       secure: true,
       sameSite: 'lax',
@@ -24,7 +35,7 @@ export async function proxy(request: NextRequest) {
   for (const param of utmParams) {
     const value = request.nextUrl.searchParams.get(param);
     if (value) {
-      supabaseResponse.cookies.set(`pb_${param}`, value, {
+      pending.cookies.set(`pb_${param}`, value, {
         httpOnly: false,
         secure: true,
         sameSite: 'lax',
@@ -43,14 +54,9 @@ export async function proxy(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
           cookiesToSet.forEach(({ name, value, options }) =>
-            request.cookies.set(name, value)
-          );
-          supabaseResponse = NextResponse.next({
-            request,
-          });
-          cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            pending.cookies.set(name, value, options)
           );
         },
       },
@@ -66,10 +72,10 @@ export async function proxy(request: NextRequest) {
   // Waitlist mode: redirect signup and unauthenticated dashboard to home
   if (isWaitlistMode) {
     if (request.nextUrl.pathname === '/auth/signup' && !user) {
-      return NextResponse.redirect(new URL('/', request.url));
+      return redirect(new URL('/', request.url));
     }
     if (request.nextUrl.pathname.startsWith('/dashboard') && !user) {
-      return NextResponse.redirect(new URL('/', request.url));
+      return redirect(new URL('/', request.url));
     }
   }
 
@@ -78,7 +84,7 @@ export async function proxy(request: NextRequest) {
     const loginUrl = new URL('/auth/login', request.url);
     const redirectPath = request.nextUrl.pathname + request.nextUrl.search;
     loginUrl.searchParams.set('redirect', redirectPath);
-    return NextResponse.redirect(loginUrl);
+    return redirect(loginUrl);
   }
 
   // Server-side terms-accepted gate. Any authenticated user without a
@@ -98,36 +104,42 @@ export async function proxy(request: NextRequest) {
   if (needsTermsGate) {
     const url = new URL('/auth/accept-terms', request.url);
     url.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search);
-    return NextResponse.redirect(url);
+    return redirect(url);
   }
 
   // Admin-only path protection
   if (request.nextUrl.pathname.startsWith('/dashboard/admin') && user) {
     const adminEmails = (process.env.NEXT_PUBLIC_ADMIN_EMAILS || 'aireypaul@googlemail.com').split(',');
     if (!adminEmails.includes(user.email || '')) {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
+      return redirect(new URL('/dashboard', request.url));
     }
   }
 
-  // Redirect authenticated users away from auth pages, honouring any ?redirect= deep link.
-  // Exempt /auth/accept-terms (users must stay here to record consent) and
-  // /auth/callback (OAuth code exchange — interrupting it breaks the session),
-  // otherwise the terms gate above would loop.
-  const isAcceptTermsPage = request.nextUrl.pathname.startsWith('/auth/accept-terms');
-  const isAuthCallback = request.nextUrl.pathname.startsWith('/auth/callback');
-  if (request.nextUrl.pathname.startsWith('/auth') && user && !isAcceptTermsPage && !isAuthCallback) {
-    const rawRedirect = request.nextUrl.searchParams.get('redirect');
-    const destination = rawRedirect?.startsWith('/') && !rawRedirect.startsWith('//')
-      ? rawRedirect
-      : '/dashboard';
-    return NextResponse.redirect(new URL(destination, request.url));
+  // Keep supporting password emails that link directly to the update
+  // page. Exchange their single-use PKCE code on the server, once.
+  const { pathname, searchParams } = request.nextUrl;
+  if (pathname === '/auth/update-password') {
+    if (searchParams.has('error')) return redirect(new URL('/auth/reset-password?error=recovery', request.url));
+    const code = searchParams.get('code');
+    if (code) {
+      const callback = new URL('/auth/callback', request.url);
+      callback.searchParams.set('code', code);
+      callback.searchParams.set('next', pathname);
+      return redirect(callback);
+    }
+  }
+
+  // Callback, recovery and consent pages need the authenticated session.
+  if (user && (pathname === '/auth/login' || pathname === '/auth/signup')) {
+    const destination = returnPath(searchParams.get('redirect')) ?? '/dashboard';
+    return redirect(new URL(destination, request.url));
   }
 
   // Deals page is available to all users (affiliate revenue)
   // Scanner shows "coming soon" on the page itself
   // No tier gating needed at middleware level
 
-  return supabaseResponse;
+  return withCookies(NextResponse.next({ request }));
 }
 
 export const config = {

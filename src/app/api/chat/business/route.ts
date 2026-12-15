@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -99,7 +100,7 @@ Persuasive case authorities (e.g. Wakefield v Loganair on UK261 extraordinary ci
 - Pairs well with UK call-monitoring AI like Aveni and Voyc (they grade calls after the reply; we ground the reply at the moment it's written).
 - DoNotPay paid the FTC $193,000 in 2024 for overstated AI legal capability — Paybacker's structural grounding is the deliberate counter-position.
 - We are NOT FCA-authorised because this is software infrastructure, not regulated advice. Your firm remains the regulated entity; the engine surfaces citations and drafts for your conduct team to sign off.
-- Not PSD2-specific — we cover consumer-rights statutes, not Open Banking auth. We do not touch bank account data on the B2B side.
+- The business API focuses on UK consumer-rights complaints and the evidence supplied in the request.
 
 ## Customer portal
 
@@ -195,13 +196,13 @@ export async function POST(request: NextRequest) {
       }).then(({ error }) => {
         if (error) console.error('[chat/business] cost log failed:', error.message);
       });
-    } catch (logErr: any) {
-      console.error('[chat/business] cost log threw (non-fatal):', logErr?.message);
+    } catch (logErr) {
+      console.error('[chat/business] cost log threw (non-fatal):', errorMessage(logErr));
     }
 
     return NextResponse.json({ reply });
-  } catch (err: any) {
-    console.error('[chat/business] error:', err?.message);
+  } catch (err) {
+    console.error('[chat/business] error:', errorMessage(err));
     return NextResponse.json({
       reply: 'Sorry, I am having trouble right now. Please email business@paybacker.co.uk and we will reply within 24 hours.',
     });

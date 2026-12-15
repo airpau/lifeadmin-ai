@@ -12,8 +12,6 @@ export function buildTargetedEmail(
 ): { subject: string; html: string } | null {
   if (score.topOpportunities.length === 0) return null;
 
-  const top = score.topOpportunities[0];
-
   // Subject line varies by urgency
   const subjects: Record<string, string> = {
     critical: `${userName}, you could be overpaying by hundreds — action needed`,

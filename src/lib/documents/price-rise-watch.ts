@@ -3,33 +3,10 @@
  * pure detector (price-rise.ts), records what it finds and feeds monthly
  * rises into the existing price increase alert system.
  *
- * How it fits the existing system (src/lib/price-alerts, the
- * price_increase_alerts table from 20260401000000, the price-increases
- * cron):
- *
- *  - Every finding is recorded in document_price_rises (one row per pair
- *    of documents, so a dismissed rise never comes back) and shown on
- *    the Documents page.
- *  - MONTHLY rises are also inserted into price_increase_alerts, in the
- *    exact shape the bank detector writes: monthly old and new amounts,
- *    annual_impact = difference x 12, merchant_normalized from the same
- *    normaliseMerchantName(). Before inserting, the existing
- *    buildPriceAlertSuppressor() is asked, so an active alert for the
- *    same merchant (from the bank feed or an earlier vault run) or a
- *    recently dismissed identical one stops a duplicate. The per-merchant
- *    auto-tuned threshold (getEffectiveThreshold) is respected. From
- *    there the existing dashboard card, Telegram alerts cron and chat
- *    tool pick the alert up as they do for bank alerts.
- *  - A rise the user dismissed is not raised again for that supplier for
- *    12 months, and a rise still showing is updated in place when a newer
- *    bill arrives, so next month's bill never adds a second row or alert.
- *  - QUARTERLY, HALF YEARLY and YEARLY rises (an insurance renewal, an annual bill)
- *    are NOT written to price_increase_alerts. Its consumers treat
- *    old_amount and new_amount as monthly payments: the Telegram alerts
- *    cron says "went up by £X/month" and "raised your direct debit".
- *    A £120 rise on a yearly policy would be announced as £120 a month.
- *    Fitting those in would mean changing that contract, so they stay
- *    in document_price_rises and on the Documents page only.
+ * Every finding is recorded once per pair of documents. Monthly rises
+ * also feed dashboard alerts. Only alerts from earlier vault checks
+ * can suppress these. Other billing cycles stay on the Documents page
+ * because the dashboard expects monthly prices.
  *
  * Nothing here sends a notification directly. No AI call.
  */
@@ -51,8 +28,7 @@ import {
   type PriceRiseFinding,
 } from '@/lib/documents/price-rise';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 /** How far back the watch reads: a little over two years. */
 const LOOKBACK_DAYS = 800;
@@ -146,7 +122,9 @@ export async function runPriceRiseWatch(admin: Admin, userId: string, opts: { fe
 
     // Only suppliers billed about monthly (typical gap of 45 days or less).
     if (!feedAlerts || !feedsPriceAlerts(f)) continue;
-    isSuppressed = isSuppressed ?? (await buildPriceAlertSuppressor(admin, userId));
+    isSuppressed = isSuppressed ?? (await buildPriceAlertSuppressor(
+      admin, userId, new Set(existing.flatMap(r => r.price_alert_id ? [r.price_alert_id] : [])),
+    ));
     const merchant = alertMerchantName(f.supplier);
     if (isSuppressed({ merchantNormalized: merchant, oldAmount: f.oldAmount, newAmount: f.newAmount })) continue;
     const { data: alert, error: alertErr } = await admin

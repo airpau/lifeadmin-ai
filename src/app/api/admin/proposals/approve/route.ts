@@ -1,3 +1,5 @@
+import { errorMessage } from '@/lib/error-message';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { notifyAgents } from '@/lib/agent-notify';
@@ -40,7 +42,18 @@ async function sendAgentFeedback(agentRole: string, eventType: string, sourceId:
   }
 }
 
-async function executeProposal(supabase: any, proposal: any): Promise<string> {
+interface ImprovementProposal {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  implementation: string;
+  priority: string;
+  estimated_impact: string;
+  proposed_by: string;
+}
+
+async function executeProposal(supabase: SupabaseClient, proposal: ImprovementProposal): Promise<string> {
   // Execute based on category
   switch (proposal.category) {
     case 'prompt': {
@@ -80,7 +93,7 @@ async function executeProposal(supabase: any, proposal: any): Promise<string> {
   }
 }
 
-async function createGitHubIssue(proposal: any): Promise<string | null> {
+async function createGitHubIssue(proposal: ImprovementProposal): Promise<string | null> {
   const githubToken = process.env.GITHUB_TOKEN;
   if (!githubToken) return null;
 
@@ -163,8 +176,8 @@ export async function GET(request: NextRequest) {
     // Auto-execute
     try {
       implementationResult = await executeProposal(supabase, proposal);
-    } catch (err: any) {
-      implementationResult = `Execution failed: ${err.message}`;
+    } catch (err) {
+      implementationResult = `Execution failed: ${errorMessage(err)}`;
     }
   } else {
     // Trigger developer agent to create a PR for code changes

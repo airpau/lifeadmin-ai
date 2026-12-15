@@ -1,3 +1,4 @@
+import { isCurrentPost } from '@/lib/blog-availability';
 import { createClient } from '@supabase/supabase-js';
 
 /**
@@ -31,7 +32,7 @@ export async function fetchPublishedPosts(limit = 40): Promise<LlmsBlogPost[]> {
       .order('published_at', { ascending: false })
       .limit(limit)
       .abortSignal(controller.signal);
-    return (data as LlmsBlogPost[] | null) ?? [];
+    return ((data as LlmsBlogPost[] | null) ?? []).filter(isCurrentPost);
   } catch {
     return [];
   } finally {

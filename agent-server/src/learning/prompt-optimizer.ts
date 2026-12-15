@@ -1,3 +1,4 @@
+import { errorMessage } from '../lib/errors';
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
 import { config } from '../config';
@@ -39,7 +40,7 @@ You are the CAO meta-agent of Paybacker. Your job is to debug other agents.
 Agent ${role} is performing poorly with an approval rate of ${summary.approvalRate}%.
 
 Recent rejections from the founder:
-${summary.recentRejections.map((r, i) => \`${i + 1}. ${r}\`).join('\n')}
+${summary.recentRejections.map((r, i) => `${i + 1}. ${r}`).join('\n')}
 
 Current System Instructions:
 \`\`\`
@@ -79,8 +80,8 @@ Return ONLY a valid JSON object with the following schema:
         
         console.log(`[Meta-Agent] Inserted prompt improvement proposal for ${role}`);
       }
-    } catch (e: any) {
-      console.error(`[Meta-Agent] Error optimizing prompt for ${role}:`, e.message);
+    } catch (e) {
+      console.error(`[Meta-Agent] Error optimizing prompt for ${role}:`, errorMessage(e));
     }
   }
 }

@@ -15,6 +15,7 @@
  *    contact.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { createClient as createAdminClient, SupabaseClient } from '@supabase/supabase-js';
 import { tryResearchWeb } from '@/lib/research/web-research';
 
@@ -75,8 +76,7 @@ interface CancellationLookup {
  * the upsert. `tryResearchWeb` never throws.
  */
 async function askPerplexity(prompt: string): Promise<CancellationLookup | null> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const res = await tryResearchWeb<any>({
+  const res = await tryResearchWeb<Partial<CancellationLookup>>({
     prompt,
     system:
       'You are a UK consumer-rights research assistant. Return STRICT JSON only — no markdown, no explanation. If unsure, use null. Verify details from official sources.',
@@ -127,8 +127,8 @@ export async function researchCancellationForProvider(
       .eq('provider', key)
       .maybeSingle();
     if (existing) return; // already researched
-  } catch (err: any) {
-    console.warn('[cancellation-provider] cache lookup failed:', err?.message || err);
+  } catch (err) {
+    console.warn('[cancellation-provider] cache lookup failed:', errorMessage(err, '') || err);
     return;
   }
 

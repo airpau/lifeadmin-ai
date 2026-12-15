@@ -61,7 +61,7 @@ async function lookupCurrentPrice(deal: {
     // No requireGrounding: this route is fail-soft and observe-only, so
     // an ungrounded answer is merely unhelpful. The self-reported
     // confidence whitelist below is what protects the stored data.
-    const res = await tryResearchWeb<any>({
+    const res = await tryResearchWeb<Record<string, unknown>>({
       prompt,
       parse: 'json_object',
       timeoutMs: 20_000,
@@ -77,7 +77,7 @@ async function lookupCurrentPrice(deal: {
     return {
       price_monthly: price,
       promo_price: promo != null && !isNaN(promo) ? promo : null,
-      confidence: ['high', 'medium', 'low'].includes(parsed.confidence) ? parsed.confidence : 'low',
+      confidence: parsed.confidence === 'high' || parsed.confidence === 'medium' ? parsed.confidence : 'low',
       notes: String(parsed.notes || '').slice(0, 500),
     };
   } catch {
@@ -123,7 +123,7 @@ export async function GET(request: NextRequest) {
      *  review, never written to a live price. */
     lowConfidenceSkipped: 0,
     failed: 0,
-    changes: [] as any[],
+    changes: [] as Record<string, unknown>[],
   };
 
   for (const deal of deals) {

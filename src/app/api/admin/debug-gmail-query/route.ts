@@ -12,6 +12,7 @@
  * admin-gated so only aireypaul@googlemail.com can hit it.
  */
 
+import type { EmailConnection } from '@/lib/dispute-sync/types';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { authorizeAdminOrCron } from '@/lib/admin-auth';
@@ -29,7 +30,7 @@ function getAdmin() {
   );
 }
 
-async function ensureGmailToken(conn: any): Promise<string> {
+async function ensureGmailToken(conn: EmailConnection): Promise<string> {
   // Stored tokens may be encrypted at rest (src/lib/email/token-crypto.ts).
   const accessToken = decryptToken(conn.access_token);
   const refreshToken = decryptToken(conn.refresh_token);
@@ -80,7 +81,7 @@ export async function GET(request: NextRequest) {
     }, { status: 502 });
   }
 
-  const out: Array<any> = [];
+  const out = [];
   for (const m of (listJson.messages ?? []).slice(0, 20)) {
     const detail = await fetch(
       `https://gmail.googleapis.com/gmail/v1/users/me/messages/${m.id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date&metadataHeaders=To`,

@@ -23,12 +23,7 @@
  *      `scanOutlookForOpportunities` (Outlook) helper the dashboard
  *      uses — incremental by `last_scanned_at` so we don't re-scan
  *      two years of mail every night.
- *   3. Persist new findings into `email_scan_findings` with
- *      `status='new'`, plus the supporting writes to `tasks`,
- *      `subscriptions`, `money_hub_alerts`, `dispute_correspondence`,
- *      `cancellation_tracking`, `scanned_receipts` — mirroring the
- *      user-triggered path so the dashboard, morning brief, and
- *      Pocket Agent all see the same data.
+ *   3. Save the new inbox findings for the dashboard and Pocket Agent.
  *   4. Stamp `last_scanned_at` on the row so the next tick scans
  *      incrementally from there.
  *
@@ -67,6 +62,7 @@
  * - Free-tier users (see Caps above).
  */
 
+import { toFindingRow } from '@/lib/email/scan-persistence';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { scanEmailsForOpportunities, type Opportunity as GmailOpportunity } from '@/lib/gmail';
@@ -361,21 +357,7 @@ async function scanOutlook(sb: AdminClient, conn: ConnRow): Promise<ScanOutcome>
 }
 
 // ─────────────────────────────────────────────────────────────────────────
-// PERSIST — collapsed version of the user-triggered scan persistence
-// path that only writes to `email_scan_findings`. The morning brief
-// reads from this table, so it's the only one the cron strictly needs
-// to populate. Other writes (subscriptions, money_hub_alerts, tasks)
-// continue to happen on user-triggered scans where the user explicitly
-// asked for them — the cron stays light to keep its blast radius small.
-// ─────────────────────────────────────────────────────────────────────────
-
-const FINDING_TYPES = new Set([
-  'subscription', 'bill', 'contract', 'dispute_response',
-  'cancellation_confirmation', 'price_increase', 'refund_opportunity',
-  'flight_delay', 'debt_dispute', 'tax_rebate', 'renewal',
-  'forgotten_subscription', 'upcoming_payment', 'deal_expiry',
-  'bank_gap',
-]);
+// Scheduled scans save inbox findings without creating tasks or subscriptions.
 
 async function persistFindings(
   sb: AdminClient,
@@ -401,34 +383,11 @@ async function persistFindings(
   );
 
   const sessionId = `cron_${Date.now()}`;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const toInsert = (opportunities as any[])
-    .filter((o) => FINDING_TYPES.has(o.type))
-    .filter((o) => {
-      if (o.title && seenTitles.has(o.title)) return false;
-      if (o.emailId && seenEmailIds.has(o.emailId)) return false;
-      return true;
-    })
-    .map((o) => ({
-      user_id: conn.user_id,
-      scan_session_id: sessionId,
-      finding_type: o.type,
-      provider: o.provider || 'Unknown',
-      email_id: o.emailId || null,
-      title: o.title,
-      description: o.description || null,
-      amount: o.amount || o.paymentAmount || null,
-      due_date: o.nextPaymentDate || null,
-      contract_end_date: o.contractEndDate || null,
-      previous_amount: o.previousAmount || null,
-      price_change_date: o.priceChangeDate || null,
-      payment_frequency: o.paymentFrequency || null,
-      confidence: o.confidence || 70,
-      urgency: o.urgency || 'routine',
-      status: 'new',
-      source,
-      metadata: o,
-    }));
+  const toInsert = opportunities
+    .filter(o => !o.title || !seenTitles.has(String(o.title)))
+    .filter(o => !o.emailId || !seenEmailIds.has(String(o.emailId)))
+    .map(o => toFindingRow(o, conn.user_id, sessionId, source))
+    .filter(row => row !== null);
 
   if (toInsert.length === 0) return 0;
 

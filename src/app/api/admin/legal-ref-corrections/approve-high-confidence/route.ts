@@ -6,7 +6,7 @@
  * (one DB write per ref + one audit row per correction).
  */
 
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { createClient } from '@supabase/supabase-js';
 
@@ -36,7 +36,7 @@ async function requireAdmin(): Promise<
   return { ok: true, email: user.email };
 }
 
-export async function POST(_request: NextRequest) {
+export async function POST() {
   const auth = await requireAdmin();
   if (!auth.ok) return auth.res;
 

@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { normalisePattern } from '@/lib/learning-engine';
@@ -114,8 +115,8 @@ export async function GET(request: NextRequest) {
       rulesApplied: rules.length,
       transactionsUpdated: totalUpdated,
     });
-  } catch (err: any) {
-    console.error('Apply learned rules error:', err.message);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    console.error('Apply learned rules error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

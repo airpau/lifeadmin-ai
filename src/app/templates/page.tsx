@@ -127,7 +127,7 @@ const TEMPLATES: ReadonlyArray<TemplateTile> = [
   {
     title: 'Hidden subscription cancellation',
     description:
-      'Cancel a forgotten subscription identified from your bank statements — under cooling-off or for breach.',
+      'Cancel a forgotten subscription identified from a renewal email — under cooling-off or for breach.',
     href: '/hidden-subscriptions',
     category: 'Subscriptions',
     citesLaw: 'Consumer Contracts Regulations 2013, Consumer Rights Act 2015',

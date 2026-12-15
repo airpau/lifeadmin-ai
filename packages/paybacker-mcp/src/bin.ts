@@ -71,7 +71,7 @@ async function readConfig(path: string): Promise<Record<string, unknown>> {
   try {
     const raw = await readFile(path, 'utf8');
     return raw.trim() ? JSON.parse(raw) : {};
-  } catch (e) {
+  } catch {
     throw new Error(`Existing config at ${path} is not valid JSON. Please fix it manually.`);
   }
 }
@@ -80,7 +80,7 @@ async function runSetup(): Promise<void> {
   console.log('\n🧾 Paybacker MCP setup\n');
   console.log(
     'This will add Paybacker to your Claude Desktop config so Claude can\n' +
-      'read your transactions, subscriptions, budgets and net worth.\n',
+      'read your subscriptions, disputes, documents and email findings.\n',
   );
 
   const rl = createInterface({ input: process.stdin, output: process.stdout });

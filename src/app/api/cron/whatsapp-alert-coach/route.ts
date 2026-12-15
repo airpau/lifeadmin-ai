@@ -68,7 +68,7 @@ async function proposeImprovement(row: UnderperformerRow): Promise<string | null
   if (!key) return null;
   const prompt =
     `You are a senior lifecycle/CRM strategist optimising a UK consumer fintech's ` +
-    `WhatsApp alerts (Paybacker — helps people fight unfair bills and track spending).\n\n` +
+    `WhatsApp alerts (Paybacker — helps people fight unfair bills and track subscriptions).\n\n` +
     `Template: ${row.scope_value}\n` +
     `Purpose: ${describeTemplate(row.scope_value)}\n` +
     `Last period: sent ${row.emitted ?? 0}, engaged ${row.acted_on ?? 0}, ` +

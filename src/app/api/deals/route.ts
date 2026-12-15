@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Group by category
-  const grouped: Record<string, any[]> = {};
+  const grouped: Record<string, NonNullable<typeof deals>> = {};
   for (const deal of deals || []) {
     if (!grouped[deal.category]) grouped[deal.category] = [];
     grouped[deal.category].push(deal);

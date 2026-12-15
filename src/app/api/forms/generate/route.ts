@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import Anthropic from '@anthropic-ai/sdk';
@@ -194,7 +195,7 @@ Return as JSON with keys:
     const content = message.content[0];
     if (content.type !== 'text') throw new Error('Unexpected response');
 
-    let raw = content.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    const raw = content.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error('Could not parse response');
 
@@ -241,8 +242,8 @@ Return as JSON with keys:
     }).catch(() => {});
 
     return NextResponse.json({ ...result, taskId: task?.id, formType: formConfig.label });
-  } catch (error: any) {
+  } catch (error) {
     console.error('Form generation error:', error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: errorMessage(error) }, { status: 500 });
   }
 }

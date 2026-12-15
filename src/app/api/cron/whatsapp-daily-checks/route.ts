@@ -19,9 +19,6 @@
  *                                    (2026-08-20 wrong-info fix, see
  *                                    runTrialEnding).
  *
- *   paybacker_savings_goal_milestone Goals that have just crossed a
- *                                    25/50/75/100% threshold.
- *
  *   paybacker_better_deal_found      Users paying more in a category
  *                                    than the best available
  *                                    affiliate_deals.price_monthly.
@@ -315,64 +312,6 @@ async function runTrialEnding(sb: SupabaseClient, today: string): Promise<number
   return sent;
 }
 
-// ── Detection: paybacker_savings_goal_milestone ──────────────────────
-async function runSavingsMilestones(sb: SupabaseClient, today: string): Promise<number> {
-  const { data: goals } = await sb
-    .from('savings_goals')
-    .select('id, user_id, name, current_amount, target_amount')
-    .gt('target_amount', 0)
-    .limit(200);
-
-  if (!goals || goals.length === 0) return 0;
-  const milestones = [25, 50, 75, 100];
-  let sent = 0;
-  for (const g of goals as Array<{
-    id: string;
-    user_id: string;
-    name: string;
-    current_amount: number | string;
-    target_amount: number | string;
-  }>) {
-    const current = Number(g.current_amount) || 0;
-    const target = Number(g.target_amount) || 0;
-    if (target === 0) continue;
-    const pct = Math.floor((current / target) * 100);
-    // Find the highest milestone the user has now crossed.
-    const crossed = milestones.filter((m) => pct >= m).slice(-1)[0];
-    if (!crossed) continue;
-    const refKey = `savings_milestone_${g.id}_${crossed}`;
-    if (await alreadyLogged(sb, refKey)) continue;
-    const session = await getActiveSession(sb, g.user_id);
-    if (!session) continue;
-    try {
-      // → evening digest. Body: "Goal \"{{1}}\" just hit {{2}}% — £{{3}}
-      // saved of £{{4}}…"
-      const outcome = await enqueueDigestItem(sb, {
-        userId: g.user_id,
-        eventType: 'savings_milestone',
-        section: 'other',
-        line: `Goal "${g.name}" hit ${crossed}%: £${current.toFixed(2)} saved of £${target.toFixed(2)}.`,
-        amount: current,
-        url: 'paybacker.co.uk/dashboard/money-hub',
-        templateName: 'paybacker_savings_goal_milestone',
-        parameters: [
-          g.name,
-          String(crossed),
-          current.toFixed(2),
-          target.toFixed(2),
-        ],
-        dedupKey: refKey,
-      });
-      if (outcome === 'error') continue;
-      await logSend(sb, g.user_id, 'savings_milestone', refKey);
-      sent += 1;
-    } catch (e) {
-      console.warn('[daily-checks] savings_milestone send failed', e);
-    }
-  }
-  return sent;
-}
-
 // ── Detection: paybacker_better_deal_found ───────────────────────────
 async function runBetterDealFound(sb: SupabaseClient, today: string): Promise<number> {
   // Strategy: for every (category, user) where the user's current
@@ -534,7 +473,6 @@ export async function GET(request: NextRequest) {
   for (const [name, fn] of [
     ['outcome_check', runOutcomeCheck],
     ['trial_ending', runTrialEnding],
-    ['savings_milestone', runSavingsMilestones],
     ['better_deal_found', runBetterDealFound],
     ['recovery_weekly', runWeeklyRecovery],
   ] as const) {

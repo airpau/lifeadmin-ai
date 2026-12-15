@@ -65,7 +65,7 @@ export interface Correspondence {
   title: string | null;
   content: string;
   summary: string | null;
-  attachments: any[];
+  attachments: unknown[];
   task_id: string | null;
   entry_date: string;
   created_at: string;

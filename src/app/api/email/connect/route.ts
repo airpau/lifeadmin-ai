@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import {
@@ -108,8 +109,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json({ connection: data });
-  } catch (err: any) {
-    console.error('[email/connect] Error:', err.message);
-    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+  } catch (err) {
+    console.error('[email/connect] Error:', errorMessage(err));
+    return NextResponse.json({ error: errorMessage(err, '') || 'Internal server error' }, { status: 500 });
   }
 }

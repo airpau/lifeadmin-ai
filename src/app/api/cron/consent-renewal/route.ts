@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { dispatchConsentReminders } from '@/lib/yapily/dispatch-consent-reminders';
@@ -51,6 +52,7 @@ function getAdmin() {
  * to our locally guessed `consent_expires_at`.
  */
 export async function GET(request: NextRequest) {
+  if (isRetiredApi('/api/cron/consent-renewal')) return retiredResponse();
   const authHeader = request.headers.get('authorization');
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

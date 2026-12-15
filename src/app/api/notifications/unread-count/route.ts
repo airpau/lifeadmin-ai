@@ -1,3 +1,4 @@
+import { visibleNotifications } from '@/lib/notifications/visible';
 /**
  * GET /api/notifications/unread-count
  *
@@ -17,10 +18,7 @@ export async function GET() {
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { count, error } = await supabase
-    .from('user_notifications')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', user.id)
+  const { count, error } = await visibleNotifications(supabase, user.id, true)
     .is('read_at', null);
 
   if (error) {

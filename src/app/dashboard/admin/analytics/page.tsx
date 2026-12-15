@@ -4,10 +4,6 @@
  * /dashboard/admin/analytics
  *
  * Platform-wide aggregate analytics across every Paybacker user.
- * Shows spending patterns, income mix, supplier concentration, deals
- * coming up, dispute success rate, subscription distribution, price
- * hike pressure, retention, feature adoption, health-score spread
- * and AI-usage cost.
  *
  * Privacy: the API suppresses any segment with fewer than 2 users
  * (MIN_SEGMENT_SIZE). We never render individual user data here —
@@ -17,9 +13,9 @@
 import { useEffect, useState } from 'react';
 import AdminPage from '@/components/admin/AdminPage';
 import {
-  Loader2, RefreshCw, Users, TrendingDown, TrendingUp,
-  Receipt, Wallet, Calendar, Scale, Layers, AlertTriangle,
-  Plug, Sparkles, HeartPulse, Bot,
+  Loader2, RefreshCw, Users,
+  Receipt, Calendar, Scale,
+  Plug, Sparkles, Bot,
 } from 'lucide-react';
 
 type TierCounts = Record<string, number>;
@@ -37,35 +33,6 @@ interface Analytics {
     active_last_7d: number;
     active_last_30d: number;
   };
-  platform_money_flow: {
-    spend_this_month: number;
-    income_this_month: number;
-    spend_last_month: number;
-    spend_mom_pct: number;
-    avg_spend_per_active_user: number;
-    avg_income_per_active_user: number;
-    total_transactions_this_month: number;
-    users_with_spending_this_month: number;
-  };
-  top_spending_categories: Array<{
-    category: string;
-    total: number;
-    user_count: number;
-    avg_per_user: number;
-    pct_of_total: number;
-  }>;
-  top_merchants: Array<{
-    merchant: string;
-    total: number;
-    user_count: number;
-    avg_per_user: number;
-  }>;
-  income_mix: Array<{
-    type: string;
-    total: number;
-    user_count: number;
-    avg_per_user: number;
-  }>;
   deals_pipeline: {
     contracts_ending_7d: number;
     contracts_ending_14d: number;
@@ -89,32 +56,17 @@ interface Analytics {
     total_monthly_sub_spend: number;
     top_providers: Array<{ provider: string; user_count: number; avg_monthly: number }>;
   };
-  price_increases: {
-    active_alerts: number;
-    users_affected: number;
-    total_extra_spend_pa: number;
-    avg_hike_amount: number;
-  };
   retention: {
-    users_with_active_bank: number;
     users_with_active_email: number;
     users_with_telegram: number;
-    expired_bank_consents: number;
     email_needs_reauth: number;
-    users_with_spending_this_month: number;
   };
   feature_adoption: {
-    connected_bank: number;
     connected_email: number;
     wrote_letter_ever: number;
     tracked_subscription: number;
     created_dispute: number;
     used_telegram: number;
-    created_category_override: number;
-  };
-  health_scores: {
-    avg: number;
-    distribution: { excellent: number; good: number; fair: number; poor: number };
   };
   ai_usage: {
     runs_this_month: number;
@@ -125,17 +77,6 @@ interface Analytics {
 
 function gbp(n: number): string {
   return new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 }).format(n);
-}
-
-function pct(n: number): string {
-  if (!Number.isFinite(n)) return '0%';
-  return `${n > 0 ? '+' : ''}${Math.round(n)}%`;
-}
-
-function labelise(key: string): string {
-  return key
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 export default function AdminAnalyticsPage() {
@@ -163,14 +104,12 @@ export default function AdminAnalyticsPage() {
             event: 'refresh_clicked',
             metadata: {
               days_into_month: json.days_into_month ?? null,
-              spend_this_month: json.platform_money_flow.spend_this_month,
-              transactions_this_month: json.platform_money_flow.total_transactions_this_month,
             },
           }),
         }).catch(() => {});
       }
-    } catch (e: any) {
-      setError(e?.message || 'Failed to load');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load');
     } finally {
       setLoading(false);
     }
@@ -201,20 +140,8 @@ export default function AdminAnalyticsPage() {
   if (!data) return null;
 
   const tiers = data.user_counts.by_tier;
-  const topCatTotal = data.top_spending_categories.reduce((s, c) => s + c.total, 0);
-
-  // Empty-state heuristics. Day 1-3 of the month with zero transactions is a
-  // "month just started" state, not a broken-data state — render — instead of
-  // £0 and suppress the alarming -100% MoM. From day 4 onward we keep the
-  // existing rendering because true zeros at that point may signal a sync
-  // problem worth investigating.
   const daysIntoMonth = data.days_into_month;
   const dayOne = typeof daysIntoMonth === 'number' && daysIntoMonth <= 3;
-  const moneyFlow = data.platform_money_flow;
-  const noTxnsThisMonth = moneyFlow.total_transactions_this_month === 0;
-  const monthJustStarted = dayOne && noTxnsThisMonth;
-  const dash = '—';
-  const startedSubtext = 'Month just started · transactions sync hourly';
 
   return (
     <AdminPage
@@ -240,115 +167,6 @@ export default function AdminAnalyticsPage() {
           <Stat label="Active last 30d" value={data.user_counts.active_last_30d} />
           <Stat label="By tier" value={`F:${tiers.free ?? 0} · E:${tiers.essential ?? 0} · P:${tiers.pro ?? 0}`} />
         </div>
-      </Section>
-
-      {/* ─ MONEY FLOW ───────────────────────────────────────────────── */}
-      <Section icon={Wallet} title="Platform money flow" subtitle={`This month (${data.this_month}) vs last`}>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Stat
-            label="Spend this month"
-            value={monthJustStarted ? dash : gbp(moneyFlow.spend_this_month)}
-            subtext={monthJustStarted ? startedSubtext : undefined}
-          />
-          <Stat
-            label="Spend last month"
-            value={gbp(moneyFlow.spend_last_month)}
-            subtext={`Across ${data.user_counts.total} users tracked`}
-          />
-          {monthJustStarted ? (
-            <Stat
-              label="MoM change"
-              value="Pending"
-              subtext="Month just started"
-            />
-          ) : (
-            <Stat
-              label="MoM change"
-              value={pct(moneyFlow.spend_mom_pct)}
-              tone={moneyFlow.spend_mom_pct > 0 ? 'red' : 'mint'}
-              icon={moneyFlow.spend_mom_pct > 0 ? TrendingUp : TrendingDown}
-            />
-          )}
-          <Stat
-            label="Income this month"
-            value={monthJustStarted && moneyFlow.income_this_month === 0 ? dash : gbp(moneyFlow.income_this_month)}
-            tone={monthJustStarted && moneyFlow.income_this_month === 0 ? 'default' : 'mint'}
-            subtext={monthJustStarted && moneyFlow.income_this_month === 0 ? startedSubtext : undefined}
-          />
-          <Stat
-            label="Avg spend / active user"
-            value={monthJustStarted && moneyFlow.avg_spend_per_active_user === 0 ? dash : gbp(moneyFlow.avg_spend_per_active_user)}
-            subtext={monthJustStarted && moneyFlow.avg_spend_per_active_user === 0 ? startedSubtext : undefined}
-          />
-          <Stat
-            label="Avg income / active user"
-            value={monthJustStarted && moneyFlow.avg_income_per_active_user === 0 ? dash : gbp(moneyFlow.avg_income_per_active_user)}
-            subtext={monthJustStarted && moneyFlow.avg_income_per_active_user === 0 ? startedSubtext : undefined}
-          />
-          <Stat
-            label="Transactions this month"
-            value={monthJustStarted ? dash : moneyFlow.total_transactions_this_month.toLocaleString('en-GB')}
-            subtext={monthJustStarted ? startedSubtext : undefined}
-          />
-          <Stat
-            label="Users with spending"
-            value={monthJustStarted && moneyFlow.users_with_spending_this_month === 0 ? dash : moneyFlow.users_with_spending_this_month}
-            subtext={monthJustStarted && moneyFlow.users_with_spending_this_month === 0 ? startedSubtext : undefined}
-          />
-        </div>
-      </Section>
-
-      {/* ─ TOP CATEGORIES ───────────────────────────────────────────── */}
-      <Section icon={Layers} title="Top spending categories" subtitle="Where the platform is spending this month">
-        {data.top_spending_categories.length === 0 ? (
-          <Empty daysIntoMonth={daysIntoMonth} />
-        ) : (
-          <DataTable
-            columns={['Category', 'Total', '% of total', 'Users', 'Avg / user']}
-            rows={data.top_spending_categories.map((c) => [
-              labelise(c.category),
-              gbp(c.total),
-              `${c.pct_of_total}%`,
-              String(c.user_count),
-              gbp(c.avg_per_user),
-            ])}
-            bars={data.top_spending_categories.map((c) => (topCatTotal > 0 ? c.total / topCatTotal : 0))}
-          />
-        )}
-      </Section>
-
-      {/* ─ TOP MERCHANTS ────────────────────────────────────────────── */}
-      <Section icon={Receipt} title="Top merchants" subtitle="Merchants with the highest platform-wide spend this month">
-        {data.top_merchants.length === 0 ? (
-          <Empty daysIntoMonth={daysIntoMonth} />
-        ) : (
-          <DataTable
-            columns={['Merchant', 'Total', 'Users', 'Avg / user']}
-            rows={data.top_merchants.map((m) => [
-              m.merchant,
-              gbp(m.total),
-              String(m.user_count),
-              gbp(m.avg_per_user),
-            ])}
-          />
-        )}
-      </Section>
-
-      {/* ─ INCOME MIX ───────────────────────────────────────────────── */}
-      <Section icon={TrendingUp} title="Income mix" subtitle="What kinds of money are landing in accounts this month">
-        {data.income_mix.length === 0 ? (
-          <Empty daysIntoMonth={daysIntoMonth} />
-        ) : (
-          <DataTable
-            columns={['Type', 'Total', 'Users', 'Avg / user']}
-            rows={data.income_mix.map((i) => [
-              labelise(i.type),
-              gbp(i.total),
-              String(i.user_count),
-              gbp(i.avg_per_user),
-            ])}
-          />
-        )}
       </Section>
 
       {/* ─ DEALS PIPELINE ───────────────────────────────────────────── */}
@@ -404,49 +222,23 @@ export default function AdminAnalyticsPage() {
         )}
       </Section>
 
-      {/* ─ PRICE INCREASES ──────────────────────────────────────────── */}
-      <Section icon={AlertTriangle} title="Price increases" subtitle="Hikes detected across the platform">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Stat label="Active alerts" value={data.price_increases.active_alerts} tone="amber" />
-          <Stat label="Users affected" value={data.price_increases.users_affected} />
-          <Stat label="Extra spend p.a." value={gbp(data.price_increases.total_extra_spend_pa)} tone="red" />
-          <Stat label="Avg hike" value={gbp(data.price_increases.avg_hike_amount)} />
-        </div>
-      </Section>
-
       {/* ─ RETENTION & CONNECTIONS ─────────────────────────────────── */}
       <Section icon={Plug} title="Retention & connections" subtitle="Who's still plugged in">
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          <Stat label="Active bank" value={data.retention.users_with_active_bank} />
           <Stat label="Active email" value={data.retention.users_with_active_email} />
           <Stat label="Telegram users" value={data.retention.users_with_telegram} />
-          <Stat label="Expired bank consents" value={data.retention.expired_bank_consents} tone="amber" />
           <Stat label="Email needs reauth" value={data.retention.email_needs_reauth} tone="amber" />
-          <Stat label="Users spending this month" value={data.retention.users_with_spending_this_month} />
         </div>
       </Section>
 
       {/* ─ FEATURE ADOPTION ─────────────────────────────────────────── */}
       <Section icon={Sparkles} title="Feature adoption" subtitle="Distinct users who've used each feature">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <Stat label="Connected bank" value={data.feature_adoption.connected_bank} />
           <Stat label="Connected email" value={data.feature_adoption.connected_email} />
           <Stat label="Wrote a letter" value={data.feature_adoption.wrote_letter_ever} />
           <Stat label="Tracked sub" value={data.feature_adoption.tracked_subscription} />
           <Stat label="Created dispute" value={data.feature_adoption.created_dispute} />
           <Stat label="Used Telegram" value={data.feature_adoption.used_telegram} />
-          <Stat label="Recategorised txns" value={data.feature_adoption.created_category_override} />
-        </div>
-      </Section>
-
-      {/* ─ HEALTH SCORES ────────────────────────────────────────────── */}
-      <Section icon={HeartPulse} title="Financial health scores" subtitle="User-level 0-100 composite score distribution">
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          <Stat label="Avg score" value={data.health_scores.avg} />
-          <Stat label="Excellent (80+)" value={data.health_scores.distribution.excellent} tone="mint" />
-          <Stat label="Good (60-79)" value={data.health_scores.distribution.good} />
-          <Stat label="Fair (40-59)" value={data.health_scores.distribution.fair} tone="amber" />
-          <Stat label="Poor (<40)" value={data.health_scores.distribution.poor} tone="red" />
         </div>
       </Section>
 
@@ -571,24 +363,5 @@ function DataTable({
         </tbody>
       </table>
     </div>
-  );
-}
-
-function Empty({ daysIntoMonth }: { daysIntoMonth?: number }) {
-  // Day 1-3 of the month: it's almost certainly a "month just started" empty
-  // state, not a privacy suppression. Calling it "no data" or pointing at
-  // privacy suppression there is misleading. From day 4 onward, the
-  // privacy/MIN_SEGMENT_SIZE explanation is the real signal.
-  if (typeof daysIntoMonth === 'number' && daysIntoMonth <= 3) {
-    return (
-      <p className="text-sm text-slate-500 italic">
-        Building — month-to-date data fills as transactions sync.
-      </p>
-    );
-  }
-  return (
-    <p className="text-sm text-slate-500 italic">
-      No data yet (segments with &lt;2 users are suppressed for privacy).
-    </p>
   );
 }

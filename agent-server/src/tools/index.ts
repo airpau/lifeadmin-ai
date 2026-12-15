@@ -1,3 +1,4 @@
+import type { ToolDef } from './definition';
 import { supabaseTools, supabaseReadOnlyTools } from './supabase-tools';
 import { emailTools, userEmailTools } from './email-tools';
 import { memoryTools } from './memory-tools';
@@ -10,13 +11,6 @@ import { stripeTools } from './stripe-tools';
 import { googleAdsTools } from './google-ads-tools';
 import { posthogTools } from './posthog-tools';
 import { ToolGroup } from '../types';
-
-interface ToolDef {
-  name: string;
-  description: string;
-  schema: Record<string, any>;
-  handler: (args: any, agentRole: string) => Promise<string>;
-}
 
 // Tool group definitions
 const toolGroupMap: Record<ToolGroup, ToolDef[]> = {

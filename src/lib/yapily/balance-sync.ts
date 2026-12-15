@@ -36,6 +36,7 @@
  * transaction sync — transactions are the product, balances are a nicety.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { YapilyAccount } from '@/types/yapily';
 
@@ -298,15 +299,15 @@ export async function syncConnectionBalances(
     );
 
     return { written: true, accountsWritten: rows.length, rollup };
-  } catch (err: any) {
+  } catch (err) {
     // Never fatal. Transactions are the product; a stale balance is a
     // cosmetic problem and the previous value stays in place.
-    console.error(`[balance-sync] conn=${connection.id} failed:`, err?.message);
+    console.error(`[balance-sync] conn=${connection.id} failed:`, errorMessage(err));
     return {
       written: false,
       accountsWritten: 0,
       rollup: null,
-      reason: `error: ${err?.message ?? 'unknown'}`,
+      reason: `error: ${errorMessage(err, 'unknown')}`,
     };
   }
 }

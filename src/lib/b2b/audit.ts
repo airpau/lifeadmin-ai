@@ -3,6 +3,7 @@
  * Fire-and-forget — audit logging must never block a user-facing path.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { createClient } from '@supabase/supabase-js';
 import type { NextRequest } from 'next/server';
 
@@ -51,8 +52,8 @@ export function audit(ev: AuditEvent): void {
         user_agent: ev.user_agent ?? null,
         metadata: ev.metadata ?? {},
       });
-    } catch (e: any) {
-      console.error('[audit] insert failed:', e?.message);
+    } catch (e) {
+      console.error('[audit] insert failed:', errorMessage(e));
     }
   })();
 }

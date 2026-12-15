@@ -1,3 +1,5 @@
+import type Stripe from 'stripe';
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
@@ -14,7 +16,7 @@ const STRIPE_BASE = 'https://api.stripe.com/v1';
 // is now the single source of truth (env-overridable current prices plus
 // the archived legacy IDs) and returns null for anything it doesn't know.
 
-async function stripeGet(path: string): Promise<any> {
+async function stripeGet(path: string): Promise<Stripe.ApiList<Stripe.Subscription> | null> {
   if (!process.env.STRIPE_SECRET_KEY) return null;
   try {
     const res = await fetch(`${STRIPE_BASE}${path}`, {
@@ -39,7 +41,6 @@ async function stripeGet(path: string): Promise<any> {
  */
 async function resolveTierAtExpiry(
   stripeCustomerId: string | null,
-  fallbackSubId: string | null,
 ): Promise<{ tier: PlanTier | null; subscriptionId: string | null; status: string }> {
   // Valid `subscription_status` values are constrained by the
   // 20260101 initial-schema CHECK: trialing | active | canceled |
@@ -108,7 +109,7 @@ function buildReminderEmail(name: string, daysLeft: number, tier: string): strin
 
     <p style="color:#94a3b8;font-size:14px;line-height:1.8;">
       After that, your account will move to the Free plan. Don't worry - <strong style="color:#fff;">all your data is safe</strong>.
-      Your subscriptions, contracts, bank connections, complaint letters, and spending history will all be kept.
+      Your subscriptions, contracts, and complaint letters will all be kept.
       You can upgrade at any time to pick up right where you left off.
     </p>
 
@@ -116,9 +117,8 @@ function buildReminderEmail(name: string, daysLeft: number, tier: string): strin
       <p style="color:#34d399;font-weight:700;margin:0 0 12px;">What you'll lose on Free:</p>
       <ul style="color:#94a3b8;padding-left:20px;line-height:2;margin:0;">
         <li>Unlimited complaint letters (drops to 3/month)</li>
-        <li>Daily bank auto-sync</li>
+        <li>Automatic inbox scans</li>
         <li>Monthly email and opportunity re-scans</li>
-        <li>Full spending intelligence dashboard</li>
         <li>Cancellation emails with legal context</li>
         <li>Renewal reminders (30/14/7 days)</li>
       </ul>
@@ -159,7 +159,7 @@ function buildExpiredEmail(name: string): string {
     <div style="background:#22c55e15;border:1px solid #22c55e30;border-radius:12px;padding:20px;margin:24px 0;">
       <p style="color:#22c55e;font-weight:700;margin:0 0 8px;">Your data is safe</p>
       <p style="color:#94a3b8;font-size:14px;margin:0;line-height:1.6;">
-        All your subscriptions, contracts, bank connections, complaint letters, spending history, and loyalty points have been kept.
+        All your subscriptions, contracts, complaint letters, and loyalty points have been kept.
         Upgrade any time to unlock everything again instantly.
       </p>
     </div>
@@ -169,7 +169,6 @@ function buildExpiredEmail(name: string): string {
       <ul style="color:#94a3b8;padding-left:20px;line-height:2;margin:0;">
         <li>3 AI complaint letters per month</li>
         <li>Manual subscription tracking</li>
-        <li>Basic spending overview</li>
         <li>AI chatbot support</li>
         <li>Browse 56 deals</li>
       </ul>
@@ -266,8 +265,8 @@ export async function GET(request: NextRequest) {
         });
 
         results.push({ email: user.email, action: `${daysOut}-day reminder sent` });
-      } catch (err: any) {
-        console.error(`[founding] Failed to email ${user.email}:`, err.message);
+      } catch (err) {
+        console.error(`[founding] Failed to email ${user.email}:`, errorMessage(err));
         results.push({ email: user.email, action: `${daysOut}-day reminder FAILED` });
       }
     }
@@ -293,7 +292,6 @@ export async function GET(request: NextRequest) {
     // every subsequent path sees the correct state.
     const resolved = await resolveTierAtExpiry(
       user.stripe_customer_id ?? null,
-      user.stripe_subscription_id ?? null,
     );
 
     const update: Record<string, unknown> = {
@@ -349,8 +347,8 @@ export async function GET(request: NextRequest) {
         html: buildExpiredEmail(user.full_name?.split(' ')[0] || ''),
       });
       results.push({ email: user.email, action: 'downgraded to free + email sent' });
-    } catch (err: any) {
-      console.error(`[founding] Expiry email failed for ${user.email}:`, err.message);
+    } catch (err) {
+      console.error(`[founding] Expiry email failed for ${user.email}:`, errorMessage(err));
       results.push({ email: user.email, action: 'downgraded to free, email FAILED' });
     }
   }

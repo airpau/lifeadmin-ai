@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
@@ -23,7 +24,7 @@ async function getGoogleAccessToken(): Promise<string | null> {
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: 'refresh_token' }),
   });
-  const data: any = await res.json();
+  const data = await res.json();
   return data.access_token || null;
 }
 
@@ -46,7 +47,7 @@ async function pullGoogleAdsMetrics(supabase: ReturnType<typeof getAdmin>): Prom
       body: JSON.stringify({ query }),
     });
 
-    const data: any = await res.json();
+    const data = await res.json();
     let count = 0;
 
     for (const batch of (Array.isArray(data) ? data : [data])) {
@@ -74,8 +75,8 @@ async function pullGoogleAdsMetrics(supabase: ReturnType<typeof getAdmin>): Prom
       }
     }
     return count;
-  } catch (err: any) {
-    console.error('[ad-metrics] Google Ads error:', err.message);
+  } catch (err) {
+    console.error('[ad-metrics] Google Ads error:', errorMessage(err));
     return 0;
   }
 }
@@ -90,14 +91,14 @@ async function pullMetaAdsMetrics(supabase: ReturnType<typeof getAdmin>): Promis
     const res = await fetch(
       `https://graph.facebook.com/v25.0/${META_AD_ACCOUNT}/insights?fields=campaign_name,campaign_id,impressions,clicks,actions,spend&time_range={"since":"${yesterday}","until":"${yesterday}"}&level=campaign&access_token=${token}`
     );
-    const data: any = await res.json();
+    const data = await res.json();
     let count = 0;
 
     for (const row of (data.data || [])) {
       const impressions = parseInt(row.impressions || '0');
       const clicks = parseInt(row.clicks || '0');
       const spend = parseFloat(row.spend || '0');
-      const conversions = (row.actions || []).find((a: any) => a.action_type === 'offsite_conversion.fb_pixel_lead')?.value || 0;
+      const conversions = (row.actions || []).find((a: { action_type: string; value: string }) => a.action_type === 'offsite_conversion.fb_pixel_lead')?.value || 0;
       const cpa = conversions > 0 ? spend / conversions : null;
       const ctr = impressions > 0 ? (clicks / impressions) * 100 : null;
 
@@ -116,8 +117,8 @@ async function pullMetaAdsMetrics(supabase: ReturnType<typeof getAdmin>): Promis
       count++;
     }
     return count;
-  } catch (err: any) {
-    console.error('[ad-metrics] Meta Ads error:', err.message);
+  } catch (err) {
+    console.error('[ad-metrics] Meta Ads error:', errorMessage(err));
     return 0;
   }
 }

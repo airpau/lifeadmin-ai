@@ -462,7 +462,7 @@ export default function DocsPage() {
             answer consumer-rights questions correctly. Generic LLMs cite repealed acts and confuse
             English law with Scots law. Enterprise UK clients fail security review when the LLM cites the
             wrong CCA section. Examples: Sierra, Decagon, Forethought, Cleo, Plum, PolyAI, DigitalGenius,
-            Crescendo. Vertical chatbots inside Cleo / Plum / Snoop / Moneyhub / Trustpilot.
+            Crescendo. Vertical chatbots inside Cleo / Plum / Snoop / Trustpilot.
           </p>
           <p>
             <strong>Trigger</strong>: the user asks the agent a consumer-rights question. The agent

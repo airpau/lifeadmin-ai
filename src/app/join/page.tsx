@@ -43,7 +43,7 @@ function JoinContent() {
 
   const perks = [
     'AI complaint letters citing UK consumer law',
-    'Find hidden subscriptions draining your bank',
+    'Find forgotten subscriptions in your inbox',
     'Compare deals from top UK providers',
     'Track contract end dates with renewal alerts',
   ];

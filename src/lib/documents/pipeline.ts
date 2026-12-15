@@ -72,8 +72,7 @@ import {
   searchGraphDocumentIds,
 } from '@/lib/documents/graph-docs';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 /** Minimum confidence to keep an email body (no attachment) as a document. */
 export const BODY_SNAPSHOT_MIN_CONFIDENCE = 0.6;

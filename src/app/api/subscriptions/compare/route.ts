@@ -50,7 +50,7 @@ export async function GET(request: NextRequest) {
 
       // Filter out subscriptions with excluded categories/provider_types
       // but keep subscriptions whose provider name matches known switchable providers
-      const filteredSubs = subs.filter((s: any) => {
+      const filteredSubs = subs.filter((s) => {
         const cat = (s.category || s.provider_type || '').toLowerCase();
         if (cat && excludedCategories.has(cat)) return false;
         if (s.category || s.provider_type) return true;
@@ -63,8 +63,8 @@ export async function GET(request: NextRequest) {
         return NextResponse.json({ totalAnnualSaving: 0, count: 0, subscriptionsCompared: 0, subscriptions: [] });
       }
 
-      const subIds = filteredSubs.map((s: any) => s.id);
-      const subMap = new Map(filteredSubs.map((s: any) => [s.id, s]));
+      const subIds = filteredSubs.map((s) => s.id);
+      const subMap = new Map(filteredSubs.map((s) => [s.id, s]));
 
       const { data: comps } = await supabase
         .from('subscription_comparisons')
@@ -73,7 +73,10 @@ export async function GET(request: NextRequest) {
         .eq('dismissed', false)
         .order('annual_saving', { ascending: false });
 
-      const grouped: Record<string, any[]> = {};
+      const grouped: Record<string, Array<{
+        dealProvider: string; dealName: string; dealUrl: string;
+        currentPrice: number; dealPrice: number; annualSaving: number;
+      }>> = {};
       let totalAnnualSaving = 0;
       let count = 0;
 

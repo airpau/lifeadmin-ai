@@ -349,7 +349,7 @@ export async function POST(request: NextRequest) {
   }
 
   const validated = validateRequest(body);
-  if ('code' in validated && validated.code === 'VALIDATION') {
+  if ('code' in validated) {
     await logUsage(key.id, '/v1/disputes', 400, Date.now() - t0, { error_code: 'VALIDATION' });
     const errBody = { error: validated.message };
     if (idemKey) await writeIdempotencyCache(key.id, idemKey, 400, errBody);
@@ -359,7 +359,7 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  const result = await resolveDispute(validated as any);
+  const result = await resolveDispute(validated);
   if ('code' in result) {
     const status = result.code === 'NO_STATUTE_MATCH'
       ? 422

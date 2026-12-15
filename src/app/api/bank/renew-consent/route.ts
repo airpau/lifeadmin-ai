@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
@@ -17,6 +18,7 @@ import { reconfirmConsent } from '@/lib/yapily';
  * 5. On failure: returns error suggesting full reconnection
  */
 export async function POST(request: NextRequest) {
+  if (isRetiredApi('/api/bank/renew-consent')) return retiredResponse();
   const supabase = await createClient();
   const {
     data: { user },

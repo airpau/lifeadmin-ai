@@ -1,3 +1,5 @@
+import { mentionsRetiredFeature } from '../retired-features';
+
 /**
  * Unverifiable-claims guard for outbound social copy.
  *
@@ -25,6 +27,7 @@
 export type ClaimViolation = {
   /** Which rule fired. */
   kind:
+    | 'retired_feature'
     | 'success_rate'
     | 'aggregate_recovery'
     | 'average_user_outcome'
@@ -138,6 +141,9 @@ const RULES: { kind: ClaimViolation['kind']; pattern: RegExp; statutoryExempt?: 
  */
 export function findUnverifiableClaims(caption: string): ClaimViolation[] {
   const found: ClaimViolation[] = [];
+  if (mentionsRetiredFeature(caption)) {
+    found.push({ kind: 'retired_feature', match: caption.slice(0, 120) });
+  }
   const seen = new Set<string>();
 
   for (const rule of RULES) {

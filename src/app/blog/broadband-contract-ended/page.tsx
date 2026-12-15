@@ -153,7 +153,7 @@ export default function BroadbandBlogPost() {
       <p>
         Keeping track of contract end dates across broadband, mobile, energy and
         insurance is a pain. Paybacker does it automatically. Connect your email
-        or bank account, and our AI identifies your broadband provider, detects
+        and our AI identifies your broadband provider, detects
         whether you&apos;re in or out of contract, and flags when your renewal
         date is approaching — so you never accidentally roll onto an expensive
         out-of-contract rate.

@@ -277,11 +277,11 @@ export const WAITLIST_SEQUENCE: SequenceEmail[] = [
     <div style="${box}">
       <p style="color:#059669;font-weight:700;margin:0 0 12px;font-size:15px;">WHAT YOU GET FROM DAY ONE</p>
       <ul style="color:#6B7280;padding-left:18px;line-height:2.2;margin:0;font-size:14px;">
-        <li>Connect your bank account to detect all subscriptions instantly</li>
+        <li>Add subscriptions manually or find them in your inbox</li>
         <li>Track every contract with renewal dates and alerts</li>
         <li>Generate complaint letters citing Consumer Rights Act 2015</li>
         <li>AI cancellation emails for every unwanted subscription</li>
-        <li>Full spending intelligence dashboard</li>
+        <li>Track renewal dates in your dashboard</li>
       </ul>
     </div>
 

@@ -4,13 +4,7 @@ export const alt = 'Paybacker - AI-Powered Money Recovery for UK Consumers';
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
-export default async function Image() {
-  // Use fetch instead of fs to work in both Node and Edge runtimes
-  const bgRes = await fetch(new URL('/og-background.png', process.env.NEXT_PUBLIC_APP_URL || 'https://paybacker.co.uk'));
-  const bgBuffer = await bgRes.arrayBuffer();
-  const bgBase64 = Buffer.from(bgBuffer).toString('base64');
-  const bgSrc = `data:image/png;base64,${bgBase64}`;
-
+export default function Image() {
   return new ImageResponse(
     (
       <div
@@ -22,23 +16,12 @@ export default async function Image() {
           alignItems: 'flex-start',
           justifyContent: 'center',
           padding: '80px',
+          backgroundColor: '#0b1220',
+          backgroundImage: 'linear-gradient(115deg, #0b1220 46%, #134e4a 100%)',
           position: 'relative',
           overflow: 'hidden',
         }}
       >
-        {/* Background image */}
-        <img
-          src={bgSrc}
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-          }}
-        />
-
         {/* Content overlay */}
         <div style={{ display: 'flex', flexDirection: 'column', position: 'relative', maxWidth: '800px' }}>
           {/* Logo */}
@@ -58,7 +41,7 @@ export default async function Image() {
               display: 'flex',
             }}
           >
-            Get your money back in 30 seconds
+            Challenge an unfair bill
           </div>
 
           {/* Subheadline */}
@@ -71,19 +54,19 @@ export default async function Image() {
               display: 'flex',
             }}
           >
-            AI complaint letters citing exact UK consumer law. Free to use.
+            Describe the problem and get a draft complaint letter for free.
           </div>
 
           {/* Stats row */}
           <div style={{ display: 'flex', gap: '40px' }}>
             {[
-              { value: '£520', label: 'max flight claim' },
-              { value: '30 sec', label: 'letter generation' },
-              { value: '56', label: 'UK deals' },
+              { value: '01', label: 'Check your case' },
+              { value: '02', label: 'Review your draft' },
+              { value: '03', label: 'Send it to your provider' },
             ].map((stat) => (
               <div key={stat.label} style={{ display: 'flex', flexDirection: 'column' }}>
                 <span style={{ fontSize: '28px', fontWeight: 700, color: '#34D399' }}>{stat.value}</span>
-                <span style={{ fontSize: '13px', color: '#64748b', marginTop: '2px' }}>{stat.label}</span>
+                <span style={{ fontSize: '13px', color: '#cbd5e1', marginTop: '2px' }}>{stat.label}</span>
               </div>
             ))}
           </div>
@@ -96,7 +79,7 @@ export default async function Image() {
             bottom: '32px',
             left: '80px',
             fontSize: '16px',
-            color: '#475569',
+            color: '#94a3b8',
             display: 'flex',
           }}
         >

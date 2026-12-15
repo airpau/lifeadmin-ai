@@ -9,7 +9,6 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import crypto from 'node:crypto';
 import { audit, extractClientMeta } from '@/lib/b2b/audit';
 import { authPortal, burnMagicLinkToken } from "@/lib/b2b/session";
 
@@ -23,16 +22,8 @@ function getAdmin() {
   );
 }
 
-async function verifyToken(supabase: any, token: string, email: string): Promise<boolean> {
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const { data } = await supabase.from('b2b_portal_tokens').select('id, expires_at, used_at').eq('token_hash', tokenHash).eq('email', email).maybeSingle();
-  if (!data || data.used_at || new Date(data.expires_at) < new Date()) return false;
-  await supabase.from('b2b_portal_tokens').update({ used_at: new Date().toISOString() }).eq('id', data.id);
-  return true;
-}
-
 export async function POST(request: NextRequest) {
-  let body: any;
+  let body: Record<string, unknown>;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
   }
@@ -46,7 +37,7 @@ export async function POST(request: NextRequest) {
 
   // Resolve owner; member must be admin to mutate.
   const { resolveOwner } = await import('../portal-members/route');
-  const { owner, role } = await resolveOwner(supabase as any, email);
+  const { owner, role } = await resolveOwner(supabase, email);
   if (role !== 'admin') return NextResponse.json({ error: 'Admin role required.' }, { status: 403 });
 
   const { data: row } = await supabase
@@ -57,7 +48,7 @@ export async function POST(request: NextRequest) {
     .maybeSingle();
   if (!row) return NextResponse.json({ error: 'Key not found' }, { status: 404 });
 
-  const patch: Record<string, any> = {};
+  const patch: Record<string, unknown> = {};
   if (Array.isArray(body?.allowed_ips) || body?.allowed_ips === null) {
     if (row.tier === 'starter') {
       return NextResponse.json({ error: 'IP allow-listing is available on Growth and Enterprise tiers.' }, { status: 403 });

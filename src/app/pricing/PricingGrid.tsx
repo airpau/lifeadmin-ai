@@ -163,7 +163,7 @@ export default function PricingGrid() {
           <div className="founding" style={{ visibility: 'hidden' }}>—</div>
           <ul>
             <li>3 AI dispute letters / month</li>
-            <li>2 bank accounts · daily auto-sync</li>
+            <li>Scan one email inbox</li>
             <li>Manual subscription tracker</li>
             <li>Public deals marketplace</li>
             <li>Telegram Pocket Agent + AI chatbot</li>
@@ -184,10 +184,10 @@ export default function PricingGrid() {
           <AnnualLine tier="essential" isYearly={isYearly} />
           <ul>
             <li>Unlimited AI dispute letters</li>
-            <li>Bank sync — 3 accounts</li>
+            <li>Price change alerts</li>
             <li>Email inbox scan — 3 accounts</li>
             <li>Pocket Agent in Telegram</li>
-            <li>Renewal reminders &amp; price-increase alerts</li>
+            <li>Renewal reminders</li>
           </ul>
           <PricingCTA
             plan="essential"
@@ -205,8 +205,8 @@ export default function PricingGrid() {
           <AnnualLine tier="pro" isYearly={isYearly} />
           <ul>
             <li>Everything in Essential</li>
-            <li>Unlimited bank &amp; email connections</li>
-            <li><strong>Unlimited Spaces</strong> — group personal, business and joint accounts separately in Money Hub</li>
+            <li>Unlimited email connections</li>
+            <li>CSV export for subscriptions and disputes</li>
             <li><strong>Pocket Agent on WhatsApp</strong> — instant alerts &amp; replies</li>
             <li>Daily morning brief &amp; weekly recovery digest</li>
             <li>Watchdog checks your inbox every 30 minutes</li>
@@ -249,7 +249,7 @@ export default function PricingGrid() {
               <li>Each person gets their own login and their own account</li>
               <li>
                 <strong>Nobody sees anyone else&rsquo;s money.</strong> Accounts,
-                transactions, budgets and disputes stay completely private to
+                subscriptions, documents and disputes stay completely private to
                 each person
               </li>
               <li>One bill, one card, one renewal date</li>

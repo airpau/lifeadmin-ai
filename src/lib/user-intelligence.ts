@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * Helpers around `user_intelligence_profile` and `merchant_category_wisdom`.
  *
@@ -21,7 +22,6 @@
  * request path.
  */
 
-import type { SupabaseClient } from '@supabase/supabase-js';
 
 // Categories that are predominantly used on business / sole-trader
 // accounts. Used to nudge account_mode toward 'business'.
@@ -49,10 +49,7 @@ const PERSONAL_CATEGORIES = new Set([
  * Fire-and-forget. Errors are swallowed.
  */
 export async function bumpUserIntelligence(
-  // SupabaseClient typings diverge between server-side and admin-role
-  // creators; accept either by typing as `any`.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  client: any,
+  client: SupabaseClient,
   userId: string,
   newCategory: string,
 ): Promise<void> {
@@ -112,8 +109,7 @@ export async function bumpUserIntelligence(
  * Fire-and-forget.
  */
 export async function voteMerchantCategoryWisdom(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  client: any,
+  client: SupabaseClient,
   merchantPattern: string,
   userCategory: string,
   source: 'user' | 'ai' | 'system' = 'user',
@@ -152,8 +148,7 @@ export async function voteMerchantCategoryWisdom(
  * Fire-and-forget. Caps propagation at 500 rows per call.
  */
 export async function propagateMerchantWisdom(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  client: any,
+  client: SupabaseClient,
   merchantPattern: string,
   newCategory: string,
   excludeUserId: string,

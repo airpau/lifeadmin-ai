@@ -1,5 +1,5 @@
 /** @type {import('tailwindcss').Config} */
-export default {
+const config = {
   content: [
     './popup/**/*.{ts,tsx,html}',
     './side-panel/**/*.{ts,tsx,html}',
@@ -20,3 +20,5 @@ export default {
   },
   plugins: [],
 }
+
+export default config

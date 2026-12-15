@@ -1,3 +1,4 @@
+import { isObject } from '../lib/json';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '../config';
 import { AgentDefinition } from '../types';
@@ -43,7 +44,7 @@ export function createSafetyChecker(agentDef: AgentDefinition, runId: string) {
   const MAX_SUPABASE_CALLS = 30;
   const MAX_EMAIL_CALLS = 5;
 
-  async function checkPreToolUse(toolName: string, toolInput: Record<string, any>): Promise<SafetyDecision> {
+  async function checkPreToolUse(toolName: string, toolInput: unknown): Promise<SafetyDecision> {
     // Rate limit supabase calls
     if (toolName.includes('query_table') || toolName.includes('insert_row') ||
         toolName.includes('update_row') || toolName.includes('count_rows') ||
@@ -64,7 +65,7 @@ export function createSafetyChecker(agentDef: AgentDefinition, runId: string) {
 
     // Block writes to protected tables
     if (toolName.includes('insert_row') || toolName.includes('update_row')) {
-      const table = toolInput.table as string;
+      const table = isObject(toolInput) && typeof toolInput.table === 'string' ? toolInput.table : null;
       if (table) {
         if (NEVER_WRITE_TABLES.includes(table)) {
           return { allowed: false, reason: `Table "${table}" is never writable by agents.` };
@@ -84,7 +85,7 @@ export function createSafetyChecker(agentDef: AgentDefinition, runId: string) {
     return { allowed: true };
   }
 
-  async function auditToolCall(toolName: string, toolInput: any, toolOutput: string): Promise<void> {
+  async function auditToolCall(toolName: string, toolInput: unknown, toolOutput: string): Promise<void> {
     try {
       const sb = createClient(config.SUPABASE_URL, config.SUPABASE_SERVICE_ROLE_KEY);
       await sb.from('agent_run_audit').insert({

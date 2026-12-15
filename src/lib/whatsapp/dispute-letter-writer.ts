@@ -19,7 +19,7 @@
  *
  *   1. Resolve the dispute the user is asking us to act on.
  *   2. Build `groundingContext` from real Supabase rows
- *      (profiles, disputes, correspondence, bank_connections,
+ *      (profiles, disputes, correspondence,
  *      legal_references).
  *   3. Validate against `validateGroundingForLetter(ctx, { kind })`
  *      — `kind: 'initial'` requires supplierName, amount,
@@ -76,7 +76,7 @@ export interface DisputeGroundingContext {
   amount: number | null;
   /** ISO date the disputed transaction happened. */
   transactionDate: string | null;
-  /** Linked bank account name, if any. */
+  /** Retained for existing callers. */
   accountName: string | null;
   /** The issue_summary field on the dispute row. */
   disputeReason: string;
@@ -265,21 +265,6 @@ export async function buildGroundingContext(
     return { error: 'Dispute not found for this user.' };
   }
 
-  let accountName: string | null = null;
-  if (dispute.account_number) {
-    const { data: bank } = await sb
-      .from('bank_connections')
-      .select('name, account_name')
-      .eq('user_id', userId)
-      .maybeSingle();
-    accountName =
-      (bank as { account_name?: string | null; name?: string | null } | null)
-        ?.account_name ??
-      (bank as { account_name?: string | null; name?: string | null } | null)
-        ?.name ??
-      null;
-  }
-
   const categories = categoriesForIssueType(
     dispute.issue_type as string | null,
     dispute.provider_type as string | null,
@@ -354,7 +339,7 @@ export async function buildGroundingContext(
         ? Number(dispute.disputed_amount)
         : null,
     transactionDate: (dispute.transaction_date as string | null) ?? null,
-    accountName,
+    accountName: null,
     disputeReason: (dispute.issue_summary as string) ?? '',
     issueType: (dispute.issue_type as string | null) ?? null,
     providerType: (dispute.provider_type as string | null) ?? null,
@@ -427,7 +412,7 @@ export function validateGroundingForLetter(
     return {
       ok: false,
       field: 'transactionDate',
-      friendlyMessage: `What date was the £${ctx.amount.toFixed(2)} ${ctx.supplierName} charge? Check your Money Hub if you're not sure — DD/MM/YYYY is fine.`,
+      friendlyMessage: `What date was the £${ctx.amount.toFixed(2)} ${ctx.supplierName} charge? Check the invoice or receipt if you're not sure — DD/MM/YYYY is fine.`,
       writeTarget: {
         table: 'disputes',
         field: 'transaction_date',

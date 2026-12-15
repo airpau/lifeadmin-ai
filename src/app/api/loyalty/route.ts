@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { getLoyaltyStatus, REDEMPTION_OPTIONS, LOYALTY_TIERS } from '@/lib/loyalty';
@@ -25,7 +26,7 @@ export async function GET() {
         isCurrent: key === status.tier,
       })),
     });
-  } catch (err: any) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json({ error: errorMessage(err) }, { status: 500 });
   }
 }

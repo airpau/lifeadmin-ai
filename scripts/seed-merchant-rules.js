@@ -1,7 +1,8 @@
-const { createClient } = require('@supabase/supabase-js');
+import dotenv from 'dotenv';
+import { createClient } from '@supabase/supabase-js';
 
 // Load environment variables if they exist
-require('dotenv').config({ path: '.env.local' });
+dotenv.config({ path: '.env.local' });
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -29,7 +30,7 @@ const RULES = [
 async function seed() {
   console.log("Seeding merchant rules...");
   for (const rule of RULES) {
-    const { data, error } = await supabase
+    const { error } = await supabase
       .from('merchant_rules')
       .upsert({ 
         pattern: rule.raw_name, 

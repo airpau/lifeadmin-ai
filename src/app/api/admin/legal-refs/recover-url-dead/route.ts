@@ -90,7 +90,7 @@ async function askPerplexityForRecovery(args: {
     `If no current URL exists or the page has been removed entirely, return current_url: null.`,
   ].join(' ');
 
-  const res = await tryResearchWeb<any>({
+  const res = await tryResearchWeb<Record<string, unknown>>({
     prompt: userPrompt,
     system:
       'You are a UK legal-citation URL-recovery assistant. Return STRICT JSON only — no markdown, no commentary. ' +
@@ -210,9 +210,7 @@ export async function POST(request: NextRequest) {
 
   for (const row of rows) {
     summary.probed++;
-    // eslint-disable-next-line no-await-in-loop
     const def = await probe(row.source_url, null);
-    // eslint-disable-next-line no-await-in-loop
     const ua = await probe(row.source_url, BROWSER_UA);
 
     let category: 'still_dead' | 'now_resolves' | 'redirected_to_authority' = 'still_dead';
@@ -247,7 +245,6 @@ export async function POST(request: NextRequest) {
         `4xx/5xx (default UA=${def.status}, browser UA=${ua.status}). ` +
         'Verify the destination still cites the same law before approving.';
 
-      // eslint-disable-next-line no-await-in-loop
       const { data: insertedRow, error: insErr } = await admin
         .from('legal_ref_corrections')
         .insert({
@@ -284,7 +281,6 @@ export async function POST(request: NextRequest) {
       // redirect even though the page may have moved on the same domain.
       const pubDomain = publisherDomain(row.source_url);
       if (pubDomain) {
-        // eslint-disable-next-line no-await-in-loop
         const recovery = await askPerplexityForRecovery({
           oldUrl: row.source_url,
           lawName: row.law_name,
@@ -346,7 +342,6 @@ export async function POST(request: NextRequest) {
             // 1. UPDATE legal_references — single mutation, gated by all four
             //    conditions above (HIGH + samePublisher + sameAuthority +
             //    proposedUrl validated via checkUkLegalAuthority).
-            // eslint-disable-next-line no-await-in-loop
             const { error: refErr } = await admin
               .from('legal_references')
               .update({
@@ -366,9 +361,7 @@ export async function POST(request: NextRequest) {
               //    rows in the admin "Auto-applied (last 7 days)" panel.
               //    The dated proposer tag is therefore left UNCHANGED — the
               //    panel and existing rows key off that exact string.
-              // eslint-disable-next-line no-await-in-loop
               const nowIso = new Date().toISOString();
-              // eslint-disable-next-line no-await-in-loop
               await admin.from('legal_ref_corrections').insert({
                 ref_id: row.id,
                 proposer: 'url-recovery-perplexity-2026-04-30',
@@ -391,7 +384,6 @@ export async function POST(request: NextRequest) {
 
               // 3. Audit row in legal_ref_verifications (γ). The
               //    `perplexity_response` COLUMN name is unchanged.
-              // eslint-disable-next-line no-await-in-loop
               await admin.from('legal_ref_verifications').insert({
                 ref_id: row.id,
                 verifier: 'auto-apply-url-dead-recovery',
@@ -420,7 +412,6 @@ export async function POST(request: NextRequest) {
           } else {
             // MEDIUM confidence — queue for founder review (no change in
             // policy here vs. the previous behaviour).
-            // eslint-disable-next-line no-await-in-loop
             const { data: insertedRow, error: insErr } = await admin
               .from('legal_ref_corrections')
               .insert({
@@ -467,7 +458,6 @@ export async function POST(request: NextRequest) {
             `with confidence=${recovery?.confidence ?? 'n/a'}` +
             (recovery?.reasoning ? `. Reasoning: ${recovery.reasoning}` : '.');
 
-          // eslint-disable-next-line no-await-in-loop
           await admin.from('business_log').insert({
             category: 'compliance',
             title: `url_dead — manual research needed: ${row.law_name}`,
@@ -476,7 +466,6 @@ export async function POST(request: NextRequest) {
           });
 
           const actionInstruction = buildActionInstruction(pubDomain, row.law_name);
-          // eslint-disable-next-line no-await-in-loop
           const { data: insertedRow, error: insErr } = await admin
             .from('legal_ref_corrections')
             .insert({
@@ -508,7 +497,6 @@ export async function POST(request: NextRequest) {
     }
 
     // Polite throttle.
-    // eslint-disable-next-line no-await-in-loop
     await new Promise((r) => setTimeout(r, 250));
   }
 

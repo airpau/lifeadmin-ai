@@ -29,8 +29,7 @@ import { refreshMicrosoftToken } from '@/lib/outlook';
 import { decryptToken, encryptToken, isTokenUnreadable } from '@/lib/email/token-crypto';
 import { isPermanentRefreshFailure } from '@/lib/email/oauth-refresh-error';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Admin = SupabaseClient<any, any, any>;
+type Admin = SupabaseClient;
 
 export type OAuthScanProvider = 'google' | 'outlook';
 

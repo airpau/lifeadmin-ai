@@ -43,7 +43,7 @@ export default function PocketAgentPage() {
         <p className="text-base md:text-lg text-slate-600 max-w-2xl mb-8">
           Ask anything about your money — &ldquo;show my subs&rdquo;, &ldquo;write a complaint letter to EE&rdquo;,
           &ldquo;is anything renewing this week?&rdquo; — and get back a real answer
-          grounded in your bank data, plus a Paybacker action you can take in one tap.
+          based on your subscriptions and disputes, plus a Paybacker action you can take in one tap.
         </p>
         <div className="flex flex-col sm:flex-row gap-3">
           <Link
@@ -181,11 +181,11 @@ export default function PocketAgentPage() {
           {[
             '"Show my subscriptions and what I spend on each"',
             '"Write a complaint letter to EE about the price hike"',
-            '"What\'s due to be paid this week?"',
+            '"What\'s renewing this week?"',
             '"Send me a morning summary at 9am every day"',
             '"How much have I saved with Paybacker?"',
             '"Reply to OneStream that I\'m available any day except Friday"',
-            '"Set a budget of £400 for groceries"',
+            '"Show me my open disputes"',
             '"Quiet hours from 11pm to 7am"',
           ].map((q) => (
             <div key={q} className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-sm text-slate-700">
@@ -201,9 +201,9 @@ export default function PocketAgentPage() {
         <ul className="space-y-2 text-sm text-slate-600 leading-relaxed">
           <li>• Reply <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">STOP</code> any time to opt out — instant, irreversible until you re-link.</li>
           <li>• Tweak which alerts go where in <Link href="/dashboard/settings/notifications" className="text-emerald-600 underline">Notification preferences</Link> — quiet hours apply to all phone-buzz channels.</li>
-          <li>• Set custom schedules: &ldquo;send the morning summary at 9am&rdquo;, &ldquo;remind me 60 days before contracts end&rdquo;, &ldquo;budget alerts only when I&apos;m over 90%&rdquo;.</li>
+          <li>• Set custom schedules: &ldquo;send the morning summary at 9am&rdquo;, &ldquo;remind me 60 days before contracts end&rdquo;.</li>
           <li>• Switching channels (Telegram → WhatsApp or back) takes one tap from the Pocket Agent card on your profile.</li>
-          <li>• Your bank data and dispute history never leave Paybacker — the agent reads them at message time and replies with the answer, nothing is shared with Meta beyond the message text you read.</li>
+          <li>• Only ask for details you are comfortable seeing in your chosen messaging app.</li>
         </ul>
       </section>
     </main>

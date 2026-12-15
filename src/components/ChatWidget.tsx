@@ -5,63 +5,85 @@ import { usePathname } from 'next/navigation';
 import { MessageCircle, X, Send, Loader2 } from 'lucide-react';
 import Image from 'next/image';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'recharts';
+import { mentionsRetiredFeature } from '@/lib/retired-features';
 import { isAtLeastEssential } from '@/lib/tier-rank';
 
 const CHART_COLORS = ['#34d399', '#a78bfa', '#3b82f6', '#f59e0b', '#ef4444', '#64748b', '#ec4899', '#14b8a6'];
 
-function InlineChart({ chartJson }: { chartJson: string }) {
+type ChartPoint = { name: string; value: number };
+
+function isChartPoint(point: unknown): point is ChartPoint {
+  return !!point && typeof point === 'object'
+    && 'name' in point && typeof point.name === 'string'
+    && 'value' in point && typeof point.value === 'number' && Number.isFinite(point.value);
+}
+
+function parseChart(text: string) {
+  let chart: unknown;
   try {
-    const chart = JSON.parse(chartJson);
-    if (!chart.data || !Array.isArray(chart.data)) return null;
-
-    const tooltipStyle = { background: '#0f172a', border: '1px solid #1e293b', borderRadius: '6px', fontSize: '11px' };
-
-    if (chart.chart_type === 'pie') {
-      return (
-        <div className="my-2 bg-white rounded-lg p-3">
-          {chart.title && <p className="text-xs text-slate-900 font-medium mb-2">{chart.title}</p>}
-          <ResponsiveContainer width="100%" height={160}>
-            <PieChart>
-              <Pie data={chart.data} cx="50%" cy="50%" innerRadius={30} outerRadius={55} paddingAngle={2} dataKey="value" nameKey="name">
-                {chart.data.map((_: any, i: number) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-              </Pie>
-              <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#e2e8f0' }} formatter={(v: any) => [`£${v}`, '']} />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="flex flex-wrap gap-2 mt-1">
-            {chart.data.map((d: any, i: number) => (
-              <span key={i} className="text-[9px] text-slate-500 flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full inline-block" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
-                {d.name}: £{d.value}
-              </span>
-            ))}
-          </div>
-        </div>
-      );
-    }
-
-    if (chart.chart_type === 'bar') {
-      return (
-        <div className="my-2 bg-white rounded-lg p-3">
-          {chart.title && <p className="text-xs text-slate-900 font-medium mb-2">{chart.title}</p>}
-          <ResponsiveContainer width="100%" height={160}>
-            <BarChart data={chart.data}>
-              <XAxis dataKey="name" tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
-              <YAxis tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} width={40} />
-              <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#e2e8f0' }} formatter={(v: any) => [`£${v}`, '']} />
-              <Bar dataKey="value" radius={[4, 4, 0, 0]}>
-                {chart.data.map((_: any, i: number) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      );
-    }
-
-    return null;
+    chart = JSON.parse(text);
   } catch {
     return null;
   }
+  if (!chart || typeof chart !== 'object'
+    || !('chart_type' in chart) || (chart.chart_type !== 'pie' && chart.chart_type !== 'bar')
+    || !('data' in chart) || !Array.isArray(chart.data) || !chart.data.every(isChartPoint)) return null;
+  return {
+    chart_type: chart.chart_type,
+    title: 'title' in chart && typeof chart.title === 'string' ? chart.title : undefined,
+    data: chart.data,
+  };
+}
+
+function InlineChart({ chartJson }: { chartJson: string }) {
+  const chart = parseChart(chartJson);
+  if (!chart) return null;
+
+  const tooltipStyle = { background: '#0f172a', border: '1px solid #1e293b', borderRadius: '6px', fontSize: '11px' };
+
+  if (chart.chart_type === 'pie') {
+    return (
+      <div className="my-2 bg-white rounded-lg p-3">
+        {chart.title && <p className="text-xs text-slate-900 font-medium mb-2">{chart.title}</p>}
+        <ResponsiveContainer width="100%" height={160}>
+          <PieChart>
+            <Pie data={chart.data} cx="50%" cy="50%" innerRadius={30} outerRadius={55} paddingAngle={2} dataKey="value" nameKey="name">
+              {chart.data.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+            </Pie>
+            <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#e2e8f0' }} formatter={(v) => [`£${v}`, '']} />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="flex flex-wrap gap-2 mt-1">
+          {chart.data.map((d, i) => (
+            <span key={i} className="text-[9px] text-slate-500 flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full inline-block" style={{ background: CHART_COLORS[i % CHART_COLORS.length] }} />
+              {d.name}: £{d.value}
+            </span>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (chart.chart_type === 'bar') {
+    return (
+      <div className="my-2 bg-white rounded-lg p-3">
+        {chart.title && <p className="text-xs text-slate-900 font-medium mb-2">{chart.title}</p>}
+        <ResponsiveContainer width="100%" height={160}>
+          <BarChart data={chart.data}>
+            <XAxis dataKey="name" tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fill: '#64748b', fontSize: 10 }} axisLine={false} tickLine={false} width={40} />
+            <Tooltip contentStyle={tooltipStyle} itemStyle={{ color: '#e2e8f0' }} formatter={(v) => [`£${v}`, '']} />
+            <Bar dataKey="value" radius={[4, 4, 0, 0]}>
+              {chart.data.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  return null;
 }
 
 function renderAssistantMessage(content: string) {
@@ -101,7 +123,12 @@ export default function ChatWidget() {
       try {
         // Use sessionStorage so chat clears on new browser session
         const saved = sessionStorage.getItem('pb_chat_history');
-        if (saved) return JSON.parse(saved);
+        if (saved) {
+          const history = JSON.parse(saved);
+          if (Array.isArray(history)) return history.filter((entry: Message) =>
+            typeof entry?.content === 'string' && (entry.role === 'user' ||
+              (entry.role === 'assistant' && !mentionsRetiredFeature(entry.content))));
+        }
       } catch {}
     }
     return [];
@@ -115,9 +142,6 @@ export default function ChatWidget() {
   const [hidden, setHidden] = useState(false);
   const [showTeaser, setShowTeaser] = useState(false);
   const pathname = usePathname();
-
-  // Pages where the teaser popup should never appear
-  const TEASER_EXCLUDED_PATHS = ['/pricing', '/checkout', '/auth', '/login', '/signup'];
 
   // Teaser is available but does not auto-open. The chat bubble icon is sufficient.
   // Users can still see the teaser if triggered by explicit interaction in the future.
@@ -172,7 +196,7 @@ export default function ChatWidget() {
 
     // Detect if this message is likely about subscriptions for loading indicator
     const lowerText = text.toLowerCase();
-    const isSubRequest = /subscri|add\s|remove\s|delete\s|cancel\s|show\s(my|all)|list\s|update\s|change\s|edit\s|how much|spending/.test(lowerText);
+    const isSubRequest = /subscri|add\s|remove\s|delete\s|cancel\s|show\s(my|all)|list\s|update\s|change\s|edit\s|how much|renewal/.test(lowerText);
     setLoadingMessage(isSubRequest ? 'Checking your subscriptions...' : null);
 
     try {
@@ -292,6 +316,7 @@ export default function ChatWidget() {
             setOpen(true);
           }}
           className="fixed bottom-6 right-6 z-50 bg-mint-400 hover:bg-mint-500 text-navy-950 w-14 h-14 rounded-full shadow-lg shadow-[--shadow-glow-mint] flex items-center justify-center transition-all hover:scale-105"
+          data-chat-launcher
           aria-label="Open chat"
         >
           <MessageCircle className="h-6 w-6" />
@@ -300,14 +325,16 @@ export default function ChatWidget() {
 
       {/* Chat panel */}
       {open && (
-        <div className="fixed bottom-16 right-4 z-50 w-[380px] max-w-[calc(100vw-2rem)] h-[460px] max-h-[calc(100vh-8rem)] bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden md:bottom-6 md:right-6 md:h-[520px] md:max-h-[calc(100vh-6rem)]">
+        <div role="dialog" aria-label="Paybacker Support" onKeyDown={event => {
+          if (event.key === 'Escape') setOpen(false);
+        }} className="fixed bottom-16 right-4 z-50 w-[380px] max-w-[calc(100vw-2rem)] h-[460px] max-h-[calc(100vh-8rem)] bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden md:bottom-6 md:right-6 md:h-[520px] md:max-h-[calc(100vh-6rem)]">
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-3 bg-slate-100 border-b border-slate-200">
             <div className="flex items-center gap-2">
               <Image src="/brand/paybacker-mark.png" alt="Paybacker" width={24} height={24} className="rounded-lg" />
               <div>
                 <p className="text-slate-900 text-sm font-semibold">Paybacker Support</p>
-                <p className="text-green-400 text-xs">Online</p>
+                <p className="text-green-800 text-xs">Online</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -321,6 +348,7 @@ export default function ChatWidget() {
                 </button>
               )}
               <button
+                aria-label="Close chat"
                 onClick={() => setOpen(false)}
                 className="text-slate-500 hover:text-slate-900 transition-all p-1"
               >
@@ -335,15 +363,15 @@ export default function ChatWidget() {
               <div className="text-center py-6">
                 <Image src="/brand/paybacker-mark.png" alt="Paybacker" width={40} height={40} className="rounded-lg mx-auto mb-3" />
                 <p className="text-slate-900 font-medium mb-1">Hi there!</p>
-                <p className="text-slate-500 text-sm mb-3">I can help you organise your finances through conversation. Try asking me to recategorise transactions, find missing subscriptions, check your spending, or dispute a bill.</p>
+                <p className="text-slate-500 text-sm mb-3">I can help you track subscriptions, review renewal dates or draft a complaint about a bill.</p>
                 <div className="space-y-2">
                   {/* isAtLeastEssential, not an essential/pro list — Household
                       users get the paid prompt set too. */}
                   {(isAtLeastEssential(userTier)
                     ? [
                         'Show my subscriptions',
-                        'Find my OneStream payments',
-                        "What's my biggest expense category?",
+                        'Which contracts are ending soon?',
+                        "What disputes are still open?",
                         'Help me dispute a bill',
                       ]
                     : [
@@ -455,11 +483,14 @@ export default function ChatWidget() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={handleKeyDown}
+                autoFocus
+                aria-label="Message to support"
                 placeholder="Type a message..."
                 className="flex-1 bg-slate-100 border border-slate-200 rounded-xl px-4 py-2.5 text-sm text-slate-900 placeholder-slate-500 focus:outline-none focus:border-mint-400"
                 disabled={loading}
               />
               <button
+                aria-label="Send message"
                 onClick={sendMessage}
                 disabled={!input.trim() || loading}
                 className="bg-mint-400 hover:bg-mint-500 disabled:opacity-50 disabled:cursor-not-allowed text-navy-950 w-10 h-10 rounded-xl flex items-center justify-center transition-all"

@@ -9,6 +9,7 @@
  * key is minted. No re-typing the form, no losing audit history.
  */
 
+import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import Stripe from 'stripe';
@@ -31,7 +32,7 @@ const TIER_PRICE_ENV: Record<string, string> = {
 };
 
 export async function POST(request: NextRequest) {
-  let body: any;
+  let body: Record<string, unknown>;
   try { body = await request.json(); } catch { return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }); }
   const tier = String(body?.tier || '');
   const envKey = TIER_PRICE_ENV[tier];
@@ -44,7 +45,7 @@ export async function POST(request: NextRequest) {
 
   const supabase = getAdmin();
   const { resolveOwner } = await import('../portal-members/route');
-  const { owner, role } = await resolveOwner(supabase as any, email);
+  const { owner, role } = await resolveOwner(supabase, email);
   if (role !== 'admin') return NextResponse.json({ error: 'Admin role required to upgrade.' }, { status: 403 });
 
   if (!process.env.STRIPE_SECRET_KEY) return NextResponse.json({ error: 'Stripe not configured' }, { status: 500 });
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest) {
     .eq('owner_email', owner)
     .eq('tier', 'starter')
     .is('revoked_at', null);
-  const starterIds = (starterKeys ?? []).map((k: any) => k.id).join(',');
+  const starterIds = (starterKeys ?? []).map((k) => k.id).join(',');
 
   try {
     const session = await stripe.checkout.sessions.create({
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
     audit({ email, action: 'plan_changed', ...meta, metadata: { op: 'upgrade_initiated', tier, starter_ids: starterIds } });
 
     return NextResponse.json({ url: session.url, id: session.id });
-  } catch (e: any) {
-    return NextResponse.json({ error: e?.message || 'Stripe error' }, { status: 500 });
+  } catch (e) {
+    return NextResponse.json({ error: errorMessage(e, '') || 'Stripe error' }, { status: 500 });
   }
 }

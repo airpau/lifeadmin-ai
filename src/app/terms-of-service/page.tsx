@@ -45,7 +45,7 @@ export default function TermsOfServicePage() {
       category="Legal"
       title="Terms of Service"
       dek="The terms that apply when you use the Paybacker platform."
-      dateLabel="Last updated March 2026"
+      dateLabel="Last updated December 2026"
       toc={TOC}
       aside={{
         eyebrow: "Questions?",
@@ -77,14 +77,9 @@ export default function TermsOfServicePage() {
         <li>Subscription tracking and automated cancellation workflows.</li>
         <li>Deal comparisons and price increase alerts.</li>
         <li>Dispute letter generation assisted by AI.</li>
-        <li>Annual financial reports.</li>
       </ul>
       <p>
-        To provide these services, we connect to your bank accounts via Open
-        Banking using our partner Yapily (FCA-regulated) using read-only access.
-      </p>
-      <p>
-        We may also connect to your email accounts (such as Gmail or Outlook)
+        You can enter information manually or choose to connect an email inbox
         with read-only access to reliably identify bills, contracts, and renewal
         notices automatically.
       </p>
@@ -113,19 +108,16 @@ export default function TermsOfServicePage() {
       <p>We offer our services across free and paid subscription models:</p>
       <ul>
         <li>
-          <strong>Free plan:</strong> 3 AI letters per month, one-time bank and
-          email scans, basic spending overview, AI chatbot.
+          <strong>Free plan</strong> includes three AI letters per month, one email
+          inbox, subscription tracking and the AI chatbot.
         </li>
         <li>
-          <strong>Essential — £4.99/month or £44.99/year:</strong> Unlimited AI
-          letters, 1 bank account with daily auto-sync, monthly email and
-          opportunity re-scans, full spending intelligence dashboard, renewal
-          reminders, contract end-date tracking.
+          <strong>Essential (£4.99/month or £44.99/year)</strong> includes unlimited
+          AI letters, up to three inboxes, renewal reminders and price alerts.
         </li>
         <li>
-          <strong>Pro — £9.99/month or £94.99/year:</strong> Everything in
-          Essential, plus unlimited bank accounts, unlimited email and
-          opportunity scans, priority support.
+          <strong>Pro (£9.99/month or £94.99/year)</strong> adds unlimited inboxes,
+          WhatsApp access to Pocket Agent and priority support.
         </li>
       </ul>
       <p>
@@ -141,9 +133,7 @@ export default function TermsOfServicePage() {
       </p>
       <ul>
         <li>
-          We operate exclusively using read-only access to your banking and email
-          data. We can <strong>never</strong> move your money, make payments, or
-          send emails on your behalf.
+          You choose which inboxes to connect. You can disconnect them in Settings.
         </li>
         <li>
           We do not sell, share, or monetise your personal data to third-party

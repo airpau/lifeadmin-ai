@@ -1,3 +1,4 @@
+import { errorMessage } from '@/lib/error-message';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -98,17 +99,6 @@ function isTransfer(desc: string, bankCategory: string): boolean {
   return false;
 }
 
-function isCreditLoan(desc: string): boolean {
-  const d = desc.toLowerCase();
-  return (
-    d.includes('flexipay') ||
-    d.includes('credit facility') ||
-    d.includes('loan advance') ||
-    d.includes('loan drawdown') ||
-    d.includes('overdraft advance')
-  );
-}
-
 export async function POST() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -116,16 +106,7 @@ export async function POST() {
 
   const admin = getAdmin();
 
-  // Step 1: Trigger a fresh bank sync first
-  try {
-    const syncRes = await fetch(`${process.env.NEXT_PUBLIC_APP_URL || 'https://paybacker.co.uk'}/api/bank/sync-now`, {
-      method: 'POST',
-      headers: { cookie: '' }, // This won't work server-to-server, so we'll sync directly
-    });
-    // If this fails, we still proceed with existing data
-  } catch {}
-
-  // Step 2: Load user's category overrides
+  // Load user's category overrides
   const { data: overrides } = await admin.from('money_hub_category_overrides')
     .select('merchant_pattern, user_category, transaction_id')
     .eq('user_id', user.id);
@@ -364,7 +345,7 @@ export async function POST() {
       .from('merchant_category_wisdom')
       .select('merchant_pattern, suggested_category, confidence, vote_count')
       .in('merchant_pattern', patterns);
-    const wisdomMap = new Map((wisdomRows || []).map((w: any) => [w.merchant_pattern, w]));
+    const wisdomMap = new Map((wisdomRows || []).map((w) => [w.merchant_pattern, w]));
 
     const stillNeedsAI: typeof needsAI = [];
     for (const txn of needsAI) {
@@ -424,7 +405,7 @@ Return ONLY the JSON array.`,
 
         const text = res.content[0];
         if (text.type === 'text') {
-          let raw = text.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+          const raw = text.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
           const match = raw.match(/\[[\s\S]*\]/);
           if (match) {
             const cleaned = match[0].replace(/,\s*([}\]])/g, '$1');
@@ -470,8 +451,8 @@ Return ONLY the JSON array.`,
             }
           }
         }
-      } catch (err: any) {
-        console.error('[money-hub-sync] AI categorisation failed:', err.message);
+      } catch (err) {
+        console.error('[money-hub-sync] AI categorisation failed:', errorMessage(err));
       }
     }
   }

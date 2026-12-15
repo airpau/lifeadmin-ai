@@ -134,7 +134,7 @@ Return JSON only with these keys:
 
 Output JSON only.`;
 
-  let parsed: any;
+  let parsed: Record<string, unknown>;
   try {
     const res = await anthropic.messages.create({
       model: 'claude-haiku-4-5-20251001',
@@ -154,7 +154,7 @@ Output JSON only.`;
   const summary = String(parsed.summary ?? '').trim();
   const latestUpdate = String(parsed.latest_update ?? '').trim();
   const nextAction = String(parsed.next_action ?? '').trim();
-  const steps = Array.isArray(parsed.suggested_steps) ? parsed.suggested_steps.map((s: any) => String(s).trim()).filter(Boolean).slice(0, 5) : [];
+  const steps = Array.isArray(parsed.suggested_steps) ? parsed.suggested_steps.map((s) => String(s).trim()).filter(Boolean).slice(0, 5) : [];
 
   await admin
     .from('disputes')
