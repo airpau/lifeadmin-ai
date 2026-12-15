@@ -1,29 +1,6 @@
-/**
- * Telegram Proactive Alerts Cron
- *
- * Closed-loop step 1: DETECT and NOTIFY
- *
- * Runs daily at 08:00 UTC (09:00 BST) — a sensible UK daytime hour so
- * renewal alerts never land in the middle of the night. For each linked
- * Pro user, checks for:
- * 1. Active price increase alerts not yet actioned
- * 2. Contracts expiring within 30 days
- * 3. Budget overruns (category > 100% of monthly limit)
- * 4. Disputes with no response after 14 days (follow-up)
- * 5. Subscriptions renewing within 7 days
- *
- * Routing:
- *   Urgent (price increase > £240/yr annual impact, renewal within 3 days) →
- *     send immediately via sendProactiveAlert with inline buttons
- *   Non-urgent →
- *     queue to telegram_pending_alerts for the evening digest
- *
- * Deduplicates: each issue is created in detected_issues at most once per 7 days.
- */
-
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { queueTelegramAlert } from '@/lib/telegram/queue';
+import { queueTelegramAlert, sendBatchedDigest } from '@/lib/telegram/queue';
 import { isProPocketAgentEligible } from '@/lib/telegram/eligibility';
 import {
   dispatchPocketAgentAlert,
@@ -55,7 +32,7 @@ function fmtDate(dateStr: string): string {
 
 export async function GET(request: NextRequest) {
   const secret = request.headers.get('authorization')?.replace('Bearer ', '');
-  if (secret !== process.env.CRON_SECRET) {
+  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -97,8 +74,7 @@ export async function GET(request: NextRequest) {
 
     // Check for existing active detected_issues to avoid duplicates.
     // Uses get_active_detected_issues() RPC which filters out stale rows
-    // whose source transaction / subscription no longer exists (e.g. from
-    // a disconnected bank connection) — fixes phantom dedup blocks.
+    // whose source subscription no longer exists.
     const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
     const { data: existingIssues } = await supabase.rpc('get_active_detected_issues', {
       p_user_id: userId,
@@ -106,97 +82,6 @@ export async function GET(request: NextRequest) {
     });
 
     const recentTypes = new Set((existingIssues ?? []).map((i: { issue_type: string; source_id: string | null }) => `${i.issue_type}:${i.source_id}`));
-
-    // --------------------------------------------------------
-    // 1. Price increase alerts
-    // --------------------------------------------------------
-    const { data: priceAlerts } = await supabase
-      .from('price_increase_alerts')
-      .select('id, merchant_name, old_amount, new_amount, increase_pct, annual_impact')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .order('annual_impact', { ascending: false })
-      .limit(3);
-
-    for (const alert of priceAlerts ?? []) {
-      const key = `price_increase:${alert.id}`;
-      if (recentTypes.has(key)) continue;
-
-      const increase = Number(alert.new_amount) - Number(alert.old_amount);
-      const title = `${alert.merchant_name ?? 'A provider'} raised your direct debit`;
-      const detail =
-        `Your ${alert.merchant_name ?? 'provider'} payment went up by ${fmt(increase)}/month ` +
-        `(${fmt(Number(alert.old_amount))} → ${fmt(Number(alert.new_amount))}). ` +
-        `That's *${fmt(Number(alert.annual_impact))} more per year.*`;
-      const recommendation = null; // Action button handles this — no "Ask me:" fallback needed
-
-      const { data: issue } = await supabase
-        .from('detected_issues')
-        .insert({
-          user_id: userId,
-          issue_type: 'price_increase',
-          title,
-          detail,
-          recommendation,
-          source_type: 'bank_transaction',
-          source_id: alert.id,
-          amount_impact: alert.annual_impact,
-          telegram_chat_id: chatId,
-          status: 'active',
-        })
-        .select('id')
-        .single();
-
-      if (issue) {
-        const annualImpact = Number(alert.annual_impact);
-        if (annualImpact > 240) {
-          // > £20/mo: send immediately via the user's active channel
-          const { ok, messageId } = await dispatchPocketAgentAlert({
-            session,
-            alertType: 'price_increase',
-            detectedIssueId: issue.id,
-            telegram: { title, detail, recommendation, amount_impact: annualImpact },
-            whatsappVars: {
-              merchant: alert.merchant_name ?? 'A provider',
-              old_price: fmt(Number(alert.old_amount)),
-              new_price: fmt(Number(alert.new_amount)),
-              effective_date: 'this month',
-            },
-          });
-          if (ok && messageId && session.channel === 'telegram') {
-            await supabase
-              .from('detected_issues')
-              .update({ telegram_message_id: messageId, delivered_at: new Date().toISOString() })
-              .eq('id', issue.id);
-          } else if (ok) {
-            await supabase
-              .from('detected_issues')
-              .update({ delivered_at: new Date().toISOString() })
-              .eq('id', issue.id);
-          }
-          results.push({ userId, type: 'price_increase', sent: ok });
-        } else {
-          // ≤ £20/mo: queue for evening digest
-          const monthStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
-          await queueTelegramAlert(supabase, {
-            userId,
-            chatId:      Number(chatId),
-            alertType:   'price_increase',
-            providerName: alert.merchant_name ?? undefined,
-            amount:      Number(alert.new_amount),
-            amountChange: Number(alert.new_amount) - Number(alert.old_amount),
-            referenceKey: `alerts_price_${String(alert.merchant_name ?? 'unknown').toLowerCase().replace(/\s+/g, '_')}_${monthStr}`,
-            sourceId:    issue.id,
-            metadata:    { detected_issue_id: issue.id, source: 'telegram_alerts' },
-          });
-          await supabase
-            .from('detected_issues')
-            .update({ delivered_at: new Date().toISOString() })
-            .eq('id', issue.id);
-          results.push({ userId, type: 'price_increase', sent: true });
-        }
-      }
-    }
 
     // --------------------------------------------------------
     // 2. Contracts expiring within 30 days
@@ -253,8 +138,8 @@ export async function GET(request: NextRequest) {
         .single();
 
       if (issue) {
-        if (daysLeft <= 3) {
-          // Expiring very soon: send immediately via active channel
+        if (daysLeft <= 3 || session.channel === 'whatsapp') {
+          // The WhatsApp dispatcher applies its own digest policy.
           const monthlyCost = cycle === 'monthly'
             ? Number(contract.amount)
             : cycle === 'quarterly'
@@ -284,7 +169,7 @@ export async function GET(request: NextRequest) {
           }
           results.push({ userId, type: 'contract_expiring', sent: ok });
         } else {
-          // > 3 days: queue for evening digest
+          // > 3 days: queue for the daily digest
           const monthStr = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
           await queueTelegramAlert(supabase, {
             userId,
@@ -306,97 +191,9 @@ export async function GET(request: NextRequest) {
     }
 
     // --------------------------------------------------------
-    // 3. Budget overruns (current month)
-    // --------------------------------------------------------
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString();
-
-    const [budgets, transactions] = await Promise.all([
-      supabase
-        .from('money_hub_budgets')
-        .select('category, monthly_limit')
-        .eq('user_id', userId),
-      supabase
-        .from('bank_transactions')
-        .select('category, amount')
-        .eq('user_id', userId)
-        .lt('amount', 0)
-        .gte('timestamp', monthStart)
-        .lt('timestamp', monthEnd),
-    ]);
-
-    const spent: Record<string, number> = {};
-    for (const t of transactions.data ?? []) {
-      const cat = t.category ?? 'Other';
-      spent[cat] = (spent[cat] ?? 0) + Math.abs(Number(t.amount));
-    }
-
-    for (const budget of budgets.data ?? []) {
-      const limit = Number(budget.monthly_limit);
-      const spentAmt = spent[budget.category] ?? 0;
-      if (spentAmt <= limit) continue;
-
-      const overBy = spentAmt - limit;
-      const key = `budget_overrun:${userId}:${budget.category}:${now.getFullYear()}-${now.getMonth()}`;
-
-      // Use category+month as dedup key
-      const { data: existingOverrun } = await supabase
-        .from('detected_issues')
-        .select('id')
-        .eq('user_id', userId)
-        .eq('issue_type', 'budget_overrun')
-        .ilike('title', `%${budget.category}%`)
-        .gte('created_at', monthStart)
-        .single();
-
-      if (existingOverrun) continue;
-
-      const title = `${budget.category} budget exceeded`;
-      const detail = `You've spent ${fmt(spentAmt)} on ${budget.category} this month — *${fmt(overBy)} over your ${fmt(limit)} budget.*`;
-      const recommendation = `Ask me to show a breakdown of your ${budget.category} spending, or I can help you identify which subscriptions to cut.`;
-
-      const { data: issue } = await supabase
-        .from('detected_issues')
-        .insert({
-          user_id: userId,
-          issue_type: 'budget_overrun',
-          title,
-          detail,
-          recommendation,
-          source_type: 'budget',
-          amount_impact: overBy * 12,
-          telegram_chat_id: chatId,
-          status: 'active',
-        })
-        .select('id')
-        .single();
-
-      if (issue) {
-        // Budget overruns are non-urgent — queue for evening digest
-        const monthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-        await queueTelegramAlert(supabase, {
-          userId,
-          chatId:      Number(chatId),
-          alertType:   'budget_overrun',
-          providerName: budget.category,
-          amountChange: overBy,
-          referenceKey: `alerts_budget_${budget.category}_${monthStr}`,
-          sourceId:    issue.id,
-          metadata:    { detected_issue_id: issue.id, source: 'telegram_alerts' },
-        });
-        await supabase
-          .from('detected_issues')
-          .update({ delivered_at: new Date().toISOString() })
-          .eq('id', issue.id);
-        results.push({ userId, type: 'budget_overrun', sent: true });
-      }
-    }
-
-    // --------------------------------------------------------
     // 5. Subscriptions renewing in 7 days
     // --------------------------------------------------------
     const in7 = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-    const in3 = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
     const { data: renewingSoon } = await supabase
       .from('subscriptions')
@@ -411,7 +208,7 @@ export async function GET(request: NextRequest) {
       const key = `renewal_imminent:${sub.id}`;
       if (recentTypes.has(key)) continue;
       // Payroll / salary / wages outgoings get mis-detected as subscriptions
-      // by the bank-scan importer. They are not cancellable subscriptions, so
+      // by older imports. They are not cancellable subscriptions, so
       // never fire a renewal alert for them.
       if (isPayrollLike(sub)) continue;
 
@@ -472,6 +269,16 @@ export async function GET(request: NextRequest) {
             .eq('id', issue.id);
         }
         results.push({ userId, type: 'renewal_imminent', sent: ok });
+      }
+    }
+
+    // This daily job also delivers queued inbox findings and reminders.
+    if (chatId) {
+      try {
+        const digest = await sendBatchedDigest(supabase, chatId, userId);
+        if (digest.sent) results.push({ userId, type: 'digest', sent: true });
+      } catch (error) {
+        console.warn('[telegram-alerts] queue delivery failed', error);
       }
     }
   }

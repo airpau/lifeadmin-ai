@@ -1,17 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
 import Anthropic from '@anthropic-ai/sdk';
-import { normalizeSpendingCategoryKey, buildMoneyHubOverrideMaps, findMatchingCategoryOverride, resolveMoneyHubTransaction } from '@/lib/money-hub-classification';
-import { normaliseMerchantName } from '@/lib/merchant-normalise';
-import { loadLearnedRules } from '@/lib/learning-engine';
-import { listSpaces } from '@/lib/spaces';
-import {
-  type BotSpaceScope,
-  applyTxSpaceFilter,
-  loadBotSpace,
-  matchesSpace,
-  resolveSpaceByName,
-  setBotActiveSpace,
-} from '@/lib/telegram/spaces';
 import {
   EVENT_CATALOG,
   getEventMeta,
@@ -23,16 +11,8 @@ import { generateDisputeReply } from '@/lib/agents/dispute-reply-engine';
 import { syncLinkedThread } from '@/lib/dispute-sync/sync-runner';
 import { generateComplaintLetter } from '@/lib/agents/complaints-agent';
 import { checkClaudeRateLimit, recordClaudeCall, logClaudeCall } from '@/lib/claude-rate-limit';
-import { generateAnnualReportData, generateOnDemandReportData } from '@/lib/report-generator';
-import { predictMonthlyIncome } from '@/lib/income-prediction';
-import { resolveAndStoreMapping } from '@/lib/subcategory-engine';
-import { isValidCategory, type Category } from '@/lib/categories';
-import { isPayrollLike } from '@/lib/subscriptions/payroll-filter';
+import { mentionsRetiredFeature } from '@/lib/retired-features';
 import { logAlertInteraction } from '@/lib/alert-interactions';
-import {
-  bumpUserIntelligence,
-  voteMerchantCategoryWisdom,
-} from '@/lib/user-intelligence';
 
 const CATEGORY_LABELS: Record<string, string> = {
   mortgage: 'Mortgage', loans: 'Loans & Finance', credit: 'Credit Cards',
@@ -46,36 +26,6 @@ const CATEGORY_LABELS: Record<string, string> = {
   income: 'Income', other: 'Other', motoring: 'Motoring', property_management: 'Property',
   credit_monitoring: 'Credit Monitoring', charity: 'Charity', travel: 'Travel',
 };
-
-/** Classify transactions using the same engine as the Money Hub dashboard */
-async function classifyTransactions(supabase: ReturnType<typeof getAdmin>, userId: string, startDate: string, endDate: string) {
-  // connection_id + account_id travel through so callers can space-filter
-  // the classified rows without a second fetch.
-  const [{ data: txns }, { data: overrideRows }] = await Promise.all([
-    supabase.from('bank_transactions')
-      .select('id, amount, description, category, timestamp, merchant_name, user_category, income_type, connection_id, account_id')
-      .eq('user_id', userId)
-      .gte('timestamp', startDate)
-      .lt('timestamp', endDate)
-      .order('timestamp', { ascending: false })
-      .limit(5000),
-    supabase.from('money_hub_category_overrides')
-      .select('merchant_pattern, transaction_id, user_category')
-      .eq('user_id', userId),
-  ]);
-  await loadLearnedRules();
-  const overrides = buildMoneyHubOverrideMaps(overrideRows || []);
-  return (txns || []).map(txn => {
-    const overrideCategory = findMatchingCategoryOverride(txn, overrides.transactionOverrides, overrides.merchantOverrides);
-    const resolved = resolveMoneyHubTransaction(txn, overrideCategory);
-    return {
-      ...txn,
-      resolved,
-      effectiveCategory: resolved.spendingCategory || 'other',
-      displayName: normaliseMerchantName(txn.merchant_name || txn.description || ''),
-    };
-  });
-}
 
 function getAdmin() {
   return createClient(
@@ -112,21 +62,13 @@ function fmtDate(dateStr: string | null | undefined): string {
   });
 }
 
-function blockBar(spent: number, limit: number, width = 10): string {
-  const pct = limit > 0 ? Math.min(spent / limit, 1) : 0;
-  const filled = Math.round(pct * width);
-  const bar = '█'.repeat(filled) + '░'.repeat(width - filled);
-  return `[${bar}] ${Math.round(pct * 100)}%`;
-}
-
 /**
  * Paywall gate for Pocket Agent tools.
  *
  * The Telegram bot is free on every tier, which is deliberate — Telegram
  * costs us nothing to send. But "free channel" must not mean "free
  * features": several tools here front paid-only capabilities that are
- * gated on the web app (cancellation emails, Money Hub Top Merchants,
- * budgets, savings goals). Without this check a Free user could reach
+ * gated on the web app (cancellation emails and contract tools). Without this check a Free user could reach
  * them through the bot and bypass the paywall entirely.
  *
  * Returns null when allowed, or a ready-to-send ToolResult when not.
@@ -167,53 +109,20 @@ export async function executeToolCall(
   const supabase = getAdmin();
 
   switch (toolName) {
-    case 'get_spending_summary':
-      return getSpendingSummary(supabase, userId, toolInput.month as string | undefined);
-    case 'list_transactions':
-      return listTransactions(supabase, userId, {
-        month: toolInput.month as string | undefined,
-        category: toolInput.category as string | undefined,
-        merchant: toolInput.merchant as string | undefined,
-        limit: toolInput.limit as number | undefined,
-      });
     case 'get_subscriptions':
       return getSubscriptions(supabase, userId, toolInput.filter as string | undefined, toolInput.category as string | undefined, toolInput.provider as string | undefined);
     case 'get_disputes':
       return getDisputes(supabase, userId, toolInput.status as string | undefined);
     case 'get_contracts':
       return getContracts(supabase, userId, toolInput.provider as string | undefined, toolInput.category as string | undefined);
-    case 'get_budget_status':
-      return getBudgetStatus(supabase, userId);
-    case 'get_financial_overview':
-      return getFinancialOverview(supabase, userId);
     case 'get_upcoming_renewals':
       return getUpcomingRenewals(supabase, userId);
     case 'get_price_alerts':
       return getPriceAlerts(supabase, userId);
     case 'get_deals':
       return getDeals(supabase, userId, toolInput.category as string | undefined);
-    case 'get_upcoming_payments':
-      return getUpcomingPayments(supabase, userId, toolInput.days as number | undefined);
-    case 'get_savings_goals':
-      return getSavingsGoals(supabase, userId);
-    case 'get_savings_challenges':
-      return getSavingsChallenges(supabase, userId);
-    case 'get_bank_connections':
-      return getBankConnections(supabase, userId);
-    case 'remove_bank_connection':
-      return removeBankConnection(supabase, userId, toolInput.identifier as string);
-    case 'list_spaces':
-      return listSpacesTool(supabase, userId);
-    case 'set_active_space':
-      return setActiveSpaceTool(supabase, userId, toolInput.name as string);
-    case 'get_active_space':
-      return getActiveSpaceTool(supabase, userId);
     case 'get_verified_savings':
       return getVerifiedSavings(supabase, userId);
-    case 'get_monthly_trends':
-      return getMonthlyTrends(supabase, userId, toolInput.months as number | undefined);
-    case 'get_income_breakdown':
-      return getIncomeBreakdown(supabase, userId, toolInput.month as string | undefined);
     case 'get_dispute_detail':
       return getDisputeDetail(supabase, userId, toolInput.provider as string);
     case 'quote_email_from_thread':
@@ -263,16 +172,6 @@ export async function executeToolCall(
         toolInput.category as string | undefined,
         toolInput.query as string,
       );
-    case 'recategorise_transactions':
-      return recategoriseTransactions(
-        supabase,
-        userId,
-        toolInput.merchant_name as string,
-        toolInput.new_category as string,
-        toolInput.user_subcategory as string | undefined,
-      );
-    case 'set_budget':
-      return setBudget(supabase, userId, toolInput.category as string, toolInput.monthly_limit as number);
     case 'recategorise_subscription':
       return recategoriseSubscription(supabase, userId, toolInput.provider_name as string, toolInput.new_category as string);
     case 'add_subscription':
@@ -284,25 +183,10 @@ export async function executeToolCall(
       });
     case 'cancel_subscription':
       return cancelSubscription(supabase, userId, toolInput.provider_name as string);
-    case 'delete_budget':
-      return deleteBudget(supabase, userId, toolInput.category as string);
     case 'update_alert_preferences':
       return updateAlertPreferences(supabase, userId, toolInput as Record<string, unknown>);
     case 'get_alert_preferences':
       return getAlertPreferences(supabase, userId);
-    case 'create_savings_goal':
-      return createSavingsGoal(supabase, userId, {
-        goal_name: toolInput.goal_name as string,
-        target_amount: toolInput.target_amount as number,
-        target_date: toolInput.target_date as string | undefined,
-        emoji: toolInput.emoji as string | undefined,
-      });
-    case 'update_savings_goal':
-      return updateSavingsGoal(supabase, userId, {
-        goal_name: toolInput.goal_name as string,
-        amount_saved: toolInput.amount_saved as number | undefined,
-        add_amount: toolInput.add_amount as number | undefined,
-      });
     case 'create_task':
       return createTask(supabase, userId, {
         title: toolInput.title as string,
@@ -364,34 +248,6 @@ export async function executeToolCall(
         interest_rate: toolInput.interest_rate as number | undefined,
         remaining_balance: toolInput.remaining_balance as number | undefined,
       });
-    case 'recategorise_transaction':
-      return recategoriseTransaction(
-        supabase,
-        userId,
-        toolInput.transaction_id as string,
-        toolInput.new_category as string,
-        toolInput.user_subcategory as string | undefined,
-      );
-    case 'upsert_user_subcategory':
-      return upsertUserSubcategory(
-        supabase,
-        userId,
-        toolInput.parent_category as string,
-        toolInput.name as string,
-        toolInput.emoji as string | undefined,
-      );
-    case 'list_user_subcategories':
-      return listUserSubcategories(
-        supabase,
-        userId,
-        toolInput.parent_category as string | undefined,
-      );
-    case 'get_weekly_outlook':
-      return getWeeklyOutlook(supabase, userId);
-    case 'get_monthly_recap':
-      return getMonthlyRecap(supabase, userId, toolInput.month as string | undefined);
-    case 'get_unused_subscriptions':
-      return getUnusedSubscriptions(supabase, userId);
     case 'get_dispute_status':
       return getDisputeStatus(supabase, userId);
     case 'get_savings_total':
@@ -420,33 +276,10 @@ export async function executeToolCall(
         provider_name: toolInput.provider_name as string,
         item_type: (toolInput.item_type as string | undefined) ?? 'any',
       });
-    case 'mark_bill_paid':
-      void logAlertInteraction({
-        userId,
-        alertType: 'budget',
-        alertKey: toolInput.provider_name as string,
-        action: 'acted',
-        surface: channel === 'whatsapp' ? 'whatsapp' : channel === 'chatbot' ? 'web' : 'telegram',
-        metadata: {
-          provider: toolInput.provider_name,
-          amount: toolInput.amount ?? null,
-          reason: 'marked_paid',
-        },
-        client: supabase,
-      });
-      return markBillPaid(supabase, userId, {
-        provider_name: toolInput.provider_name as string,
-        amount: toolInput.amount as number | undefined,
-        paid_date: toolInput.paid_date as string | undefined,
-      });
     case 'get_loyalty_status':
       return getLoyaltyStatus(supabase, userId);
     case 'get_referral_link':
       return getReferralLink(supabase, userId);
-    case 'get_net_worth':
-      return getNetWorth(supabase, userId);
-    case 'get_expected_bills':
-      return getExpectedBills(supabase, userId);
     case 'get_overcharge_assessments':
       return getOverchargeAssessments(supabase, userId);
     case 'get_profile':
@@ -530,21 +363,10 @@ export async function executeToolCall(
       });
     case 'get_money_recovery_score':
       return getMoneyRecoveryScore(supabase, userId);
-    case 'get_top_merchants':
-      return getTopMerchants(supabase, userId, {
-        month: toolInput.month as string | undefined,
-        limit: toolInput.limit as number | undefined,
-      });
-    case 'get_savings_rate':
-      return getSavingsRate(supabase, userId);
-    case 'detect_price_increases':
-      return detectPriceIncreasesNow(supabase, userId);
     case 'get_contract_alerts':
       return getContractAlertsForBot(supabase, userId, toolInput.within_days as number | undefined);
     case 'redeem_loyalty_points':
       return redeemLoyaltyPoints(supabase, userId, toolInput.reward_id as string | undefined);
-    case 'bank_sync_now':
-      return bankSyncNow(supabase, userId);
     case 'run_email_scan':
       return runEmailScan(supabase, userId);
     case 'list_support_tickets':
@@ -608,14 +430,12 @@ export async function executeToolCall(
     case 'delete_correspondence_entry': return deleteCorrespondenceEntry(supabase, userId, toolInput.correspondence_id as string);
     case 'add_note_to_subscription': return addNoteToSubscription(supabase, userId, toolInput.provider as string, toolInput.note as string);
     case 'merge_subscriptions': return mergeSubscriptions(supabase, userId, toolInput.keep_provider as string, toolInput.merge_provider as string);
-    case 'tag_transaction': return tagTransaction(supabase, userId, toolInput.transaction_id as string, toolInput.tag as string);
     case 'pause_alerts_until': return pauseAlertsUntil(supabase, userId, toolInput.until_date as string);
     // ===== Phase 3b — long-tail reads =====
     case 'get_login_history': return getLoginHistory(supabase, userId, toolInput.limit as number | undefined);
     case 'get_active_sessions': return getActiveSessions(supabase, userId);
     case 'get_referral_stats': return getReferralStats(supabase, userId);
     case 'search_disputes': return searchDisputes(supabase, userId, toolInput.query as string);
-    case 'get_transaction_detail': return getTransactionDetail(supabase, userId, toolInput.transaction_id as string);
     case 'get_dashboard_stats': return getDashboardStats(supabase, userId);
     case 'get_savings_breakdown_by_provider': return getSavingsBreakdownByProvider(supabase, userId);
     case 'get_renewal_calendar': return getRenewalCalendar(supabase, userId, toolInput.within_days as number | undefined);
@@ -625,10 +445,7 @@ export async function executeToolCall(
     case 'get_refund_status': return getRefundStatus(supabase, userId);
     case 'get_blog_posts': return getBlogPosts(toolInput.limit as number | undefined, toolInput.topic as string | undefined);
     case 'get_consumer_law_news': return getConsumerLawNews(supabase, toolInput.limit as number | undefined);
-    case 'set_monthly_budget': return setMonthlyBudget(supabase, userId, toolInput.amount as number);
     case 'record_negotiation_outcome': return recordNegotiationOutcome(supabase, userId, toolInput.provider as string, toolInput.annual_saving as number, toolInput.notes as string | undefined);
-    // ===== Phase 3c — browser handoff =====
-    case 'start_bank_connection': return startBankConnection();
     case 'start_email_connection': return startEmailConnection(toolInput.provider as string);
     case 'start_plan_upgrade': return startPlanUpgrade(toolInput.target_tier as string, toolInput.billing as string | undefined);
     case 'start_subscription_cancel': return startSubscriptionCancel();
@@ -636,9 +453,7 @@ export async function executeToolCall(
     case 'start_data_export_download': return startDataExportDownload(supabase, userId);
     // ===== Phase 3d — misc parity =====
     case 'scan_receipt': return scanReceipt(toolInput.receipt_text as string, toolInput.suggested_action as string | undefined);
-    case 'renew_bank_consent': return renewBankConsent(supabase, userId, toolInput.bank_name as string | undefined);
     case 'dismiss_contract_alert': return dismissContractAlert(supabase, userId, toolInput.alert_id as string);
-    case 'dismiss_bank_prompt': return dismissBankPrompt(supabase, userId);
     // ===== Phase 4 — founder-only =====
     case 'get_business_log': return getBusinessLog(supabase, userId, toolInput.category as string | undefined, toolInput.limit as number | undefined);
     case 'get_open_support_tickets': return getOpenSupportTicketsAdmin(supabase, userId, toolInput.limit as number | undefined);
@@ -694,15 +509,8 @@ export async function executeToolCall(
         desired_outcome: toolInput.desired_outcome as string | undefined,
         evidence_excerpt: toolInput.evidence_excerpt as string | undefined,
       });
-    case 'generate_report':
-      return generateReportTool(supabase, userId, {
-        type: toolInput.type as 'annual' | 'on_demand',
-      });
-    case 'list_reports':
-      return listReportsTool(supabase, userId, toolInput.limit as number | undefined);
     // ===== Subscription + Contract write parity (2026-05-03) =====
     case 'compare_all_subscription_prices': return compareAllSubscriptionPrices(userId);
-    case 'scan_all_subscriptions': return scanAllSubscriptions(supabase, userId);
     case 'create_dispute_from_subscription': {
       // Coerce claim_amount: the LLM occasionally passes a string ("12.50") or
       // a non-finite value. Fail loud rather than crashing on .toFixed() later
@@ -723,290 +531,9 @@ export async function executeToolCall(
       return deleteContract(supabase, userId, toolInput.contract_id as string);
     case 'analyse_contract':
       return analyseContractFromText(supabase, userId);
-    // ===== Money Hub write parity (2026-05-03) =====
-    case 'add_net_worth_entry':
-      return addNetWorthEntry(supabase, userId, {
-        kind: toolInput.kind as 'asset' | 'liability',
-        label: toolInput.label as string,
-        value_gbp: toolInput.value_gbp as number,
-        category: toolInput.category as string | undefined,
-      });
-    case 'delete_net_worth_entry':
-      return deleteNetWorthEntry(supabase, userId, {
-        entry_id: toolInput.entry_id as string,
-        kind: toolInput.kind as 'asset' | 'liability',
-      });
-    case 'delete_savings_goal':
-      return deleteSavingsGoal(supabase, userId, toolInput.goal_id as string);
-    case 'get_cashflow_forecast':
-      return getCashflowForecast(supabase, userId, toolInput.days as number | undefined);
-    case 'detect_liabilities':
-      return detectLiabilities(supabase, userId);
-    case 'dismiss_detected_liability':
-      return dismissDetectedLiability(supabase, userId, {
-        liability_id: toolInput.liability_id as string,
-        lender_name: toolInput.lender_name as string,
-      });
-    case 'set_money_threshold':
-      return setMoneyThreshold(supabase, userId, {
-        kind: toolInput.kind as 'money_received' | 'large_upcoming_bill',
-        amount: toolInput.amount as number | null | undefined,
-        daysAhead: toolInput.days_ahead as number | null | undefined,
-      });
     default:
       return { text: `Unknown tool: ${toolName}` };
   }
-}
-
-async function setMoneyThreshold(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: {
-    kind: 'money_received' | 'large_upcoming_bill';
-    amount?: number | null;
-    daysAhead?: number | null;
-  },
-): Promise<ToolResult> {
-  const updates: Record<string, number | null> = {};
-  if (params.kind === 'money_received') {
-    if (typeof params.amount === 'number' && Number.isFinite(params.amount)) {
-      updates.money_received_min_amount = Math.max(0, Math.round(params.amount * 100) / 100);
-    }
-  } else if (params.kind === 'large_upcoming_bill') {
-    if (typeof params.amount === 'number' && Number.isFinite(params.amount)) {
-      updates.upcoming_bill_threshold = Math.max(0, Math.round(params.amount * 100) / 100);
-    }
-    if (typeof params.daysAhead === 'number' && params.daysAhead > 0 && params.daysAhead <= 30) {
-      updates.upcoming_bill_days_ahead = Math.round(params.daysAhead);
-    }
-  }
-  if (Object.keys(updates).length === 0) {
-    return { text: "I need an amount (and optionally days-ahead for bills) to update." };
-  }
-
-  const { error } = await supabase.from('profiles').update(updates).eq('id', userId);
-  if (error) return { text: `Couldn't update threshold: ${error.message}` };
-
-  if (params.kind === 'money_received') {
-    return {
-      text: `✓ I'll alert you when £${(updates.money_received_min_amount ?? 0).toFixed(2)} or more lands in your account.`,
-    };
-  }
-  const parts: string[] = [];
-  if (updates.upcoming_bill_threshold !== undefined) {
-    parts.push(`bills over £${(updates.upcoming_bill_threshold ?? 0).toFixed(2)}`);
-  }
-  if (updates.upcoming_bill_days_ahead !== undefined) {
-    parts.push(`${updates.upcoming_bill_days_ahead} days ahead`);
-  }
-  return { text: `✓ I'll flag upcoming ${parts.join(' · ')}.` };
-}
-
-// ============================================================
-// READ HANDLERS
-// ============================================================
-
-async function getSpendingSummary(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  month?: string,
-): Promise<ToolResult> {
-  const now = new Date();
-  let year = now.getFullYear();
-  let mon = now.getMonth() + 1;
-  if (typeof month === 'string' && month.includes('-')) {
-    const parts = month.split('-').map(Number);
-    if (!isNaN(parts[0]) && !isNaN(parts[1])) {
-      year = parts[0];
-      mon = parts[1];
-    }
-  }
-  const targetMonth = `${year}-${String(mon).padStart(2, '0')}`;
-
-  const startDate = new Date(year, mon - 1, 1).toISOString();
-  const endDate = new Date(year, mon, 1).toISOString();
-  const prevDate = new Date(year, mon - 2, 1).toISOString();
-
-  // Use classification engine for both months
-  const [classifiedAll, prevClassifiedAll, connections, scope] = await Promise.all([
-    classifyTransactions(supabase, userId, startDate, endDate),
-    classifyTransactions(supabase, userId, prevDate, startDate),
-    supabase.from('bank_connections').select('bank_name, status, last_synced_at').eq('user_id', userId),
-    loadBotSpace(supabase, userId),
-  ]);
-
-  const classified = scope.isDefault
-    ? classifiedAll
-    : classifiedAll.filter((t) => matchesSpace(t, scope));
-  const prevClassified = scope.isDefault
-    ? prevClassifiedAll
-    : prevClassifiedAll.filter((t) => matchesSpace(t, scope));
-
-  const connData = connections.data ?? [];
-  const EXPIRED_STATUSES = ['expired', 'expired_legacy', 'revoked'];
-  const allExpired = connData.length > 0 && connData.every(c => EXPIRED_STATUSES.includes(c.status));
-  const noneConnected = connData.length === 0;
-
-  const spending = classified.filter(t => t.resolved.kind === 'spending' && t.effectiveCategory !== 'transfers');
-  const income = classified.filter(t => t.resolved.kind === 'income');
-
-  if (spending.length === 0 && income.length === 0) {
-    if (noneConnected) {
-      return { text: `No bank transactions found for ${targetMonth}. Connect a bank account at paybacker.co.uk/dashboard/money-hub to start tracking spending.` };
-    }
-    if (allExpired) {
-      const lastSync = connData.reduce((latest: string | null, c) => {
-        if (!c.last_synced_at) return latest;
-        return !latest || c.last_synced_at > latest ? c.last_synced_at : latest;
-      }, null);
-      return { text: `No stored transactions found for ${targetMonth}. Your bank connection has expired${lastSync ? ` (last synced ${fmtDate(lastSync)})` : ''} — reconnect at paybacker.co.uk/dashboard/money-hub to sync the latest data.` };
-    }
-    return { text: `No transactions found for ${targetMonth}. Your bank account is connected and transactions will appear once synced.` };
-  }
-
-  // Group by CLASSIFIED category (not raw bank category)
-  const totals: Record<string, number> = {};
-  spending.forEach((t) => {
-    const cat = t.effectiveCategory;
-    totals[cat] = (totals[cat] ?? 0) + (-Number(t.amount));
-  });
-
-  const prevSpending = prevClassified.filter(t => t.resolved.kind === 'spending' && t.effectiveCategory !== 'transfers');
-  const prevTotals: Record<string, number> = {};
-  prevSpending.forEach((t) => {
-    const cat = t.effectiveCategory;
-    prevTotals[cat] = (prevTotals[cat] ?? 0) + (-Number(t.amount));
-  });
-
-  const totalIncome = income.reduce((s, t) => s + Number(t.amount), 0);
-  const grandTotal = Object.values(totals).reduce((a, b) => a + b, 0);
-  const sorted = Object.entries(totals).sort(([, a], [, b]) => b - a);
-
-  const monthLabel = new Date(year, mon - 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-
-  const scopeHeader = scope.space && !scope.isDefault ? ` — ${scope.space.emoji ?? '📁'} ${scope.space.name}` : '';
-  let text = `*Spending Summary — ${monthLabel}${scopeHeader}*\n`;
-  text += `Total Spending: *${fmt(grandTotal)}*\n`;
-  if (totalIncome > 0) text += `Income: *${fmt(totalIncome)}*\n`;
-  text += `\n`;
-
-  for (const [cat, amount] of sorted) {
-    const label = CATEGORY_LABELS[cat] || cat;
-    const prev = prevTotals[cat] ?? 0;
-    const diff = amount - prev;
-    const arrow = diff > 1 ? ` ▲${fmt(diff)}` : diff < -1 ? ` ▼${fmt(Math.abs(diff))}` : '';
-    text += `• ${label}: *${fmt(amount)}*${arrow}\n`;
-  }
-
-  if (allExpired) {
-    text += `\n_Note: Bank connection expired — reconnect at paybacker.co.uk/dashboard/money-hub_`;
-  }
-
-  return { text };
-}
-
-async function listTransactions(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: { month?: string; category?: string; merchant?: string; limit?: number },
-): Promise<ToolResult> {
-  const now = new Date();
-  let year = now.getFullYear();
-  let mon = now.getMonth() + 1;
-  if (typeof params.month === 'string' && params.month.includes('-')) {
-    const parts = params.month.split('-').map(Number);
-    if (!isNaN(parts[0]) && !isNaN(parts[1])) {
-      year = parts[0];
-      mon = parts[1];
-    }
-  }
-  const targetMonth = `${year}-${String(mon).padStart(2, '0')}`;
-
-  const startDate = new Date(year, mon - 1, 1).toISOString();
-  const endDate = new Date(year, mon, 1).toISOString();
-  const maxResults = params.limit ?? 25;
-
-  // Use classification engine to get proper categories
-  const classifiedAll = await classifyTransactions(supabase, userId, startDate, endDate);
-  const scope = await loadBotSpace(supabase, userId);
-  const classified = scope.isDefault
-    ? classifiedAll
-    : classifiedAll.filter((t) => matchesSpace(t, scope));
-
-  const connResult = await supabase.from('bank_connections').select('status, last_synced_at').eq('user_id', userId);
-  const connData = connResult.data ?? [];
-  const EXPIRED_STATUSES = ['expired', 'expired_legacy', 'revoked'];
-  const allExpired = connData.length > 0 && connData.every(c => EXPIRED_STATUSES.includes(c.status));
-  const noneConnected = connData.length === 0;
-
-  // Apply filters using CLASSIFIED category (not raw bank category)
-  let filtered = classified;
-  const targetCategory = params.category ? normalizeSpendingCategoryKey(params.category) : null;
-  if (targetCategory === 'income') {
-    filtered = filtered.filter(t => t.resolved.kind === 'income');
-  } else if (targetCategory === 'spending') {
-    filtered = filtered.filter(t => t.resolved.kind === 'spending');
-  } else if (targetCategory) {
-    filtered = filtered.filter(t => {
-      const cat = normalizeSpendingCategoryKey(t.effectiveCategory);
-      return cat === targetCategory;
-    });
-  }
-  if (params.merchant) {
-    const kw = params.merchant.toLowerCase();
-    filtered = filtered.filter(t =>
-      (t.merchant_name || '').toLowerCase().includes(kw) ||
-      (t.description || '').toLowerCase().includes(kw) ||
-      t.displayName.toLowerCase().includes(kw)
-    );
-  }
-
-  if (filtered.length === 0) {
-    const filterDesc = `${targetCategory ? ` in ${CATEGORY_LABELS[targetCategory] || targetCategory}` : ''}${params.merchant ? ` matching "${params.merchant}"` : ''}`;
-    if (noneConnected) {
-      return { text: `No transactions found for ${targetMonth}${filterDesc}. Connect a bank account at paybacker.co.uk/dashboard/money-hub` };
-    }
-    if (allExpired) {
-      return { text: `No transactions found for ${targetMonth}${filterDesc}. Bank connection expired — reconnect at paybacker.co.uk/dashboard/money-hub to sync newer data.` };
-    }
-    // Show which categories DO have data to help user
-    const availableCats = [...new Set(classified.filter(t => t.resolved.kind === 'spending').map(t => CATEGORY_LABELS[t.effectiveCategory] || t.effectiveCategory))];
-    return { text: `No transactions found for ${targetMonth}${filterDesc}. Categories with data: ${availableCats.slice(0, 10).join(', ')}` };
-  }
-
-  const display = filtered.slice(0, maxResults);
-  const monthLabel = new Date(year, mon - 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  const scopeHeader = scope.space && !scope.isDefault ? ` — ${scope.space.emoji ?? '📁'} ${scope.space.name}` : '';
-  let text = `*Transactions — ${monthLabel}${scopeHeader}*`;
-  if (targetCategory) text += ` (${CATEGORY_LABELS[targetCategory] || targetCategory})`;
-  if (params.merchant) text += ` matching "${params.merchant}"`;
-  text += `\n\n`;
-
-  let total = 0;
-  for (const t of display) {
-    const amt = Number(t.amount);
-    total += amt;
-    const date = new Date(t.timestamp).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' });
-    const isDebit = amt < 0;
-    let catLabel = '';
-    if (t.resolved.kind === 'income') {
-      const incType = t.resolved.incomeType || 'other';
-      catLabel = CATEGORY_LABELS[incType] || incType.charAt(0).toUpperCase() + incType.slice(1);
-    } else {
-      catLabel = CATEGORY_LABELS[t.effectiveCategory] || t.effectiveCategory;
-    }
-
-    text += `\`${t.id}\` · ${date} · ${t.displayName} · ${isDebit ? '-' : '+'}${fmt(Math.abs(amt))} · ${catLabel}\n`;
-  }
-
-  text += `\n*Total: ${total < 0 ? '-' : ''}${fmt(Math.abs(total))}* (${filtered.length} transaction${filtered.length !== 1 ? 's' : ''})\n`;
-  text += `_To recategorise, say something like "recategorise [merchant] as [category]"_`;
-
-  if (allExpired) {
-    text += `\n_Note: Bank connection expired — data may not be current. Reconnect at paybacker.co.uk/dashboard/money-hub_`;
-  }
-
-  return { text };
 }
 
 async function getSubscriptions(
@@ -1288,153 +815,6 @@ async function getContracts(
       if (ex.contract_end_date) text += ` · Ends ${fmtDate(ex.contract_end_date)}`;
       text += `\n  id: \`${ex.id}\`\n`;
     }
-  }
-
-  return { text };
-}
-
-async function getBudgetStatus(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const startDate = new Date(year, month - 1, 1).toISOString();
-  const endDate = new Date(year, month, 1).toISOString();
-
-  const [budgets, spendingRpc] = await Promise.all([
-    supabase
-      .from('money_hub_budgets')
-      .select('category, monthly_limit')
-      .eq('user_id', userId),
-    supabase.rpc('get_monthly_spending', { p_user_id: userId, p_year: year, p_month: month }),
-  ]);
-
-  if (!budgets.data || budgets.data.length === 0) {
-    return {
-      text: 'No budgets set up yet. Create budgets at paybacker.co.uk/dashboard/money-hub',
-    };
-  }
-
-  // Build spending map from RPC (uses user_category, excludes transfers/income)
-  const spentByCategory: Record<string, number> = {};
-  for (const row of spendingRpc.data ?? []) {
-    spentByCategory[row.category] = Number(row.category_total);
-  }
-
-  const budgetCategories = budgets.data.map(b => b.category);
-
-  // Check if any budget category has no matched spending but there IS 'other' spending
-  const otherSpend = spentByCategory['other'] ?? 0;
-  const unmatchedBudgets = budgetCategories.filter(cat => !(spentByCategory[cat] > 0));
-
-  if (otherSpend > 0 && unmatchedBudgets.length > 0) {
-    // Fetch this month's 'other' transactions for AI categorization
-    const { data: otherTxns } = await supabase
-      .from('bank_transactions')
-      .select('id, merchant_name, description, amount, user_category')
-      .eq('user_id', userId)
-      .lt('amount', 0)
-      .gte('timestamp', startDate)
-      .lt('timestamp', endDate)
-      .in('user_category', ['other'])
-      .limit(200);
-
-    if (otherTxns && otherTxns.length > 0) {
-      // Group by merchant name to batch the AI call
-      const merchantTotals: Record<string, number> = {};
-      for (const t of otherTxns) {
-        const merchant = t.merchant_name || t.description || 'Unknown';
-        merchantTotals[merchant] = (merchantTotals[merchant] ?? 0) + Math.abs(Number(t.amount));
-      }
-
-      try {
-        const anthropic = new Anthropic({
-          apiKey: process.env.ANTHROPIC_AGENTS_API_KEY || process.env.ANTHROPIC_API_KEY,
-        });
-
-        const merchantList = Object.entries(merchantTotals)
-          .map(([m, amt]) => `${m}: £${amt.toFixed(2)}`)
-          .join('\n');
-
-        const msg = await anthropic.messages.create({
-          model: 'claude-haiku-4-5-20251001',
-          max_tokens: 512,
-          messages: [{
-            role: 'user',
-            content: `Classify these UK bank transactions into one of the user's budget categories.
-
-Budget categories: ${budgetCategories.join(', ')}
-
-Transactions (merchant: total spent this month):
-${merchantList}
-
-Return ONLY a JSON object mapping each merchant name exactly as given to the best matching category name from the list. Use "other" if none fit.
-Example: {"Tesco": "groceries", "National Rail": "travel"}`,
-          }],
-        });
-
-        const raw = msg.content[0].type === 'text' ? msg.content[0].text : '';
-        const jsonMatch = raw.match(/\{[\s\S]*\}/);
-        if (jsonMatch) {
-          const categoryMap = JSON.parse(jsonMatch[0]) as Record<string, string>;
-
-          // Redistribute spending from 'other' into matched budget categories
-          for (const t of otherTxns) {
-            const merchant = t.merchant_name || t.description || 'Unknown';
-            const assignedCat = categoryMap[merchant];
-            if (assignedCat && assignedCat !== 'other' && budgetCategories.includes(assignedCat)) {
-              const amt = Math.abs(Number(t.amount));
-              spentByCategory['other'] = Math.max(0, (spentByCategory['other'] ?? 0) - amt);
-              spentByCategory[assignedCat] = (spentByCategory[assignedCat] ?? 0) + amt;
-            }
-          }
-
-          // Persist merchant→category mappings so future syncs use them
-          for (const [merchant, cat] of Object.entries(categoryMap)) {
-            if (cat !== 'other' && budgetCategories.includes(cat) && merchant !== 'Unknown') {
-              const pattern = merchant.toLowerCase().slice(0, 50);
-              // Delete any existing pattern to avoid duplicates then insert fresh
-              await supabase
-                .from('money_hub_category_overrides')
-                .delete()
-                .eq('user_id', userId)
-                .eq('merchant_pattern', pattern);
-              await supabase.from('money_hub_category_overrides').insert({
-                user_id: userId,
-                merchant_pattern: pattern,
-                user_category: cat,
-              });
-            }
-          }
-
-          // Re-run auto_categorise so new overrides apply immediately
-          await supabase.rpc('auto_categorise_transactions', { p_user_id: userId });
-        }
-      } catch {
-        // AI categorization is best-effort — continue with whatever we have
-      }
-    }
-  }
-
-  const monthLabel = now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  let text = `*Budget Status — ${monthLabel}*\n\n`;
-
-  for (const b of budgets.data) {
-    const limit = Number(b.monthly_limit);
-    const spentAmt = spentByCategory[b.category] ?? 0;
-    const over = spentAmt > limit;
-    const emoji = over ? '🔴' : spentAmt / limit > 0.8 ? '🟡' : '🟢';
-    text += `${emoji} *${b.category}*\n`;
-    text += `   ${blockBar(spentAmt, limit)} ${fmt(spentAmt)} / ${fmt(limit)}`;
-    if (over) text += ` _(over by ${fmt(spentAmt - limit)})_`;
-    text += '\n';
-  }
-
-  const remainingOther = spentByCategory['other'] ?? 0;
-  if (remainingOther > 0) {
-    text += `\n_${fmt(remainingOther)} in uncategorised spending not yet assigned to a budget._`;
   }
 
   return { text };
@@ -1833,232 +1213,6 @@ async function searchLegalRights(
   return { text: text.trim() };
 }
 
-// ============================================================
-// WRITE HANDLERS
-// ============================================================
-
-async function recategoriseTransactions(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  merchantName: string,
-  newCategory: string,
-  userSubcategory?: string,
-): Promise<ToolResult> {
-  // If the agent passed an explicit subcategory + a canonical parent, honour
-  // that pair directly. Otherwise auto-resolve the free-text label.
-  const hasExplicitPair = !!userSubcategory && isValidCategory(newCategory.toLowerCase().trim());
-  const { parentCategory, subcategoryLabel } = hasExplicitPair
-    ? { parentCategory: newCategory.toLowerCase().trim() as Category, subcategoryLabel: userSubcategory!.trim() }
-    : await resolveAndStoreMapping(supabase, userId, newCategory);
-
-  // Build update payload: user_category always gets the canonical parent so
-  // existing analytics/budget RPCs keep working. user_subcategory stores the
-  // custom label (null when user typed a canonical category directly).
-  const updatePayload: Record<string, string | null> = {
-    user_category: parentCategory,
-    parent_category: parentCategory,
-    user_subcategory: subcategoryLabel,
-  };
-
-  const { data, error } = await supabase
-    .from('bank_transactions')
-    .update(updatePayload)
-    .eq('user_id', userId)
-    .or(`merchant_name.ilike.%${merchantName}%,description.ilike.%${merchantName}%`)
-    .select('id, amount, description, merchant_name');
-
-  if (error) {
-    return { text: `Failed to recategorise: ${error.message}` };
-  }
-
-  const count = data?.length ?? 0;
-  if (count === 0) {
-    // The user may be referring to something we told them about via an alert —
-    // a renewal/price-increase notification fires from the `subscriptions` and
-    // `price_increase_alerts` tables, NOT `bank_transactions`. (This is exactly
-    // how the Lisa Groom payroll case failed: the agent generated a renewal
-    // alert from a mis-detected subscription, then "couldn't find" the
-    // transaction when asked to recategorise it.) Fall back to those tables so
-    // the agent can actually action what it just surfaced.
-    return recategoriseFromSubscriptionOrAlert(
-      supabase,
-      userId,
-      merchantName,
-      parentCategory,
-      subcategoryLabel,
-    );
-  }
-
-  // Push to learning engine so it autonomously remembers for future syncs!
-  try {
-    const { learnFromCorrection } = await import('@/lib/learning-engine');
-    // We only need to learn once per merchant batch
-    const sample = data[0];
-    await learnFromCorrection({
-      rawName: sample.description || sample.merchant_name || merchantName,
-      displayName: merchantName,
-      category: parentCategory,
-      amount: sample.amount,
-      userId: userId,
-    });
-  } catch (err: any) {
-    console.error('[UserBot] Error pushing to learning engine:', err.message);
-  }
-
-  // Self-learning: bump intelligence profile + vote for cross-user
-  // category wisdom against the canonical parent category. Fire-and-
-  // forget — never block the bot reply.
-  void bumpUserIntelligence(supabase, userId, parentCategory);
-  void voteMerchantCategoryWisdom(supabase, merchantName, parentCategory);
-
-  const displayLabel = subcategoryLabel
-    ? `"${subcategoryLabel}" (mapped to ${parentCategory})`
-    : `"${parentCategory}"`;
-  return { text: `Recategorised ${count} transaction${count !== 1 ? 's' : ''} matching "${merchantName}" to ${displayLabel}. Future transactions from this merchant will also be categorised as "${parentCategory}".` };
-}
-
-/**
- * Fallback for recategoriseTransactions when no `bank_transactions` match the
- * name. Alerts (renewals, price increases) fire from `subscriptions` and
- * `price_increase_alerts`, so the thing the user is asking us to recategorise
- * may only exist there. Update the category on whichever row matches, and — if
- * the target category is payroll/wages/salary, or the name itself looks like a
- * staff payment — dismiss the subscription/alert so it stops nagging the user.
- */
-async function recategoriseFromSubscriptionOrAlert(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  merchantName: string,
-  parentCategory: Category,
-  subcategoryLabel: string | null,
-): Promise<ToolResult> {
-  // Treat as a staff payment when either the destination category or the name
-  // looks payroll-like — in that case the row should leave the subscription
-  // surface entirely, not just get re-tagged.
-  const looksPayroll =
-    isPayrollLike({ category: parentCategory }) || isPayrollLike({ provider_name: merchantName });
-
-  // 1. subscriptions (provider_name)
-  const { data: subs } = await supabase
-    .from('subscriptions')
-    .select('id, provider_name, status')
-    .eq('user_id', userId)
-    .ilike('provider_name', `%${merchantName}%`)
-    .neq('status', 'cancelled');
-
-  // 2. price_increase_alerts (merchant_name / merchant_normalized)
-  const { data: alerts } = await supabase
-    .from('price_increase_alerts')
-    .select('id, merchant_name, status')
-    .eq('user_id', userId)
-    .or(`merchant_name.ilike.%${merchantName}%,merchant_normalized.ilike.%${merchantName}%`)
-    .neq('status', 'dismissed');
-
-  const subCount = subs?.length ?? 0;
-  const alertCount = alerts?.length ?? 0;
-
-  if (subCount === 0 && alertCount === 0) {
-    return { text: `No transactions, subscriptions, or alerts found matching "${merchantName}". Check the spelling or try a shorter name.` };
-  }
-
-  const parts: string[] = [];
-
-  if (subCount > 0) {
-    const subUpdate: Record<string, string | null> = { category: parentCategory };
-    if (looksPayroll) {
-      subUpdate.status = 'dismissed';
-      subUpdate.dismissed_at = new Date().toISOString();
-    }
-    const { error } = await supabase
-      .from('subscriptions')
-      .update(subUpdate)
-      .in('id', subs!.map((s) => s.id));
-    if (!error) {
-      parts.push(
-        looksPayroll
-          ? `recategorised ${subCount} subscription${subCount === 1 ? '' : 's'} to "${parentCategory}" and removed ${subCount === 1 ? 'it' : 'them'} from your subscriptions (staff payments aren't subscriptions, so no more renewal alerts)`
-          : `recategorised ${subCount} subscription${subCount === 1 ? '' : 's'} to "${parentCategory}"`,
-      );
-    }
-  }
-
-  if (alertCount > 0) {
-    const alertUpdate: Record<string, string> = { category: parentCategory };
-    if (looksPayroll) alertUpdate.status = 'dismissed';
-    const { error } = await supabase
-      .from('price_increase_alerts')
-      .update(alertUpdate)
-      .in('id', alerts!.map((a) => a.id));
-    if (!error) {
-      parts.push(
-        looksPayroll
-          ? `dismissed ${alertCount} price alert${alertCount === 1 ? '' : 's'}`
-          : `retagged ${alertCount} price alert${alertCount === 1 ? '' : 's'} to "${parentCategory}"`,
-      );
-    }
-  }
-
-  if (parts.length === 0) {
-    return { text: `Found "${merchantName}" but couldn't update it — please try again.` };
-  }
-
-  // Learn the mapping so future detections categorise it correctly too.
-  void voteMerchantCategoryWisdom(supabase, merchantName, parentCategory);
-
-  const label = subcategoryLabel ? `"${subcategoryLabel}" (${parentCategory})` : `"${parentCategory}"`;
-  return {
-    text: `Done — ${parts.join(', and ')}. ${looksPayroll ? 'Tagged as ' + label + '.' : ''}`.trim(),
-  };
-}
-
-async function setBudget(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  category: string,
-  monthlyLimit: number,
-): Promise<ToolResult> {
-  const gate = await requireTier(userId, 'essential', 'Money Hub Budgets');
-  if (gate) return gate;
-
-  const { error } = await supabase.from('money_hub_budgets').upsert(
-    {
-      user_id: userId,
-      category,
-      monthly_limit: monthlyLimit,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'user_id,category' },
-  );
-
-  if (error) {
-    return { text: `Failed to set budget: ${error.message}` };
-  }
-
-  return { text: `Budget set: ${category} — ${fmt(monthlyLimit)}/month. I'll alert you if you go over this limit.` };
-}
-
-async function deleteBudget(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  category: string,
-): Promise<ToolResult> {
-  const { error, count } = await supabase
-    .from('money_hub_budgets')
-    .delete({ count: 'exact' })
-    .eq('user_id', userId)
-    .eq('category', category);
-
-  if (error) {
-    return { text: `Failed to delete budget: ${error.message}` };
-  }
-
-  if (!count || count === 0) {
-    return { text: `No budget found for "${category}".` };
-  }
-
-  return { text: `Budget removed for "${category}".` };
-}
-
 async function recategoriseSubscription(
   supabase: ReturnType<typeof getAdmin>,
   userId: string,
@@ -2135,442 +1289,6 @@ async function cancelSubscription(
   return { text: `Marked ${sub.provider_name} as cancelled (${fmt(sub.amount)}/${cycle}). That's ${fmt(annual)}/year saved. Note: this updates your tracking only — you still need to cancel directly with ${sub.provider_name}. Want me to draft a cancellation email?` };
 }
 
-// ============================================================
-// OVERVIEW HANDLER
-// ============================================================
-
-async function getFinancialOverview(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const monthStart = new Date(year, month - 1, 1).toISOString();
-  const monthEnd = new Date(year, month, 1).toISOString();
-
-  const scope = await loadBotSpace(supabase, userId);
-
-  // Two code paths: (1) default scope uses the same RPCs as Money Hub for
-  // authoritative totals. (2) Space-scoped calls fetch the month's raw
-  // transactions, filter to the Space, then apply the same transfer
-  // exclusions the RPC would.
-  let totalIncome = 0;
-  let totalSpending = 0;
-  let topCats: [string, number][] = [];
-
-  const sharedPromises = [
-    supabase.from('subscriptions').select('amount, billing_cycle, category', { count: 'exact' })
-      .eq('user_id', userId).eq('status', 'active').is('dismissed_at', null),
-    supabase.from('disputes').select('id', { count: 'exact', head: true })
-      .eq('user_id', userId).not('status', 'in', '("resolved","dismissed")'),
-    supabase.from('bank_connections').select('id, bank_name, status', { count: 'exact' })
-      .eq('user_id', userId).is('deleted_at', null),
-    supabase.from('money_hub_budgets').select('category, monthly_limit')
-      .eq('user_id', userId),
-    supabase.from('verified_savings').select('amount_saved, annual_saving')
-      .eq('user_id', userId),
-  ] as const;
-
-  if (scope.isDefault) {
-    const [subs, disputes, banks, budgets, savings, incomeRes, spendRes, breakdownRes] = await Promise.all([
-      ...sharedPromises,
-      supabase.rpc('get_monthly_income_total', { p_user_id: userId, p_year: year, p_month: month }),
-      supabase.rpc('get_monthly_spending_total', { p_user_id: userId, p_year: year, p_month: month }),
-      supabase.rpc('get_monthly_spending', { p_user_id: userId, p_year: year, p_month: month }),
-    ]);
-    totalIncome = Number(incomeRes.data ?? 0);
-    totalSpending = Number(spendRes.data ?? 0);
-    type BreakdownRow = { category: string; category_total: string };
-    topCats = ((breakdownRes.data as BreakdownRow[]) ?? [])
-      .map((r) => [r.category, Number(r.category_total) || 0] as [string, number])
-      .sort(([, a], [, b]) => b - a)
-      .slice(0, 5);
-
-    return renderOverview({
-      subs, disputes, banks, budgets, savings,
-      totalIncome, totalSpending, topCats,
-      scope, monthLabel: new Date(year, month - 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
-    });
-  }
-
-  // Space-scoped path.
-  let txQuery = supabase
-    .from('bank_transactions')
-    .select('amount, user_category, income_type, category, connection_id, account_id')
-    .eq('user_id', userId)
-    .gte('timestamp', monthStart)
-    .lt('timestamp', monthEnd);
-  txQuery = applyTxSpaceFilter(txQuery, scope);
-
-  const [subs, disputes, banks, budgets, savings, txRes] = await Promise.all([
-    ...sharedPromises,
-    txQuery,
-  ]);
-
-  const catTotals: Record<string, number> = {};
-  for (const t of (txRes.data ?? []) as Array<{ amount: number; user_category: string | null; income_type: string | null; category: string | null }>) {
-    if (isTransferLike(t)) continue;
-    const amt = Number(t.amount);
-    if (amt > 0) {
-      totalIncome += amt;
-    } else if (amt < 0) {
-      if (t.user_category === 'income') continue;
-      totalSpending += -amt;
-      const cat = t.user_category || 'other';
-      catTotals[cat] = (catTotals[cat] ?? 0) + -amt;
-    }
-  }
-  topCats = Object.entries(catTotals).sort(([, a], [, b]) => b - a).slice(0, 5);
-
-  return renderOverview({
-    subs, disputes, banks, budgets, savings,
-    totalIncome, totalSpending, topCats,
-    scope, monthLabel: new Date(year, month - 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
-  });
-}
-
-function renderOverview(args: {
-  subs: { data: Array<{ amount: string | number; billing_cycle: string }> | null; count: number | null };
-  disputes: { count: number | null };
-  banks: { data: Array<{ id: string; bank_name: string | null; status: string }> | null };
-  budgets: { data: unknown[] | null };
-  savings: { data: Array<{ amount_saved: string | number | null; annual_saving: string | number | null }> | null };
-  totalIncome: number;
-  totalSpending: number;
-  topCats: [string, number][];
-  scope: BotSpaceScope;
-  monthLabel: string;
-}): ToolResult {
-  const { subs, disputes, banks, budgets, savings, totalIncome, totalSpending, topCats, scope, monthLabel } = args;
-
-  const subsList = subs.data ?? [];
-  const monthlySubsTotal = subsList.reduce((sum, s) => {
-    const amt = Number(s.amount);
-    if (s.billing_cycle === 'monthly') return sum + amt;
-    if (s.billing_cycle === 'quarterly') return sum + amt / 3;
-    if (s.billing_cycle === 'yearly') return sum + amt / 12;
-    return sum;
-  }, 0);
-
-  const totalSaved = (savings.data ?? []).reduce((sum, s) => sum + Number(s.amount_saved ?? 0), 0);
-  const annualSaved = (savings.data ?? []).reduce((sum, s) => sum + Number(s.annual_saving ?? 0), 0);
-
-  // Banks count respects the active Space — same as the dashboard's
-  // Accounts tile when a Space is active.
-  const banksInScope = scope.connectionIds
-    ? (banks.data ?? []).filter((b) => scope.connectionIds!.includes(b.id))
-    : (banks.data ?? []);
-  const activeBanks = banksInScope.filter((b) => b.status === 'active');
-
-  const scopeHeader = scope.space && !scope.isDefault
-    ? ` — ${scope.space.emoji ?? '📁'} ${scope.space.name}`
-    : '';
-  let text = `*Financial Overview — ${monthLabel}${scopeHeader}*\n\n`;
-
-  text += `*This Month:*\n`;
-  text += `• Income: *${fmt(totalIncome)}*\n`;
-  text += `• Spending: *${fmt(totalSpending)}*\n`;
-  text += `• Net: *${totalIncome - totalSpending >= 0 ? '+' : ''}${fmt(totalIncome - totalSpending)}*\n\n`;
-
-  text += `*Recurring Payments:*\n`;
-  text += `• ${subs.count ?? 0} active subscriptions\n`;
-  text += `• Monthly total: *${fmt(monthlySubsTotal)}* (${fmt(monthlySubsTotal * 12)}/year)\n\n`;
-
-  if (topCats.length > 0) {
-    text += `*Top Spending Categories:*\n`;
-    for (const [cat, total] of topCats) {
-      text += `• ${cat}: ${fmt(total)}\n`;
-    }
-    text += '\n';
-  }
-
-  text += `*Budgets:* ${(budgets.data ?? []).length} set\n`;
-  text += `*Open Disputes:* ${disputes.count ?? 0}\n`;
-  text += `*Bank Connections:* ${activeBanks.length} active\n`;
-
-  if (totalSaved > 0) {
-    text += `\n*Verified Savings:*\n`;
-    text += `• Total saved: *${fmt(totalSaved)}*\n`;
-    if (annualSaved > 0) text += `• Annual saving: *${fmt(annualSaved)}*\n`;
-  }
-
-  return { text };
-}
-
-// ============================================================
-// MONEY HUB DATA HANDLERS
-// ============================================================
-
-async function getSavingsGoals(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const { data, error } = await supabase
-    .from('money_hub_savings_goals')
-    .select('id, goal_name, target_amount, current_amount, target_date, emoji')
-    .eq('user_id', userId)
-    .order('target_date', { ascending: true });
-
-  if (error || !data || data.length === 0) {
-    return { text: 'No savings goals set up. Create one at paybacker.co.uk/dashboard/money-hub' };
-  }
-
-  let text = `*Savings Goals (${data.length})*\n\n`;
-  for (const g of data) {
-    const target = Number(g.target_amount);
-    const current = Number(g.current_amount);
-    const pct = target > 0 ? Math.round((current / target) * 100) : 0;
-    const emoji = g.emoji ?? '🎯';
-    text += `${emoji} *${g.goal_name}*\n`;
-    text += `   ${fmt(current)} / ${fmt(target)} (${pct}%)`;
-    if (g.target_date) text += ` · Target: ${fmtDate(g.target_date)}`;
-    text += `\n   id: \`${g.id}\`\n`;
-  }
-
-  text += `\n_Pass an id to delete_savings_goal to remove a goal._`;
-
-  return { text };
-}
-
-async function getSavingsChallenges(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const { data, error } = await supabase
-    .from('user_challenges')
-    .select('template_id, status, started_at, completed_at, progress')
-    .eq('user_id', userId)
-    .order('started_at', { ascending: false })
-    .limit(10);
-
-  if (error || !data || data.length === 0) {
-    return { text: 'No savings challenges found. Start one at paybacker.co.uk/dashboard/money-hub' };
-  }
-
-  const templateIds = [...new Set(data.map(d => d.template_id))];
-  const { data: templates } = await supabase
-    .from('challenge_templates')
-    .select('id, name, description, target_days')
-    .in('id', templateIds);
-
-  const templateMap = new Map((templates ?? []).map(t => [t.id, t]));
-
-  const statusEmoji: Record<string, string> = {
-    active: '🔥', completed: '✅', failed: '❌', abandoned: '⚪',
-  };
-
-  let text = `*Savings Challenges (${data.length})*\n\n`;
-  for (const c of data) {
-    const tmpl = templateMap.get(c.template_id);
-    const emoji = statusEmoji[c.status] ?? '⚪';
-    text += `${emoji} *${tmpl?.name ?? 'Challenge'}* — ${c.status}\n`;
-    if (tmpl?.description) text += `   ${tmpl.description}\n`;
-    text += `   Started: ${fmtDate(c.started_at)}`;
-    if (c.completed_at) text += ` · Completed: ${fmtDate(c.completed_at)}`;
-    text += '\n';
-  }
-
-  return { text };
-}
-
-async function getBankConnections(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  // Hide revoked + expired_legacy (terminal states the user can't fix) and
-  // anything soft-deleted via /api/bank/remove. Keeps the bot list in sync
-  // with what Money Hub shows. When the user has scoped to a specific
-  // Space, narrow the list to connections that belong to it.
-  const scope = await loadBotSpace(supabase, userId);
-  let query = supabase
-    .from('bank_connections')
-    .select('id, bank_name, status, last_synced_at, connected_at, account_display_names, consent_expires_at')
-    .eq('user_id', userId)
-    .is('deleted_at', null)
-    .not('status', 'in', '("revoked","expired_legacy")')
-    .order('connected_at', { ascending: false });
-  if (scope.connectionIds) {
-    if (scope.connectionIds.length === 0) {
-      return { text: `No bank connections in *${scope.space?.name ?? 'this Space'}* yet. Connect one or say "switch to everything" to see all accounts.` };
-    }
-    query = query.in('id', scope.connectionIds);
-  }
-  const { data, error } = await query;
-
-  if (error || !data || data.length === 0) {
-    return { text: 'No bank accounts connected. Connect one at paybacker.co.uk/dashboard/subscriptions' };
-  }
-
-  const statusEmoji: Record<string, string> = {
-    active: '🟢', expired: '🔴', expiring_soon: '🟡', token_expired: '🔴',
-  };
-
-  const scopeTag = scope.space && !scope.isDefault ? ` — ${scope.space.emoji ?? '📁'} ${scope.space.name}` : '';
-  let text = `*Bank Connections (${data.length})${scopeTag}*\n\n`;
-  for (const b of data) {
-    const emoji = statusEmoji[b.status] ?? '⚪';
-    text += `${emoji} *${b.bank_name ?? 'Unknown Bank'}* — ${b.status.replace(/_/g, ' ')}\n`;
-    if (b.account_display_names?.length) {
-      text += `   Accounts: ${b.account_display_names.join(', ')}\n`;
-    }
-    if (b.last_synced_at) text += `   Last sync: ${fmtDate(b.last_synced_at)}`;
-    if (b.consent_expires_at) text += ` · Consent expires: ${fmtDate(b.consent_expires_at)}`;
-    text += '\n';
-  }
-
-  return { text };
-}
-
-/**
- * In-memory replica of get_monthly_{income,spending}_total's exclusions
- * so bot paths that can't use the RPCs (because they need a Space
- * filter) still match what Money Hub reports.
- */
-export function isTransferLike(t: {
-  user_category?: string | null;
-  income_type?: string | null;
-  category?: string | null;
-}): boolean {
-  const userCat = (t.user_category ?? '').toString();
-  const incomeType = (t.income_type ?? '').toString();
-  const rawCat = (t.category ?? '').toString().toUpperCase();
-  if (rawCat === 'TRANSFER') return true;
-  if (userCat === 'transfers') return true;
-  // Only pure transfers are excluded. credit_loan / loan_repayment
-  // contribute to income totals via migration 20260423020000 — they
-  // surface as "Loan Credit" in the Money Hub UI, so dropping them
-  // here would make Telegram trends diverge downward from the web.
-  if (incomeType === 'transfer') return true;
-  return false;
-}
-
-/**
- * Soft-delete a bank connection the user no longer wants to see —
- * typically a sandbox/test connection still showing as revoked.
- * Matches by name substring (case-insensitive) so the user can say
- * "remove the modelo connection" rather than quote a UUID.
- */
-async function removeBankConnection(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  identifier: string,
-): Promise<ToolResult> {
-  const needle = identifier?.trim().toLowerCase();
-  if (!needle) {
-    return { text: "I need a bank name to remove — try e.g. 'remove the modelo connection'." };
-  }
-
-  const { data: matches } = await supabase
-    .from('bank_connections')
-    .select('id, bank_name, status, account_display_names')
-    .eq('user_id', userId)
-    .is('deleted_at', null);
-
-  const candidates = (matches ?? []).filter((m) => {
-    const name = (m.bank_name ?? '').toLowerCase();
-    const accounts = (m.account_display_names ?? []).join(' ').toLowerCase();
-    return name.includes(needle) || accounts.includes(needle);
-  });
-
-  if (candidates.length === 0) {
-    return { text: `No connection matches "${identifier}". Try get_bank_connections to see what's connected.` };
-  }
-  if (candidates.length > 1) {
-    const list = candidates.map((c) => `• ${c.bank_name} (${c.status})`).join('\n');
-    return { text: `Multiple connections match "${identifier}":\n${list}\n\nTell me which one — e.g. include the bank name as it appears above.` };
-  }
-
-  const target = candidates[0];
-  const { error } = await supabase
-    .from('bank_connections')
-    .update({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-    .eq('id', target.id)
-    .eq('user_id', userId);
-
-  if (error) {
-    return { text: `Couldn't remove ${target.bank_name}: ${error.message}` };
-  }
-
-  return { text: `✅ Removed *${target.bank_name}* from your connections. It won't appear here or in Money Hub again.` };
-}
-
-// ============================================================
-// ACCOUNT SPACES — scope-switch tools for the bot
-// ============================================================
-
-async function listSpacesTool(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const [spaces, activeScope] = await Promise.all([
-    listSpaces(supabase, userId),
-    loadBotSpace(supabase, userId),
-  ]);
-
-  if (spaces.length === 0) {
-    return { text: 'No Spaces set up yet. Create one at paybacker.co.uk/dashboard/settings/spaces.' };
-  }
-
-  const activeId = activeScope.space?.id ?? null;
-  let text = `*Money Hub Spaces (${spaces.length})*\n\n`;
-  for (const s of spaces) {
-    const marker = s.id === activeId ? '→ ' : '  ';
-    const tag = s.is_default ? ' · default' : '';
-    const scope =
-      s.connection_ids.length === 0 && s.account_refs.length === 0
-        ? 'all connections'
-        : `${s.connection_ids.length} connection${s.connection_ids.length === 1 ? '' : 's'}${s.account_refs.length > 0 ? ` + ${s.account_refs.length} account${s.account_refs.length === 1 ? '' : 's'}` : ''}`;
-    text += `${marker}${s.emoji ?? '📁'} *${s.name}*${tag}\n   ${scope}\n`;
-  }
-  text += `\nSay "switch to <name>" to change scope, or "switch to everything" to clear it.`;
-  return { text };
-}
-
-async function setActiveSpaceTool(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  name: string,
-): Promise<ToolResult> {
-  if (!name?.trim()) {
-    return { text: 'Which Space? Try "switch to business" or list_spaces to see what\'s available.' };
-  }
-
-  const match = await resolveSpaceByName(supabase, userId, name);
-  if (match === null) {
-    return { text: `I couldn't find a Space matching "${name}". Try list_spaces to see what's available.` };
-  }
-  if (match === 'AMBIGUOUS') {
-    return { text: `"${name}" matches more than one Space. Be more specific — try list_spaces to see the full names.` };
-  }
-
-  // If the user explicitly asked for "everything" / "all" / etc., clear
-  // the override so future sessions inherit the profile default. For a
-  // specific Space, persist it on the session.
-  const alias = ['everything', 'all', 'default', 'any', 'clear', 'reset'].includes(
-    name.trim().toLowerCase(),
-  );
-  await setBotActiveSpace(supabase, userId, alias ? null : match.id);
-
-  return {
-    text: `✅ Scope set to ${match.emoji ?? '📁'} *${match.name}*${match.is_default ? ' (default)' : ''}. All financial answers will now reflect this Space until you switch again.`,
-  };
-}
-
-async function getActiveSpaceTool(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const scope = await loadBotSpace(supabase, userId);
-  if (!scope.space) {
-    return { text: 'No Spaces set up yet — everything is in scope by default.' };
-  }
-  const tag = scope.isDefault ? ' (covers all connections)' : '';
-  return {
-    text: `Currently scoped to ${scope.space.emoji ?? '📁'} *${scope.space.name}*${tag}. Say "switch to <name>" to change, or list_spaces to see all options.`,
-  };
-}
-
 async function getVerifiedSavings(
   supabase: ReturnType<typeof getAdmin>,
   userId: string,
@@ -2598,135 +1316,6 @@ async function getVerifiedSavings(
     text += `   ${fmt(s.amount_saved)} saved · ${type}`;
     if (s.confirmed_by) text += ` · Verified: ${s.confirmed_by}`;
     text += '\n';
-  }
-
-  return { text };
-}
-
-async function getMonthlyTrends(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  months?: number,
-): Promise<ToolResult> {
-  const lookback = months ?? 6;
-  const now = new Date();
-  const startDate = new Date(now.getFullYear(), now.getMonth() - lookback, 1).toISOString();
-
-  const scope = await loadBotSpace(supabase, userId);
-
-  // Pull the same columns the get_monthly_*_total RPCs filter on so we
-  // can replicate their exclusions client-side (one query is cheaper
-  // than N-months × 2 RPC round-trips). Otherwise transfers + credit-loan
-  // flows inflate both sides and make trends disagree with Money Hub.
-  let query = supabase
-    .from('bank_transactions')
-    .select('amount, timestamp, category, user_category, income_type, connection_id, account_id')
-    .eq('user_id', userId)
-    .gte('timestamp', startDate)
-    .order('timestamp', { ascending: true });
-  query = applyTxSpaceFilter(query, scope);
-  const { data, error } = await query;
-
-  if (error || !data || data.length === 0) {
-    const tag = scope.space && !scope.isDefault ? ` in ${scope.space.name}` : '';
-    return { text: `No transaction data found for the last ${lookback} months${tag}.` };
-  }
-
-  const monthlyData: Record<string, { income: number; spending: number }> = {};
-  data.forEach((txn: any) => {
-    const rawCat = (txn.category ?? '').toString().toUpperCase();
-    const userCat = (txn.user_category ?? '').toString();
-    const incomeType = (txn.income_type ?? '').toString();
-    if (rawCat === 'TRANSFER') return;
-
-    const m = txn.timestamp.slice(0, 7);
-    const key = `${m}-01`;
-    const amt = Number(txn.amount);
-    if (!monthlyData[key]) monthlyData[key] = { income: 0, spending: 0 };
-
-    if (amt > 0) {
-      if (userCat === 'transfers') return;
-      // Keep credit_loan / loan_repayment — the income RPC includes
-      // them since migration 20260423020000; dropping them here would
-      // make the bot trend short by real loan drawdowns.
-      if (incomeType === 'transfer') return;
-      monthlyData[key].income += amt;
-    } else if (amt < 0) {
-      if (userCat === 'transfers' || userCat === 'income') return;
-      monthlyData[key].spending += -amt;
-    }
-  });
-
-  const sorted = Object.entries(monthlyData).sort(([a], [b]) => a.localeCompare(b));
-
-  const scopeHeader = scope.space && !scope.isDefault ? ` — ${scope.space.emoji ?? '📁'} ${scope.space.name}` : '';
-  let text = `*Monthly Trends (last ${lookback} months)${scopeHeader}*\n\n`;
-  for (const [month, vals] of sorted) {
-    const [y, m] = month.split('-').map(Number);
-    const label = new Date(y, m - 1).toLocaleDateString('en-GB', { month: 'short', year: 'numeric' });
-    const net = vals.income - vals.spending;
-    const netSign = net >= 0 ? '+' : '';
-    text += `*${label}*\n`;
-    text += `  In: ${fmt(vals.income)} | Out: ${fmt(vals.spending)} | Net: ${netSign}${fmt(net)}\n`;
-  }
-
-  return { text };
-}
-
-async function getIncomeBreakdown(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  month?: string,
-): Promise<ToolResult> {
-  const now = new Date();
-  let year = now.getFullYear();
-  let mon = now.getMonth() + 1;
-  if (typeof month === 'string' && month.includes('-')) {
-    const parts = month.split('-').map(Number);
-    if (!isNaN(parts[0]) && !isNaN(parts[1])) {
-      year = parts[0];
-      mon = parts[1];
-    }
-  }
-  const targetMonth = `${year}-${String(mon).padStart(2, '0')}`;
-
-  const startDate = new Date(year, mon - 1, 1).toISOString();
-  const endDate = new Date(year, mon, 1).toISOString();
-
-  const [classifiedAll, scope] = await Promise.all([
-    classifyTransactions(supabase, userId, startDate, endDate),
-    loadBotSpace(supabase, userId),
-  ]);
-  const classified = scope.isDefault
-    ? classifiedAll
-    : classifiedAll.filter((t) => matchesSpace(t, scope));
-  const incomeTxns = classified.filter(t => t.resolved.kind === 'income');
-
-  if (incomeTxns.length === 0) {
-    const tag = scope.space && !scope.isDefault ? ` in ${scope.space.name}` : '';
-    return { text: `No income found for ${targetMonth}${tag}.` };
-  }
-
-  const total = incomeTxns.reduce((sum, t) => sum + Number(t.amount), 0);
-
-  const sources: Record<string, number> = {};
-  for (const t of incomeTxns) {
-    let source = t.displayName !== 'Unknown' ? t.displayName : null;
-    if (!source) {
-      const incType = t.resolved.incomeType || 'other';
-      source = CATEGORY_LABELS[incType] || incType.charAt(0).toUpperCase() + incType.slice(1);
-    }
-    sources[source] = (sources[source] ?? 0) + Number(t.amount);
-  }
-  const sorted = Object.entries(sources).sort(([, a], [, b]) => b - a);
-
-  const monthLabel = new Date(year, mon - 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  const scopeHeader = scope.space && !scope.isDefault ? ` — ${scope.space.emoji ?? '📁'} ${scope.space.name}` : '';
-  let text = `*Income Breakdown — ${monthLabel}${scopeHeader}*\n`;
-  text += `Total: *${fmt(total)}*\n\n`;
-
-  for (const [source, amount] of sorted) {
-    text += `• ${source}: *${fmt(amount)}*\n`;
   }
 
   return { text };
@@ -3466,7 +2055,6 @@ const PREF_LABELS: Record<string, string> = {
   proactive_alerts: 'Proactive alerts (all)',
   price_increase_alerts: 'Price increase alerts',
   contract_expiry_alerts: 'Contract expiry alerts',
-  budget_overrun_alerts: 'Budget overrun alerts',
   renewal_reminders: 'Renewal reminders',
   dispute_followups: 'Dispute follow-ups',
 };
@@ -3478,7 +2066,7 @@ async function updateAlertPreferences(
 ): Promise<ToolResult> {
   const validFields = [
     'morning_summary', 'evening_summary', 'proactive_alerts',
-    'price_increase_alerts', 'contract_expiry_alerts', 'budget_overrun_alerts',
+    'price_increase_alerts', 'contract_expiry_alerts',
     'renewal_reminders', 'dispute_followups', 'quiet_start', 'quiet_end',
   ];
 
@@ -3534,7 +2122,6 @@ async function getAlertPreferences(
     proactive_alerts: true,
     price_increase_alerts: true,
     contract_expiry_alerts: true,
-    budget_overrun_alerts: true,
     renewal_reminders: true,
     dispute_followups: true,
     quiet_start: null,
@@ -3551,7 +2138,6 @@ async function getAlertPreferences(
   if (prefs.proactive_alerts) {
     text += `  • Price increases: ${prefs.price_increase_alerts ? '✅' : '❌'}\n`;
     text += `  • Contract expiry: ${prefs.contract_expiry_alerts ? '✅' : '❌'}\n`;
-    text += `  • Budget overruns: ${prefs.budget_overrun_alerts ? '✅' : '❌'}\n`;
     text += `  • Renewal reminders: ${prefs.renewal_reminders ? '✅' : '❌'}\n`;
     text += `  • Dispute follow-ups: ${prefs.dispute_followups ? '✅' : '❌'}\n`;
   }
@@ -3562,89 +2148,7 @@ async function getAlertPreferences(
     text += `\n*Quiet Hours:* Not set`;
   }
 
-  text += `\n\nTo change any of these, just tell me — e.g. "turn off budget alerts" or "set quiet hours 10pm to 7am"`;
-
-  return { text };
-}
-
-// ============================================================
-// SAVINGS GOAL HANDLERS
-// ============================================================
-
-async function createSavingsGoal(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: { goal_name: string; target_amount: number; target_date?: string; emoji?: string },
-): Promise<ToolResult> {
-  const gate = await requireTier(userId, 'essential', 'Savings Goals');
-  if (gate) return gate;
-
-  const { error } = await supabase.from('money_hub_savings_goals').insert({
-    user_id: userId,
-    goal_name: params.goal_name,
-    target_amount: params.target_amount,
-    current_amount: 0,
-    target_date: params.target_date ?? null,
-    emoji: params.emoji ?? '🎯',
-  });
-
-  if (error) {
-    return { text: `Failed to create savings goal: ${error.message}` };
-  }
-
-  const emoji = params.emoji ?? '🎯';
-  let text = `Savings goal created: ${emoji} *${params.goal_name}* — target ${fmt(params.target_amount)}`;
-  if (params.target_date) text += ` by ${fmtDate(params.target_date)}`;
-  text += `.\n\nIt's now live in your Money Hub dashboard. Tell me "I saved £X towards my ${params.goal_name}" any time to update progress.`;
-
-  return { text };
-}
-
-async function updateSavingsGoal(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: { goal_name: string; amount_saved?: number; add_amount?: number },
-): Promise<ToolResult> {
-  if (params.amount_saved === undefined && params.add_amount === undefined) {
-    return { text: `Please specify either amount_saved (set to a value) or add_amount (add to current total).` };
-  }
-
-  const { data: goal, error: fetchError } = await supabase
-    .from('money_hub_savings_goals')
-    .select('id, goal_name, target_amount, current_amount, emoji')
-    .eq('user_id', userId)
-    .ilike('goal_name', `%${params.goal_name}%`)
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .single();
-
-  if (fetchError || !goal) {
-    return { text: `No savings goal found matching "${params.goal_name}". Use get_savings_goals to see your goals.` };
-  }
-
-  const newAmount =
-    params.amount_saved !== undefined
-      ? params.amount_saved
-      : Number(goal.current_amount) + params.add_amount!;
-
-  const { error } = await supabase
-    .from('money_hub_savings_goals')
-    .update({ current_amount: newAmount, updated_at: new Date().toISOString() })
-    .eq('id', goal.id);
-
-  if (error) {
-    return { text: `Failed to update savings goal: ${error.message}` };
-  }
-
-  const target = Number(goal.target_amount);
-  const pct = target > 0 ? Math.round((newAmount / target) * 100) : 0;
-  const emoji = goal.emoji ?? '🎯';
-  let text = `${emoji} *${goal.goal_name}* updated: ${fmt(newAmount)} / ${fmt(target)} (${pct}%)`;
-  if (newAmount >= target) {
-    text += `\n\n🎉 Goal reached! Well done!`;
-  } else {
-    text += `\n${fmt(target - newAmount)} still to go.`;
-  }
+  text += `\n\nTo change any of these, just tell me — e.g. "turn off renewal reminders" or "set quiet hours 10pm to 7am"`;
 
   return { text };
 }
@@ -4367,7 +2871,7 @@ async function getDeals(
   // Total savings summary when the user has subscriptions in this category
   if (currentMonthlySpend > 0 && currentSubs.length > 0 && category) {
     const catLabel = category.charAt(0).toUpperCase() + category.slice(1).replace('_', ' ');
-    text += `*Your ${catLabel} Spending Summary*\n`;
+    text += `*Your ${catLabel} Subscription Costs*\n`;
     text += `You currently pay *${fmt(currentMonthlySpend)}/mo* across ${currentSubs.length} provider${currentSubs.length !== 1 ? 's' : ''}:\n`;
     for (const sub of currentSubs) {
       const monthly =
@@ -4406,357 +2910,6 @@ async function getDeals(
   }
 
   text += `_View all deals at paybacker.co.uk/deals_`;
-  return { text };
-}
-
-// ============================================================
-// CUSTOM SUBCATEGORY HANDLERS — let the agent build / re-use Tier-2
-// labels (e.g. "Energie Fitness membership" under "income") without
-// raising a support ticket.
-// ============================================================
-
-async function upsertUserSubcategory(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  parentCategory: string,
-  name: string,
-  emoji?: string,
-): Promise<ToolResult> {
-  const parent = (parentCategory || '').toLowerCase().trim();
-  const label = (name || '').trim();
-
-  if (!isValidCategory(parent)) {
-    return { text: `Invalid parent_category "${parentCategory}". Must be one of the canonical Tier-1 categories (income, transfers, groceries, …).` };
-  }
-  if (!label || label.length > 50) {
-    return { text: `Subcategory name must be 1–50 characters. Got ${label.length}.` };
-  }
-
-  const { data, error } = await supabase.rpc('upsert_user_subcategory', {
-    p_user_id: userId,
-    p_parent: parent,
-    p_name: label,
-    p_emoji: emoji?.trim() || null,
-  });
-
-  if (error) {
-    return { text: `Failed to save subcategory: ${error.message}` };
-  }
-
-  return {
-    text: `Subcategory *${label}* is now available under *${parent}*. You can recategorise transactions to it by calling recategorise_transaction / recategorise_transactions with new_category="${parent}" and user_subcategory="${label}". Subcategory id: ${data}`,
-  };
-}
-
-async function listUserSubcategories(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  parentCategory?: string,
-): Promise<ToolResult> {
-  const parent = parentCategory?.toLowerCase().trim();
-  if (parent && !isValidCategory(parent)) {
-    return { text: `Invalid parent_category "${parentCategory}".` };
-  }
-
-  const { data, error } = await supabase.rpc('get_user_subcategories', {
-    p_user_id: userId,
-    p_parent: parent ?? null,
-  });
-
-  if (error) {
-    return { text: `Failed to list subcategories: ${error.message}` };
-  }
-  if (!data || data.length === 0) {
-    return {
-      text: parent
-        ? `No custom subcategories defined yet under *${parent}*. Use upsert_user_subcategory to create one.`
-        : `No custom subcategories defined yet. Use upsert_user_subcategory to create one (e.g. "Membership income" under "income").`,
-    };
-  }
-
-  const lines = data.map((s: { parent_category: string; name: string; emoji: string | null; usage_count: number }) =>
-    `• ${s.emoji ? s.emoji + ' ' : ''}*${s.name}* — under ${s.parent_category} (${s.usage_count} transaction${s.usage_count === 1 ? '' : 's'})`,
-  );
-  return { text: `Your custom subcategories:\n${lines.join('\n')}` };
-}
-
-// ============================================================
-// PER-TRANSACTION RECATEGORISE HANDLER
-// ============================================================
-
-async function recategoriseTransaction(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  transactionId: string,
-  newCategory: string,
-  userSubcategory?: string,
-): Promise<ToolResult> {
-  // Support truncated IDs (8-char prefix shown in list_transactions output)
-  if (transactionId.length < 36) {
-    return { text: `Error: You provided a truncated ID ("${transactionId}"). The database requires a full 36-character UUID. Please use the 'recategorise_transactions' tool to search by merchant_name instead.` };
-  }
-
-  let txnQuery = supabase
-    .from('bank_transactions')
-    .select('id, merchant_name, description, amount, category, user_category')
-    .eq('user_id', userId)
-    .eq('id', transactionId);
-
-  const { data: matches, error: fetchError } = await txnQuery.limit(2);
-
-  if (fetchError) {
-    return { text: `Database error querying transaction: ${fetchError.message}` };
-  }
-  if (!matches || matches.length === 0) {
-    return { text: `Transaction not found. Check the ID is correct.` };
-  }
-  if (matches.length > 1) {
-    return { text: `"${transactionId}" matches more than one transaction. Provide more characters of the ID to narrow it down.` };
-  }
-  const txn = matches[0];
-
-  // If the agent passed an explicit subcategory + a canonical parent, honour
-  // that pair directly. Otherwise fall back to the auto-resolver, which
-  // infers a parent from the free-text label and persists the mapping.
-  const hasExplicitPair = !!userSubcategory && isValidCategory(newCategory.toLowerCase().trim());
-  const { parentCategory, subcategoryLabel } = hasExplicitPair
-    ? { parentCategory: newCategory.toLowerCase().trim() as Category, subcategoryLabel: userSubcategory!.trim() }
-    : await resolveAndStoreMapping(supabase, userId, newCategory);
-
-  const { error: updateError } = await supabase
-    .from('bank_transactions')
-    .update({
-      user_category: parentCategory,
-      parent_category: parentCategory,
-      user_subcategory: subcategoryLabel,
-    })
-    .eq('id', txn.id)
-    .eq('user_id', userId);
-
-  if (updateError) {
-    return { text: `Failed to recategorise: ${updateError.message}` };
-  }
-
-  // Persist override so it survives future syncs
-  await supabase.from('money_hub_category_overrides').insert({
-    user_id: userId,
-    merchant_pattern: 'txn_specific',
-    user_category: parentCategory,
-    transaction_id: txn.id,
-  });
-
-  // Automatically feed this into the Learning Engine!
-  try {
-    const { learnFromCorrection } = await import('@/lib/learning-engine');
-    await learnFromCorrection({
-      rawName: txn.description || txn.merchant_name || 'Unknown',
-      displayName: txn.merchant_name || undefined,
-      category: newCategory,
-      amount: txn.amount,
-      userId: userId,
-    });
-  } catch (err: any) {
-    console.error('[UserBot] Error pushing to learning engine:', err.message);
-  }
-
-  // Self-learning fan-out: bump intelligence + vote merchant wisdom.
-  void bumpUserIntelligence(supabase, userId, newCategory);
-  const wisdomKey = (txn.merchant_name || txn.description || '').toLowerCase().trim();
-  if (wisdomKey) {
-    void voteMerchantCategoryWisdom(supabase, wisdomKey, newCategory);
-  }
-
-  const merchant = txn.merchant_name ?? 'Unknown';
-  const amt = fmt(Math.abs(Number(txn.amount)));
-  const prevCategory = txn.user_category || txn.category || 'unknown';
-  const displayLabel = subcategoryLabel
-    ? `"${subcategoryLabel}" (${parentCategory})`
-    : `"${parentCategory}"`;
-  return {
-    text: `Recategorised *${merchant}* (${amt}) from "${prevCategory}" to ${displayLabel}. The change is now reflected in your Money Hub dashboard.`,
-  };
-}
-
-async function getUpcomingPayments(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  days?: number,
-): Promise<ToolResult> {
-  const windowDays = days ?? 7;
-  const now = new Date();
-  const todayDay = now.getDate();
-  const todayStr = now.toISOString().split('T')[0];
-  const endDate = new Date(now.getTime() + windowDays * 24 * 60 * 60 * 1000);
-  const endStr = endDate.toISOString().split('T')[0];
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-
-  // Fetch from THREE sources in parallel:
-  // 1. Subscriptions with next_billing_date set
-  // 2. Expected bills from bank transaction patterns (direct debits etc)
-  // 3. Recent transactions this month to check what's already paid
-  const startOfMonth = new Date(year, month - 1, 1).toISOString();
-  const endOfMonth = new Date(year, month, 1).toISOString();
-
-  const [subsRes, billsRes, recentTxnRes] = await Promise.all([
-    supabase
-      .from('subscriptions')
-      .select('provider_name, amount, billing_cycle, next_billing_date, category')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .not('next_billing_date', 'is', null)
-      .gte('next_billing_date', todayStr)
-      .lte('next_billing_date', endStr)
-      .order('next_billing_date', { ascending: true }),
-    supabase.rpc('get_expected_bills', { p_user_id: userId, p_year: year, p_month: month }),
-    supabase
-      .from('bank_transactions')
-      .select('merchant_name, description, amount, timestamp')
-      .eq('user_id', userId)
-      .lt('amount', 0)
-      .gte('timestamp', startOfMonth)
-      .lt('timestamp', endOfMonth),
-  ]);
-
-  const subs = subsRes.data ?? [];
-  const rawBills = (billsRes.data ?? []).filter(
-    (b: any) => b.occurrence_count >= 2 && b.occurrence_count <= 30,
-  );
-  const recentDebits = (recentTxnRes.data ?? []).map(t => ({
-    name: (t.merchant_name || t.description || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim(),
-    amount: Math.abs(Number(t.amount)),
-  }));
-
-  // Check if a bill has already been paid this month
-  const isPaidThisMonth = (providerName: string, expectedAmount: number): boolean => {
-    const norm = providerName.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
-    const prefix = norm.substring(0, Math.min(norm.length, 8));
-    return recentDebits.some(d => {
-      const nameMatch = d.name.includes(prefix) || (prefix.length >= 4 && d.name.startsWith(prefix.substring(0, 4)));
-      const amountClose = Math.abs(d.amount - expectedAmount) <= expectedAmount * 0.25;
-      return nameMatch && amountClose;
-    });
-  };
-
-  // Build unified upcoming payment list from expected bills (by billing day in the window)
-  interface UpcomingPayment {
-    name: string;
-    amount: number;
-    dueDate: Date;
-    type: string;
-    source: 'subscription' | 'bank_pattern' | 'both';
-    alreadyPaid: boolean;
-  }
-
-  const payments: UpcomingPayment[] = [];
-  const addedNames = new Set<string>();
-
-  const LOAN_CATEGORIES = new Set(['mortgage', 'loan', 'loans', 'credit']);
-  const BILL_CATEGORIES = new Set(['utility', 'council_tax', 'water', 'broadband', 'mobile', 'bills', 'energy', 'insurance']);
-  const FINANCE_KEYWORDS = ['mortgage', 'loan', 'finance', 'credit card', 'lendinvest', 'skipton', 'novuna', 'zopa', 'barclaycard', 'mbna', 'amex', 'american express', 'securepay'];
-
-  const getType = (name: string, category: string | null): string => {
-    const lower = name.toLowerCase();
-    if (FINANCE_KEYWORDS.some((kw) => lower.includes(kw))) return 'loan';
-    if (LOAN_CATEGORIES.has(category ?? '')) return 'loan';
-    if (BILL_CATEGORIES.has(category ?? '')) return 'bill';
-    return 'subscription';
-  };
-
-  // 1. Add subscriptions with explicit next_billing_date
-  for (const s of subs) {
-    const key = (s.provider_name || '').toLowerCase().substring(0, 8);
-    addedNames.add(key);
-    const dueDate = new Date(`${s.next_billing_date}T00:00:00`);
-    payments.push({
-      name: s.provider_name,
-      amount: Math.abs(Number(s.amount)),
-      dueDate,
-      type: getType(s.provider_name, s.category),
-      source: 'subscription',
-      alreadyPaid: isPaidThisMonth(s.provider_name, Math.abs(Number(s.amount))),
-    });
-  }
-
-  // 2. Add expected bills from bank patterns that fall within the window AND aren't already added from subscriptions
-  const endDay = endDate.getMonth() === now.getMonth() ? endDate.getDate() : 31;
-  for (const bill of rawBills) {
-    const billingDay = bill.billing_day || 0;
-    // Only include if billing day is in our window (today → today + windowDays)
-    if (billingDay < todayDay || billingDay > endDay) continue;
-
-    const key = (bill.provider_name || '').toLowerCase().substring(0, 8);
-    // Check if already added from subscriptions (avoid duplicates)
-    if (addedNames.has(key)) {
-      // Upgrade source to 'both'
-      const existing = payments.find(p => (p.name || '').toLowerCase().substring(0, 8) === key);
-      if (existing) existing.source = 'both';
-      continue;
-    }
-    addedNames.add(key);
-
-    const expectedAmount = parseFloat(bill.expected_amount) || 0;
-    const dueDate = new Date(year, month - 1, Math.min(billingDay, 28));
-
-    payments.push({
-      name: bill.provider_name,
-      amount: expectedAmount,
-      dueDate,
-      type: bill.is_subscription ? 'subscription' : 'bill',
-      source: 'bank_pattern',
-      alreadyPaid: isPaidThisMonth(bill.provider_name, expectedAmount),
-    });
-  }
-
-  if (payments.length === 0) {
-    return { text: `No payments due in the next ${windowDays} days.` };
-  }
-
-  // Sort by due date
-  payments.sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
-
-  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-  const fmtPaymentDate = (d: Date): string => {
-    const diffDays = Math.ceil((d.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-    if (diffDays <= 0) return 'Today';
-    if (diffDays === 1) return 'Tomorrow';
-    return `${DAY_NAMES[d.getDay()]} ${d.getDate()} ${MONTH_NAMES[d.getMonth()]}`;
-  };
-
-  const unpaidPayments = payments.filter(p => !p.alreadyPaid);
-  const paidPayments = payments.filter(p => p.alreadyPaid);
-  const totalDue = unpaidPayments.reduce((sum, p) => sum + p.amount, 0);
-  const totalPaid = paidPayments.reduce((sum, p) => sum + p.amount, 0);
-  const label = windowDays === 7 ? 'this week' : `in the next ${windowDays} days`;
-
-  let text = `💰 *Upcoming payments ${label}:*\n`;
-
-  if (unpaidPayments.length > 0) {
-    for (const p of unpaidPayments) {
-      const dateLabel = fmtPaymentDate(p.dueDate);
-      const typeLabel = p.type !== 'subscription' ? ` _(${p.type})_` : '';
-      const sourceTag = p.source === 'bank_pattern' ? ' 🏦' : '';
-      text += `\n📅 ${dateLabel} — *${p.name}*: ${fmt(p.amount)}${typeLabel}${sourceTag}`;
-    }
-    text += `\n\n*Total due: ${fmt(totalDue)}*`;
-  } else {
-    text += `\nAll ${payments.length} payments in this period have already been paid! ✅`;
-  }
-
-  if (paidPayments.length > 0) {
-    text += `\n\n✅ *Already paid (${paidPayments.length}):*`;
-    for (const p of paidPayments) {
-      text += `\n  ✓ ${p.name}: ${fmt(p.amount)}`;
-    }
-    text += `\n  _Total paid: ${fmt(totalPaid)}_`;
-  }
-
-  if (payments.some(p => p.source === 'bank_pattern')) {
-    text += '\n\n_🏦 = detected from your bank transaction history_';
-  }
-
   return { text };
 }
 
@@ -4854,277 +3007,6 @@ async function getLoyaltyStatus(
       text += `• +${e.points} pts — ${e.description} (${fmtDate(e.created_at)})\n`;
     }
   }
-
-  return { text };
-}
-
-// ============================================================
-// PROACTIVE INTELLIGENCE HANDLERS
-// ============================================================
-
-async function getWeeklyOutlook(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const todayDay = now.getDate();
-  const weekEndDay = todayDay + 7;
-  const todayStr = now.toISOString().split('T')[0];
-  const in30DaysStr = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-
-  const [billsRes, contractsRes] = await Promise.all([
-    supabase.rpc('get_expected_bills', { p_user_id: userId, p_year: year, p_month: month }),
-    supabase
-      .from('subscriptions')
-      .select('provider_name, contract_end_date, amount, billing_cycle')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .not('contract_end_date', 'is', null)
-      .gte('contract_end_date', todayStr)
-      .lte('contract_end_date', in30DaysStr)
-      .order('contract_end_date', { ascending: true }),
-  ]);
-
-  const allBills = (billsRes.data ?? []) as Array<{
-    provider_name: string; expected_amount: string; billing_day: number; occurrence_count: number;
-  }>;
-  const weekBills = allBills.filter(
-    (b) => b.billing_day >= todayDay && b.billing_day <= weekEndDay && b.occurrence_count >= 2 && b.occurrence_count <= 30,
-  );
-  const contracts = contractsRes.data ?? [];
-
-  if (weekBills.length === 0 && contracts.length === 0) {
-    return { text: 'No bills due this week and no contracts ending in the next 30 days. All clear!' };
-  }
-
-  let text = '📅 *This Week\'s Financial Outlook*\n\n';
-
-  if (weekBills.length > 0) {
-    const weekTotal = weekBills.reduce((s, b) => s + (parseFloat(b.expected_amount) || 0), 0);
-    text += `💸 *Bills due this week* — Total: *${fmt(weekTotal)}*\n`;
-    for (const bill of weekBills) {
-      const dayLabel = bill.billing_day === todayDay ? 'Today' : bill.billing_day === todayDay + 1 ? 'Tomorrow' : `Day ${bill.billing_day}`;
-      text += `  • *${bill.provider_name}* — ${fmt(parseFloat(bill.expected_amount))} (${dayLabel})\n`;
-    }
-  } else {
-    text += '✅ No bills expected this week\n';
-  }
-
-  if (contracts.length > 0) {
-    text += '\n📋 *Contracts ending in 30 days*\n';
-    for (const c of contracts) {
-      const daysLeft = Math.ceil((new Date(c.contract_end_date).getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-      const monthly = c.billing_cycle === 'yearly' ? Number(c.amount) / 12 : c.billing_cycle === 'quarterly' ? Number(c.amount) / 3 : Number(c.amount);
-      text += `  ${daysLeft <= 7 ? '🔴' : daysLeft <= 14 ? '🟠' : '🟡'} *${c.provider_name}* — ${fmt(monthly)}/month ends in ${daysLeft} days\n`;
-    }
-    text += '\n_Ask me to draft a switch letter or show available deals for any of these_';
-  }
-
-  return { text };
-}
-
-async function getMonthlyRecap(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  month?: string,
-): Promise<ToolResult> {
-  const now = new Date();
-  let targetYear = now.getFullYear();
-  let targetMonth = now.getMonth(); // Default to previous month (1-indexed month is now.getMonth())
-  
-  if (targetMonth === 0) { // If it was Jan, previous month is Dec of previous year
-    targetMonth = 12;
-    targetYear -= 1;
-  }
-
-  if (typeof month === 'string' && month.includes('-')) {
-    const parts = month.split('-').map(Number);
-    if (!isNaN(parts[0]) && !isNaN(parts[1])) {
-      targetYear = parts[0];
-      targetMonth = parts[1];
-    }
-  }
-
-  const targetDate = new Date(targetYear, targetMonth - 1, 1);
-  const prevDate = new Date(targetYear, targetMonth - 2, 1);
-
-  const scope = await loadBotSpace(supabase, userId);
-
-  let spending = 0;
-  let prevSpending = 0;
-  let income = 0;
-  let top5: Array<{ category: string; total: number }> = [];
-
-  if (scope.isDefault) {
-    const [spendRes, prevSpendRes, incomeRes, breakdownRes] = await Promise.all([
-      supabase.rpc('get_monthly_spending_total', { p_user_id: userId, p_year: targetYear, p_month: targetMonth }),
-      supabase.rpc('get_monthly_spending_total', { p_user_id: userId, p_year: prevDate.getFullYear(), p_month: prevDate.getMonth() + 1 }),
-      supabase.rpc('get_monthly_income_total', { p_user_id: userId, p_year: targetYear, p_month: targetMonth }),
-      supabase.rpc('get_monthly_spending', { p_user_id: userId, p_year: targetYear, p_month: targetMonth }),
-    ]);
-    spending = parseFloat(spendRes.data) || 0;
-    prevSpending = parseFloat(prevSpendRes.data) || 0;
-    income = parseFloat(incomeRes.data) || 0;
-    type SpendingRow = { category: string; category_total: string };
-    top5 = ((breakdownRes.data as SpendingRow[]) ?? [])
-      .map((r) => ({ category: r.category, total: parseFloat(r.category_total) || 0 }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 5);
-  } else {
-    // Space-scoped: raw SELECT + in-JS aggregation matching the RPCs.
-    const monthStart = targetDate.toISOString();
-    const monthEnd = new Date(targetYear, targetMonth, 1).toISOString();
-    const prevStart = prevDate.toISOString();
-    const prevEnd = monthStart;
-
-    const [curRes, prevRes] = await Promise.all([
-      applyTxSpaceFilter(
-        supabase.from('bank_transactions')
-          .select('amount, user_category, income_type, category, connection_id, account_id')
-          .eq('user_id', userId).gte('timestamp', monthStart).lt('timestamp', monthEnd),
-        scope,
-      ),
-      applyTxSpaceFilter(
-        supabase.from('bank_transactions')
-          .select('amount, user_category, income_type, category, connection_id, account_id')
-          .eq('user_id', userId).gte('timestamp', prevStart).lt('timestamp', prevEnd),
-        scope,
-      ),
-    ]);
-
-    const cats: Record<string, number> = {};
-    for (const t of (curRes.data ?? []) as Array<{ amount: number; user_category: string | null; income_type: string | null; category: string | null }>) {
-      if (isTransferLike(t)) continue;
-      const amt = Number(t.amount);
-      if (amt > 0) income += amt;
-      else if (amt < 0) {
-        if (t.user_category === 'income') continue;
-        spending += -amt;
-        const cat = t.user_category || 'other';
-        cats[cat] = (cats[cat] ?? 0) + -amt;
-      }
-    }
-    for (const t of (prevRes.data ?? []) as Array<{ amount: number; user_category: string | null; income_type: string | null; category: string | null }>) {
-      if (isTransferLike(t)) continue;
-      const amt = Number(t.amount);
-      if (amt < 0 && t.user_category !== 'income') prevSpending += -amt;
-    }
-    top5 = Object.entries(cats)
-      .map(([category, total]) => ({ category, total }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 5);
-  }
-
-  if (spending === 0 && income === 0) {
-    const tag = scope.space && !scope.isDefault ? ` in ${scope.space.name}` : '';
-    return { text: `No financial data found for ${targetDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })}${tag}. Connect a bank account at paybacker.co.uk/dashboard/money-hub.` };
-  }
-
-  const monthLabel = targetDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  const savingsRate = income > 0 ? ((income - spending) / income) * 100 : 0;
-  const spendingDiff = spending - prevSpending;
-
-  const scopeHeader = scope.space && !scope.isDefault ? ` — ${scope.space.emoji ?? '📁'} ${scope.space.name}` : '';
-  let text = `📊 *${monthLabel} Financial Recap${scopeHeader}*\n\n`;
-  text += `💰 Income: *${fmt(income)}*\n`;
-  text += `💸 Spending: *${fmt(spending)}*\n`;
-  const net = income - spending;
-  const netSign = net >= 0 ? '+' : '-';
-  text += `${net >= 0 ? '✅' : '❌'} Net: *${netSign}${fmt(net)}*\n`;
-  text += `${savingsRate >= 20 ? '🎉' : savingsRate >= 10 ? '👍' : '⚠️'} Savings rate: *${savingsRate.toFixed(1)}%*\n`;
-
-  if (prevSpending > 0) {
-    text += `${spendingDiff > 0 ? '📈' : '📉'} vs prior month: *${spendingDiff > 0 ? '+' : ''}${fmt(spendingDiff)}*\n`;
-  }
-
-  if (top5.length > 0) {
-    text += '\n*Top Spending Categories*\n';
-    const EMOJI: Record<string, string> = { food: '🛒', transport: '🚗', streaming: '📺', utility: '⚡', utilities: '⚡', bills: '📄', mortgage: '🏠', insurance: '🛡️', fitness: '💪', mobile: '📱', broadband: '🌐', other: '💰' };
-    for (const c of top5) {
-      const emoji = EMOJI[c.category.toLowerCase()] ?? '💰';
-      const pct = spending > 0 ? ((c.total / spending) * 100).toFixed(0) : '0';
-      text += `  ${emoji} ${c.category}: *${fmt(c.total)}* (${pct}%)\n`;
-    }
-  }
-
-  return { text };
-}
-
-function normaliseMerchantLocal(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/paypal\s*\*/gi, '')
-    .replace(/\b(ltd|limited|plc|llp|inc|corp|co\.uk)\b/g, '')
-    .replace(/\d{5,}/g, '')
-    .replace(/[^a-z\s]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function merchantNamesMatch(a: string, b: string): boolean {
-  const na = normaliseMerchantLocal(a);
-  const nb = normaliseMerchantLocal(b);
-  if (!na || !nb) return false;
-  const shorter = na.length < nb.length ? na : nb;
-  const longer = na.length < nb.length ? nb : na;
-  return longer.includes(shorter.substring(0, Math.min(shorter.length, 8)));
-}
-
-async function getUnusedSubscriptions(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
-  const nintyDaysAgoCutoff = new Date(ninetyDaysAgo);
-
-  const [subsRes, txnRes] = await Promise.all([
-    supabase
-      .from('subscriptions')
-      .select('id, provider_name, amount, billing_cycle, category, created_at')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .in('billing_cycle', ['monthly', 'quarterly']),
-    supabase
-      .from('bank_transactions')
-      .select('merchant_name, description, amount')
-      .eq('user_id', userId)
-      .lt('amount', 0)
-      .gte('timestamp', ninetyDaysAgo),
-  ]);
-
-  const subs = (subsRes.data ?? []).filter(
-    (s) => !s.created_at || new Date(s.created_at) < nintyDaysAgoCutoff,
-  );
-  const txns = txnRes.data ?? [];
-
-  if (subs.length === 0) {
-    return { text: 'No established monthly/quarterly subscriptions found.' };
-  }
-
-  const unused = subs.filter(
-    (sub) => !txns.some((t) => merchantNamesMatch(sub.provider_name, t.merchant_name || t.description || '')),
-  );
-
-  if (unused.length === 0) {
-    return { text: 'All your active subscriptions have matching transactions in the last 90 days — no obvious zombie subscriptions detected.' };
-  }
-
-  const monthlyTotal = unused.reduce((sum, s) => {
-    const amt = Number(s.amount);
-    return sum + (s.billing_cycle === 'quarterly' ? amt / 3 : amt);
-  }, 0);
-
-  let text = `💤 *Potentially Unused Subscriptions*\n_(No matching transactions in 90 days)_\n\n`;
-  for (const sub of unused.slice(0, 8)) {
-    const monthly = sub.billing_cycle === 'quarterly' ? Number(sub.amount) / 3 : Number(sub.amount);
-    text += `• *${sub.provider_name}* — ${fmt(Number(sub.amount))}/${sub.billing_cycle ?? 'month'} (~${fmt(monthly * 12)}/year)\n`;
-  }
-  if (unused.length > 8) text += `_...and ${unused.length - 8} more_\n`;
-
-  text += `\n*Total: ~${fmt(monthlyTotal)}/month* you may not be using\n`;
-  text += `\n_Ask me to cancel any of these or draft a cancellation email_`;
 
   return { text };
 }
@@ -5297,283 +3179,6 @@ async function getReferralLink(
   return { text };
 }
 
-async function getNetWorth(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const [assetsRes, liabilitiesRes] = await Promise.all([
-    supabase.from('money_hub_assets').select('id, asset_name, asset_type, estimated_value').eq('user_id', userId),
-    supabase.from('money_hub_liabilities').select('id, liability_name, liability_type, outstanding_balance, monthly_payment, interest_rate').eq('user_id', userId),
-  ]);
-
-  const assets = assetsRes.data ?? [];
-  const liabilities = liabilitiesRes.data ?? [];
-
-  if (assets.length === 0 && liabilities.length === 0) {
-    return {
-      text: `No net worth data found. Add your assets and liabilities on the Money Hub page at paybacker.co.uk/dashboard/money-hub to track your net worth.`,
-    };
-  }
-
-  const totalAssets = assets.reduce((s, a) => s + (parseFloat(String(a.estimated_value)) || 0), 0);
-  const totalLiabilities = liabilities.reduce((s, l) => s + (parseFloat(String(l.outstanding_balance)) || 0), 0);
-  const netWorth = totalAssets - totalLiabilities;
-
-  let text = `*Net Worth Summary*\n\n`;
-  text += `*Total assets:* ${fmt(totalAssets)}\n`;
-  text += `*Total liabilities:* ${fmt(totalLiabilities)}\n`;
-  text += `*Net worth:* *${netWorth >= 0 ? '' : '-'}${fmt(Math.abs(netWorth))}*\n`;
-
-  if (assets.length > 0) {
-    text += `\n*Assets:*\n`;
-    for (const a of assets) {
-      text += `• ${a.asset_name} (${a.asset_type}) — ${fmt(a.estimated_value)} · id: \`${a.id}\`\n`;
-    }
-  }
-
-  if (liabilities.length > 0) {
-    text += `\n*Liabilities:*\n`;
-    for (const l of liabilities) {
-      const rate = l.interest_rate ? ` @ ${l.interest_rate}%` : '';
-      const monthly = l.monthly_payment ? ` (${fmt(l.monthly_payment)}/mo)` : '';
-      text += `• ${l.liability_name} — ${fmt(l.outstanding_balance)}${rate}${monthly} · id: \`${l.id}\`\n`;
-    }
-  }
-
-  text += `\n_Pass an id (with kind: "asset" or "liability") to delete_net_worth_entry to remove a row._`;
-
-  return { text };
-}
-
-async function getExpectedBills(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const todayDay = now.getDate();
-
-  // Fetch expected bills AND actual transactions this month in parallel
-  const startOfMonth = new Date(year, month - 1, 1).toISOString();
-  const endOfMonth = new Date(year, month, 1).toISOString();
-
-  const [billsRes, txnRes, subsRes, manualRes] = await Promise.all([
-    supabase.rpc('get_expected_bills', {
-      p_user_id: userId,
-      p_year: year,
-      p_month: month,
-    }),
-    supabase
-      .from('bank_transactions')
-      .select('id, merchant_name, description, amount, timestamp')
-      .eq('user_id', userId)
-      .lt('amount', 0)  // debits only
-      .gte('timestamp', startOfMonth)
-      .lt('timestamp', endOfMonth)
-      .order('timestamp', { ascending: false }),
-    supabase
-      .from('subscriptions')
-      .select('provider_name, amount, next_billing_date, status')
-      .eq('user_id', userId)
-      .eq('status', 'active'),
-    supabase
-      .from('manual_bill_payments')
-      .select('provider_name, amount, paid_date')
-      .eq('user_id', userId)
-      .eq('year', year)
-      .eq('month', month),
-  ]);
-
-  if (billsRes.error) {
-    return { text: `Unable to load expected bills: ${billsRes.error.message}` };
-  }
-
-  const bills = (billsRes.data ?? []).filter(
-    (b: any) => b.occurrence_count >= 2 && b.occurrence_count <= 30,
-  );
-
-  if (bills.length === 0) {
-    return {
-      text: `No expected bills found for this month. Connect a bank account at paybacker.co.uk/dashboard/money-hub to start tracking your recurring payments.`,
-    };
-  }
-
-  // Build a list of actual debits this month with normalised names for matching
-  const actualDebits = (txnRes.data ?? []).map(t => {
-    const raw = (t.merchant_name || t.description || '').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
-    // Remove trailing reference numbers/dates that pollute matching
-    const cleaned = raw.replace(/\s+\d{6,}.*$/, '').replace(/\s+(dd|ref|mandate)\b.*$/i, '').trim();
-    return {
-      name: cleaned,
-      nameTokens: cleaned.split(/\s+/).filter(Boolean),
-      amount: Math.abs(Number(t.amount)),
-      date: new Date(t.timestamp),
-    };
-  });
-
-  // Manual payment overrides (user said "mark X as paid" via Telegram)
-  const manualPayments = new Map<string, { amount: number | null; date: string }>();
-  for (const mp of (manualRes.data ?? [])) {
-    const key = (mp.provider_name ?? '').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
-    manualPayments.set(key, { amount: mp.amount ? Number(mp.amount) : null, date: mp.paid_date });
-  }
-
-  // Intelligent matching: a bill is "paid" if we find a transaction this month where:
-  //  1. The normalised names share significant overlap (token-based), AND
-  //  2. The amount is within 20% of expected (bills fluctuate slightly)
-  const matchBillToTransaction = (billName: string, expectedAmount: number) => {
-    const normBill = billName.toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
-    const billTokens = normBill.split(/\s+/).filter(Boolean);
-    // Get the most significant token (longest, most unique word — skip common words)
-    const COMMON_WORDS = new Set(['ltd', 'limited', 'uk', 'plc', 'the', 'direct', 'debit', 'payment', 'to', 'from', 'card']);
-    const significantBillTokens = billTokens.filter(t => t.length >= 3 && !COMMON_WORDS.has(t));
-
-    let bestMatch: { amount: number; date: Date } | null = null;
-    let bestScore = 0;
-
-    for (const debit of actualDebits) {
-      // Score 1: Token overlap (how many significant bill tokens appear in the transaction name)
-      let tokenMatches = 0;
-      for (const bt of significantBillTokens) {
-        if (debit.name.includes(bt) || debit.nameTokens.some((dt: string) => dt.includes(bt) || bt.includes(dt))) {
-          tokenMatches++;
-        }
-      }
-      const tokenScore = significantBillTokens.length > 0 ? tokenMatches / significantBillTokens.length : 0;
-
-      // Score 2: Amount proximity (within 20% tolerance for variable bills like energy)
-      const amountDiff = Math.abs(debit.amount - expectedAmount);
-      const amountTolerance = expectedAmount * 0.20;
-      const amountScore = amountDiff <= amountTolerance ? 1 : amountDiff <= expectedAmount * 0.5 ? 0.5 : 0;
-
-      // Combined: need at least 50% token overlap AND reasonable amount match
-      const combined = tokenScore * 0.6 + amountScore * 0.4;
-      if (tokenScore >= 0.5 && combined > bestScore) {
-        bestScore = combined;
-        bestMatch = { amount: debit.amount, date: debit.date };
-      }
-    }
-
-    // Also check direct exact-ish name match (first 6+ chars) for short provider names
-    if (!bestMatch && normBill.length >= 4) {
-      const prefix = normBill.substring(0, Math.min(normBill.length, 8));
-      for (const debit of actualDebits) {
-        if (debit.name.startsWith(prefix) || debit.name.includes(prefix)) {
-          const amountDiff = Math.abs(debit.amount - expectedAmount);
-          if (amountDiff <= expectedAmount * 0.25) {
-            bestMatch = { amount: debit.amount, date: debit.date };
-            break;
-          }
-        }
-      }
-    }
-
-    return bestMatch;
-  };
-
-  const monthLabel = now.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
-  let paidCount = 0;
-  let unpaidCount = 0;
-  let totalExpected = 0;
-  let totalPaid = 0;
-  let overdueCount = 0;
-
-  const lines: string[] = [];
-  const sorted = [...bills].sort((a: any, b: any) => a.billing_day - b.billing_day);
-
-  for (const bill of sorted) {
-    const expectedAmount = parseFloat(bill.expected_amount) || 0;
-    totalExpected += expectedAmount;
-
-    // Check manual payment override first (user said "mark X as paid" via Telegram)
-    const normBillKey = (bill.provider_name ?? '').toLowerCase().replace(/[^a-z0-9\s]/g, '').trim();
-    const manualMatch = (() => {
-      for (const [key, mp] of manualPayments) {
-        if (normBillKey.includes(key) || key.includes(normBillKey.substring(0, Math.min(normBillKey.length, 8)))) {
-          return mp;
-        }
-      }
-      return null;
-    })();
-
-    const match = manualMatch
-      ? { amount: manualMatch.amount ?? expectedAmount, date: new Date(manualMatch.date) }
-      : matchBillToTransaction(bill.provider_name, expectedAmount);
-    const billingDay = bill.billing_day || 0;
-    const isDue = billingDay <= todayDay;
-
-    let status: string;
-    let detail = '';
-
-    if (match) {
-      // Bill was paid — check if amount differs from expected
-      paidCount++;
-      totalPaid += match.amount;
-      const diff = match.amount - expectedAmount;
-      if (Math.abs(diff) > 1 && !manualMatch) {
-        // Amount differs (only flag for bank-matched payments, not manual overrides)
-        const direction = diff > 0 ? '⬆️' : '⬇️';
-        detail = ` — paid ${fmt(match.amount)} (${direction} ${fmt(Math.abs(diff))} vs expected)`;
-      } else {
-        detail = manualMatch ? ` — marked as paid manually` : ` — paid ${fmt(match.amount)}`;
-      }
-      status = '✅';
-    } else if (isDue) {
-      // Bill was due but no matching transaction found — flag as potentially missed
-      unpaidCount++;
-      overdueCount++;
-      status = '❌';
-      detail = ` — *due day ${billingDay}, no payment found*`;
-    } else {
-      // Bill not yet due
-      unpaidCount++;
-      status = '⏳';
-      const daysUntil = billingDay - todayDay;
-      detail = daysUntil === 1 ? ' — due tomorrow' : ` — due in ${daysUntil} days`;
-    }
-
-    const day = billingDay ? ` (day ${billingDay})` : '';
-    lines.push(`${status} ${bill.provider_name}${day} — *${fmt(expectedAmount)}*${detail}`);
-  }
-
-  let text = `*Expected Bills — ${monthLabel}*\n\n`;
-  text += lines.join('\n');
-  text += `\n\n*Total expected:* ${fmt(totalExpected)}`;
-  text += `\n*Paid so far:* ${fmt(totalPaid)} (${paidCount} bills)`;
-  text += `\n*Outstanding:* ${unpaidCount} bills`;
-
-  if (overdueCount > 0) {
-    text += `\n\n⚠️ *${overdueCount} bill${overdueCount > 1 ? 's' : ''} past due date with no matching payment found.* Check your bank account or these may be overdue.`;
-  }
-
-  // Cross-reference with subscriptions that have next_billing_date this month but weren't in expected bills
-  const subsDueThisMonth = (subsRes.data ?? []).filter(s => {
-    if (!s.next_billing_date) return false;
-    const nbd = new Date(s.next_billing_date);
-    return nbd.getFullYear() === year && nbd.getMonth() + 1 === month;
-  });
-  const billNames = new Set(bills.map((b: any) => (b.provider_name || '').toLowerCase().substring(0, 6)));
-  const missingSubs = subsDueThisMonth.filter(s => {
-    const prefix = (s.provider_name || '').toLowerCase().substring(0, 6);
-    return !billNames.has(prefix);
-  });
-  if (missingSubs.length > 0) {
-    text += '\n\n📋 *Also tracked in your subscriptions:*\n';
-    for (const s of missingSubs) {
-      const nbd = new Date(s.next_billing_date);
-      const dayNum = nbd.getDate();
-      const isDue = dayNum <= todayDay;
-      const subMatch = matchBillToTransaction(s.provider_name, Number(s.amount));
-      const icon = subMatch ? '✅' : isDue ? '❌' : '⏳';
-      const note = subMatch ? ` — paid ${fmt(subMatch.amount)}` : isDue ? ' — *no payment found*' : '';
-      text += `${icon} ${s.provider_name} (day ${dayNum}) — *${fmt(Number(s.amount))}*${note}\n`;
-    }
-  }
-
-  return { text };
-}
-
 async function getOverchargeAssessments(
   supabase: ReturnType<typeof getAdmin>,
   userId: string,
@@ -5591,7 +3196,7 @@ async function getOverchargeAssessments(
 
   if (!data || data.length === 0) {
     return {
-      text: `No active overcharge assessments found. Assessments are generated automatically when you have a connected bank account with recurring payments.`,
+      text: `No active overcharge assessments found. Add your bills to Subscriptions or review your inbox scan results.`,
     };
   }
 
@@ -5648,7 +3253,7 @@ async function getProfile(
   text += `*Member since:* ${memberSince}\n`;
 
   if (tier === 'free') {
-    text += `\n\n💡 _To unlock bank sync, full monthly spending breakdowns, budget tracking, and smart alerts — upgrade to Essentials (£4.99/mo) or Pro (£9.99/mo) at paybacker.co.uk/dashboard/upgrade_`;
+    text += `\n\nSee paybacker.co.uk/pricing for plans with unlimited letters and renewal reminders.`;
   }
 
   return { text };
@@ -5725,44 +3330,14 @@ async function getScannerResults(
     .limit(25);
 
   if (error) {
-    // Fallback: try money_hub_alerts which the scanner also populates
-    const { data: alerts, error: alertErr } = await supabase
-      .from('money_hub_alerts')
-      .select('id, title, description, type, value_gbp, created_at, metadata')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .order('created_at', { ascending: false })
-      .limit(25);
-
-    if (alertErr || !alerts || alerts.length === 0) {
-      return {
-        text: `No email scanner findings yet. Run a scan from paybacker.co.uk/dashboard/scanner to detect overcharges, price increases, and refund opportunities.`,
-      };
-    }
-
-    const priorityEmoji: Record<string, string> = {
-      flight_delay: '✈️', price_increase: '🔴', refund: '💰',
-      overcharge: '🔴', forgotten_subscription: '💸', other: '🟡',
-    };
-
-    let fallbackText = `*Email Scanner Findings (${alerts.length})*\n\n`;
-    for (const item of alerts) {
-      const emoji = priorityEmoji[item.type] ?? '🟡';
-      fallbackText += `${emoji} *${item.title}*\n`;
-      if (item.description) fallbackText += `   ${item.description}\n`;
-      if (item.value_gbp && Number(item.value_gbp) > 0) {
-        fallbackText += `   Potential saving: *${fmt(item.value_gbp)}/year*\n`;
-      }
-      fallbackText += `   Found: ${fmtDate(item.created_at)}\n\n`;
-    }
-    fallbackText += `_Visit paybacker.co.uk/dashboard/scanner to action these findings._`;
-    return { text: fallbackText };
+    return { text: 'I couldn’t load your inbox findings. Please try again.' };
   }
 
   // Also query email_scan_findings for the expanded scanner results
   const { data: extFindings } = await supabase
     .from('email_scan_findings')
     .select('id, finding_type, provider, title, description, amount, due_date, previous_amount, urgency, created_at')
+    .neq('finding_type', 'bank_gap')
     .eq('user_id', userId)
     .eq('status', 'new')
     .order('created_at', { ascending: false })
@@ -5790,36 +3365,8 @@ async function getScannerResults(
 
   if (!data || data.length === 0) {
     if (!hasExtended) {
-      // Also check money_hub_alerts before giving up
-      const { data: alerts } = await supabase
-        .from('money_hub_alerts')
-        .select('id, title, description, type, value_gbp, created_at')
-        .eq('user_id', userId)
-        .eq('status', 'active')
-        .order('created_at', { ascending: false })
-        .limit(10);
-
-      if (alerts && alerts.length > 0) {
-        const priorityEmoji: Record<string, string> = {
-          flight_delay: '✈️', price_increase: '🔴', refund: '💰',
-          overcharge: '🔴', forgotten_subscription: '💸', other: '🟡',
-        };
-        let altText = `*Email Scanner Findings (${alerts.length})*\n\n`;
-        for (const item of alerts) {
-          const emoji = priorityEmoji[item.type] ?? '🟡';
-          altText += `${emoji} *${item.title}*\n`;
-          if (item.description) altText += `   ${item.description}\n`;
-          if (item.value_gbp && Number(item.value_gbp) > 0) {
-            altText += `   Potential saving: *${fmt(item.value_gbp)}/year*\n`;
-          }
-          altText += `   Found: ${fmtDate(item.created_at)}\n\n`;
-        }
-        altText += `_Visit paybacker.co.uk/dashboard/scanner to action these findings._`;
-        return { text: altText };
-      }
-
       return {
-        text: `No email scanner findings yet. Connect Gmail or Outlook on the Scanner page (paybacker.co.uk/dashboard/scanner) to scan for overcharges, price increases, and refund opportunities.`,
+        text: `No email scanner findings yet. Connect Gmail or Outlook in your profile (paybacker.co.uk/dashboard/profile) to scan for overcharges, price increases, and refund opportunities.`,
       };
     }
   }
@@ -5827,7 +3374,7 @@ async function getScannerResults(
   const priorityEmoji: Record<string, string> = { high: '🔴', medium: '🟠', low: '🟡' };
   const typeEmoji: Record<string, string> = {
     bill: '📄', contract: '📋', dispute_response: '📩', cancellation_confirmation: '✅',
-    bank_gap: '💸', price_increase: '🔴', flight_delay: '✈️', refund_opportunity: '💰',
+    price_increase: '🔴', flight_delay: '✈️', refund_opportunity: '💰',
     overcharge: '🔴', forgotten_subscription: '💸', renewal: '📅', deal_expiry: '⏰',
   };
 
@@ -5850,7 +3397,7 @@ async function getScannerResults(
     text += `   Found: ${fmtDate(item.created_at)}\n\n`;
   }
 
-  // Extended findings (bills, contracts, price increases, bank gaps)
+  // Extended findings (bills, contracts, price increases)
   if (extFindings && extFindings.length > 0) {
     // Group by type for cleaner output
     const byType: Record<string, typeof extFindings> = {};
@@ -5861,7 +3408,7 @@ async function getScannerResults(
 
     const typeLabels: Record<string, string> = {
       bill: 'Bills received', price_increase: 'Price increases', contract: 'Contracts detected',
-      bank_gap: 'Not in your bank', cancellation_confirmation: 'Cancellations confirmed',
+      cancellation_confirmation: 'Cancellations confirmed',
     };
 
     for (const [type, items] of Object.entries(byType)) {
@@ -5898,10 +3445,10 @@ async function getScannerResults(
       const eff = c.effective_date ? ` — effective ${fmtDate(c.effective_date)}` : '';
       text += `⏳ *${c.provider}*${eff}\n`;
     }
-    text += '\nI\'m watching your bank statements to confirm these charges stopped.\n\n';
+    text += '\nCheck your provider’s cancellation confirmation before closing this item.\n\n';
   }
 
-  text += `_Visit paybacker.co.uk/dashboard/scanner to action these findings._`;
+  text += `_Visit paybacker.co.uk/dashboard/profile to action these findings._`;
 
   return { text };
 }
@@ -6023,7 +3570,7 @@ Return as JSON: { "subject": "...", "body": "..." }`;
 }
 
 // ============================================================
-// MONEY HUB WRITE HANDLERS — subscription updates, FAC management
+// SUBSCRIPTION HANDLERS — subscription updates, FAC management
 // ============================================================
 
 async function updateSubscription(
@@ -6134,24 +3681,6 @@ async function dismissActionItem(
     }
   }
 
-  // 3. Money Hub alerts
-  if (tryAll || params.item_type === 'alert') {
-    const { data: alerts } = await supabase
-      .from('money_hub_alerts')
-      .select('id, title')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .ilike('title', `%${params.provider_name}%`);
-
-    if (alerts && alerts.length > 0) {
-      await supabase
-        .from('money_hub_alerts')
-        .update({ status: 'dismissed' })
-        .in('id', alerts.map(a => a.id));
-      dismissed.push(`${alerts.length} alert${alerts.length > 1 ? 's' : ''}`);
-    }
-  }
-
   if (dismissed.length === 0) {
     return {
       text: `No action centre items found matching "${params.provider_name}". Use get_scanner_results to see what's in your action centre.`,
@@ -6160,43 +3689,6 @@ async function dismissActionItem(
 
   return {
     text: `Dismissed ${dismissed.join(' and ')} for *${params.provider_name}* from your action centre. ✅`,
-  };
-}
-
-async function markBillPaid(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: { provider_name: string; amount?: number; paid_date?: string },
-): Promise<ToolResult> {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const paidDate = params.paid_date ?? now.toISOString().split('T')[0];
-
-  const { error } = await supabase
-    .from('manual_bill_payments')
-    .upsert(
-      {
-        user_id: userId,
-        provider_name: params.provider_name,
-        year,
-        month,
-        amount: params.amount ?? null,
-        paid_date: paidDate,
-      },
-      { onConflict: 'user_id,provider_name,year,month' },
-    );
-
-  if (error) return { text: `Failed to mark bill as paid: ${error.message}` };
-
-  const amtStr = params.amount ? ` (${fmt(params.amount)})` : '';
-  const monthLabel = new Date(year, month - 1).toLocaleDateString('en-GB', {
-    month: 'long',
-    year: 'numeric',
-  });
-
-  return {
-    text: `Marked *${params.provider_name}*${amtStr} as paid for ${monthLabel}. ✅\nIt will now show as paid in your expected bills.`,
   };
 }
 
@@ -6962,7 +4454,7 @@ async function syncRepliesNow(
   // to be 401'd by cookie-only auth (the route runs `supabase.auth.getUser()`
   // and ignores `Authorization: Bearer ${CRON_SECRET}` + `X-User-Id`) is both
   // pointless and misleading — the LLM was surfacing those 401s as
-  // "authorisation error" and telling users their email/bank connection had
+  // "authorisation error" and telling users their email connection had
   // expired. Mirror the route's logic in-process instead.
   const { data: link, error } = await supabase
     .from('dispute_watchdog_links')
@@ -7003,7 +4495,8 @@ async function getNotifications(
     .order('created_at', { ascending: false })
     .limit(10);
   if (unreadOnly) query = query.is('read_at', null);
-  const { data } = await query;
+  const { data: rows } = await query;
+  const data = rows?.filter(row => !mentionsRetiredFeature(`${row.type} ${row.title} ${row.body ?? ''}`));
   if (!data || data.length === 0) {
     return { text: unreadOnly ? 'No unread notifications.' : 'No notifications yet.' };
   }
@@ -7078,110 +4571,6 @@ async function getMoneyRecoveryScore(
   return {
     text: `*Money Recovery Score: ${score}/100* — ${band}\n\n• Money recovered: ${fmt(recovered)} (${recoveredPct} pts)\n• Active disputes: ${activeCount} (${disputePts} pts)\n• Subscriptions cancelled: ${cancelled}/${total} (${subPts} pts)`,
   };
-}
-
-async function getTopMerchants(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: { month?: string; limit?: number },
-): Promise<ToolResult> {
-  const gate = await requireTier(userId, 'pro', 'Money Hub Top Merchants');
-  if (gate) return gate;
-
-  const limit = params.limit ?? 10;
-  let query = supabase
-    .from('bank_transactions')
-    .select('merchant_name, amount')
-    .eq('user_id', userId)
-    .lt('amount', 0); // outgoing only
-  if (params.month) {
-    const start = `${params.month}-01`;
-    const next = new Date(`${start}T00:00:00Z`);
-    next.setUTCMonth(next.getUTCMonth() + 1);
-    query = query.gte('timestamp', start).lt('timestamp', next.toISOString().slice(0, 10));
-  }
-  const { data } = await query.limit(5000);
-  if (!data || data.length === 0) {
-    return { text: params.month ? `No transactions for ${params.month}.` : 'No transactions yet — connect a bank to see top merchants.' };
-  }
-  const totals = new Map<string, { total: number; count: number }>();
-  for (const t of data) {
-    const m = t.merchant_name || 'Unknown';
-    const cur = totals.get(m) ?? { total: 0, count: 0 };
-    cur.total += Math.abs(Number(t.amount) || 0);
-    cur.count += 1;
-    totals.set(m, cur);
-  }
-  const top = Array.from(totals.entries())
-    .sort((a, b) => b[1].total - a[1].total)
-    .slice(0, limit);
-  let text = `*Top ${top.length} merchants${params.month ? ` (${params.month})` : ' (all-time)'}:*\n`;
-  top.forEach(([name, v], i) => {
-    text += `\n${i + 1}. *${name}* — ${fmt(v.total)} across ${v.count} txn${v.count === 1 ? '' : 's'}`;
-  });
-  return { text };
-}
-
-async function getSavingsRate(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  // Last 3 months: income - spending / income.
-  const now = new Date();
-  const months: Array<{ key: string; income: number; spending: number }> = [];
-  for (let i = 0; i < 3; i++) {
-    const d = new Date(now.getUTCFullYear(), now.getUTCMonth() - i, 1);
-    const start = d.toISOString().slice(0, 10);
-    const next = new Date(d);
-    next.setUTCMonth(next.getUTCMonth() + 1);
-    const end = next.toISOString().slice(0, 10);
-    const { data } = await supabase
-      .from('bank_transactions')
-      .select('amount')
-      .eq('user_id', userId)
-      .gte('timestamp', start)
-      .lt('timestamp', end)
-      .limit(5000);
-    let income = 0;
-    let spending = 0;
-    for (const t of data ?? []) {
-      const a = Number(t.amount) || 0;
-      if (a > 0) income += a;
-      else spending += Math.abs(a);
-    }
-    months.push({ key: start.slice(0, 7), income, spending });
-  }
-  let text = `*Savings rate (last 3 months):*\n`;
-  for (const m of months) {
-    const rate = m.income > 0 ? Math.round(((m.income - m.spending) / m.income) * 100) : 0;
-    text += `\n• ${m.key}: ${rate}% (${fmt(m.income - m.spending)} saved on ${fmt(m.income)} income)`;
-  }
-  const totalIncome = months.reduce((s, m) => s + m.income, 0);
-  const totalSpending = months.reduce((s, m) => s + m.spending, 0);
-  const avgRate = totalIncome > 0 ? Math.round(((totalIncome - totalSpending) / totalIncome) * 100) : 0;
-  text += `\n\n*3-month avg: ${avgRate}%*`;
-  return { text };
-}
-
-async function detectPriceIncreasesNow(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const origin = process.env.NEXT_PUBLIC_SITE_URL || 'https://paybacker.co.uk';
-  try {
-    const res = await fetch(`${origin}/api/price-alerts/detect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
-    });
-    const data = await res.json();
-    const alerts = (data as { alerts?: unknown[] }).alerts ?? [];
-    if (alerts.length === 0) {
-      return { text: '✓ Ran the price-increase detector — no new rises found across your subscriptions.' };
-    }
-    return { text: `🔔 Found ${alerts.length} new price increase${alerts.length === 1 ? '' : 's'}. Call get_price_alerts to see them.` };
-  } catch (err) {
-    return { text: `Detection failed: ${err instanceof Error ? err.message : 'unknown'}.` };
-  }
 }
 
 async function getContractAlertsForBot(
@@ -7259,26 +4648,6 @@ async function redeemLoyaltyPoints(
     };
   }
   return { text: `Pass through to website: paybacker.co.uk/dashboard/loyalty to redeem reward ${rewardId} (need ${points} points). Redemption confirmation will email you.` };
-}
-
-async function bankSyncNow(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const origin = process.env.NEXT_PUBLIC_SITE_URL || 'https://paybacker.co.uk';
-  try {
-    const res = await fetch(`${origin}/api/bank/sync-now`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
-    });
-    if (!res.ok) {
-      const txt = await res.text();
-      return { text: `Sync failed (${res.status}): ${txt.slice(0, 200)}` };
-    }
-    return { text: `✓ Bank sync triggered. New transactions usually appear within 30 seconds — check Money Hub.` };
-  } catch (err) {
-    return { text: `Sync request failed: ${err instanceof Error ? err.message : 'unknown'}` };
-  }
 }
 
 async function runEmailScan(
@@ -7377,7 +4746,7 @@ async function markSubscriptionCancellationSent(
     .from('subscriptions')
     .update({ status: 'pending_cancellation', updated_at: new Date().toISOString() })
     .eq('id', subs[0].id);
-  return { text: `✓ Marked *${subs[0].provider_name}* as pending cancellation. I'll watch your bank for the final charge — once it stops billing I'll flip it to fully cancelled.` };
+  return { text: `✓ Marked *${subs[0].provider_name}* as pending cancellation. Check your provider’s confirmation before closing it.` };
 }
 
 async function refineLetter(
@@ -7547,17 +4916,10 @@ async function mergeSubscriptions(supabase: ReturnType<typeof getAdmin>, userId:
   return { text: `✓ Merged. *${merge.provider_name}* archived; *${keep.provider_name}* remains active.` };
 }
 
-async function tagTransaction(supabase: ReturnType<typeof getAdmin>, userId: string, transactionId: string, tag: string): Promise<ToolResult> {
-  const tag2 = tag.slice(0, 32);
-  const { error } = await supabase.from('bank_transactions').update({ user_tag: tag2 }).eq('id', transactionId).eq('user_id', userId);
-  if (error) return { text: `Tag failed: ${error.message}. (transactions.user_tag column may not exist yet — feature partial.)` };
-  return { text: `✓ Tagged: "${tag2}"` };
-}
-
 async function pauseAlertsUntil(supabase: ReturnType<typeof getAdmin>, userId: string, untilDate: string): Promise<ToolResult> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(untilDate)) return { text: 'Pass YYYY-MM-DD format (e.g. 2026-05-15).' };
   await supabase.from('telegram_alert_preferences').upsert({ user_id: userId, alerts_paused_until: untilDate, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
-  return { text: `✓ Pocket Agent alerts paused until ${untilDate}. Watchdog and dispute follow-ups still fire — only proactive alerts (price rises, contract renewals, budget overruns) are silenced.` };
+  return { text: `✓ Pocket Agent alerts paused until ${untilDate}. Watchdog and dispute follow-ups still fire — only proactive alerts (price rises and contract renewals) are silenced.` };
 }
 
 // ============================================================
@@ -7593,20 +4955,6 @@ async function searchDisputes(supabase: ReturnType<typeof getAdmin>, userId: str
   if (!data || data.length === 0) return { text: `No disputes match "${q}".` };
   let text = `*${data.length} disputes match "${q}":*\n`;
   for (const d of data) text += `\n• *${d.provider_name}* — ${d.status} · ${fmtDate(d.created_at)}\n  _${(d.issue_summary || '').slice(0, 120)}_`;
-  return { text };
-}
-
-async function getTransactionDetail(supabase: ReturnType<typeof getAdmin>, userId: string, transactionId: string): Promise<ToolResult> {
-  const { data } = await supabase.from('bank_transactions').select('*').eq('id', transactionId).eq('user_id', userId).maybeSingle();
-  if (!data) return { text: `Transaction ${transactionId} not found.` };
-  let text = `*Transaction ${(data.transaction_id || data.id).slice(0, 8)}:*\n`;
-  text += `\n• Date: ${fmtDate(data.timestamp)}`;
-  text += `\n• Amount: ${fmt(Number(data.amount))}`;
-  text += `\n• Merchant: ${data.merchant_name || '—'}`;
-  text += `\n• Category: ${data.user_category || data.category || '—'}`;
-  text += `\n• Raw description: "${data.description || ''}"`;
-  if (data.connection_id) text += `\n• Bank: ${data.connection_id}`;
-  if (data.is_recurring) text += `\n• Linked to a subscription`;
   return { text };
 }
 
@@ -7711,12 +5059,6 @@ async function getConsumerLawNews(supabase: ReturnType<typeof getAdmin>, limit?:
   return { text };
 }
 
-async function setMonthlyBudget(supabase: ReturnType<typeof getAdmin>, userId: string, amount: number): Promise<ToolResult> {
-  if (amount <= 0) return { text: 'Amount must be positive.' };
-  await supabase.from('profiles').update({ monthly_budget: amount, updated_at: new Date().toISOString() }).eq('id', userId);
-  return { text: `✓ Monthly budget set to ${fmt(amount)}.` };
-}
-
 async function recordNegotiationOutcome(supabase: ReturnType<typeof getAdmin>, userId: string, provider: string, annualSaving: number, notes?: string): Promise<ToolResult> {
   if (annualSaving <= 0) return { text: 'Annual saving must be positive.' };
   await supabase.from('verified_savings').insert({ user_id: userId, provider_name: provider, annual_saving: annualSaving, source: 'negotiation', notes: notes || null, achieved_at: new Date().toISOString() });
@@ -7732,10 +5074,6 @@ async function recordNegotiationOutcome(supabase: ReturnType<typeof getAdmin>, u
 // ============================================================
 
 const SITE = () => process.env.NEXT_PUBLIC_SITE_URL || 'https://paybacker.co.uk';
-
-async function startBankConnection(): Promise<ToolResult> {
-  return { text: `🏦 Connect a UK bank: ${SITE()}/dashboard/profile?connect=bank\n\nThis opens the Yapily connector — pick your bank, sign in, and Paybacker reads transactions only (read-only, FCA AISP). Takes ~60 seconds.` };
-}
 
 async function startEmailConnection(provider: string): Promise<ToolResult> {
   const slug = provider === 'outlook' ? 'outlook' : 'google';
@@ -7830,56 +5168,6 @@ Return ONLY valid JSON, no other text. Example: {"merchant":"EE","amount":42.50,
   return { text: body };
 }
 
-async function renewBankConsent(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  bankName?: string,
-): Promise<ToolResult> {
-  let query = supabase
-    .from('bank_connections')
-    .select('id, bank_name, status, consent_expires_at')
-    .eq('user_id', userId)
-    .is('deleted_at', null)
-    .not('status', 'in', '("revoked","expired_legacy")')
-    .order('connected_at', { ascending: false });
-
-  if (bankName) {
-    query = query.ilike('bank_name', `%${bankName}%`);
-  }
-
-  const { data, error } = await query;
-  if (error || !data || data.length === 0) {
-    return { text: bankName
-      ? `No bank connection matches "${bankName}". Try get_bank_connections to see what's connected.`
-      : `No bank accounts connected. Connect one at ${SITE()}/dashboard/subscriptions?connectBank=true` };
-  }
-
-  // Prefer connections that actually need renewal
-  const renewable = data.filter((c) => ['expiring_soon', 'expired', 'token_expired'].includes(c.status));
-  const target = renewable[0] || data[0];
-
-  if (!target) {
-    return { text: `No bank connection matches "${bankName ?? ''}". Try get_bank_connections.` };
-  }
-
-  // If only one connection actually needs renewal, auto-select it and skip
-  // the disambiguation prompt — the documented behaviour is "if only one
-  // connection needs renewal, that one is used".
-  if (data.length > 1 && !bankName && renewable.length !== 1) {
-    const list = data.map((c) => `• ${c.bank_name ?? 'Unknown'} (${c.status})`).join('\n');
-    return { text: `You have ${data.length} bank connections:\n${list}\n\nSay "renew consent for [bank name]" so I know which one.` };
-  }
-
-  // Send users to the subscriptions page — this is the canonical bank-management
-  // surface that lists expired connections with a Reconnect button per row, and
-  // ?connectBank=true auto-opens the bank-picker modal so the OAuth re-auth flow
-  // starts immediately. (The dashboard/profile page does NOT handle renew_bank.)
-  const url = `${SITE()}/dashboard/subscriptions?connectBank=true`;
-  const expiry = target.consent_expires_at ? ` (consent expires ${fmtDate(target.consent_expires_at)})` : '';
-  const bankLabel = target.bank_name ?? 'your bank';
-  return { text: `Renew consent for ${bankLabel} here: ${url}${expiry}\n\nThis opens the bank picker — pick ${bankLabel} again to re-authorise. UK Open Banking requires a 90-day re-auth and takes ~30 seconds via your bank app.` };
-}
-
 async function dismissContractAlert(
   supabase: ReturnType<typeof getAdmin>,
   userId: string,
@@ -7905,22 +5193,6 @@ async function dismissContractAlert(
     return { text: `No alert found with id ${alertId} on your account.` };
   }
   return { text: '✓ Contract alert dismissed.' };
-}
-
-async function dismissBankPrompt(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const { error } = await supabase
-    .from('profiles')
-    .update({ bank_prompt_dismissed_at: new Date().toISOString() })
-    .eq('id', userId);
-
-  if (error) {
-    console.error('dismiss_bank_prompt error:', error);
-    return { text: `Couldn't dismiss the bank prompt: ${error.message}` };
-  }
-  return { text: '✓ "Connect a bank" banner dismissed. You won\'t see it on the dashboard again.' };
 }
 
 // ============================================================
@@ -8228,7 +5500,7 @@ async function recordDisputeOutcome(
   // subscription resolves as "won", flip the matching
   // pending_cancellation subscription to cancelled + stamp
   // cancelled_at. Without this the bot path leaves subscription
-  // counts and Money Hub drifting out of sync with the dispute
+  // counts and dashboard drifting out of sync with the dispute
   // outcome. Same guards as the website: outcome='won' AND
   // provider_name present AND issue_type='cancellation'. Non-fatal
   // (matches the website route's behaviour — log and continue).
@@ -8626,86 +5898,6 @@ async function generateComplaintLetterTool(
   };
 }
 
-async function generateReportTool(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: { type: 'annual' | 'on_demand' },
-): Promise<ToolResult> {
-  const type = params.type;
-  if (type !== 'annual' && type !== 'on_demand') {
-    return { text: "Report type must be 'annual' or 'on_demand'." };
-  }
-
-  // Pro-only — same gate as POST /api/reports/generate.
-  // isAtLeastPro, not !== 'pro' — Household is entitled to this too.
-  const tier = await getEffectiveTier(userId);
-  if (!isAtLeastPro(tier)) {
-    return {
-      text: `Financial reports are a Pro feature. You're on the ${tier} plan — upgrade at paybacker.co.uk/pricing to unlock.`,
-    };
-  }
-
-  try {
-    if (type === 'on_demand') {
-      const data = await generateOnDemandReportData(userId);
-      const month = data.currentMonth || new Date().toISOString().slice(0, 7);
-      return {
-        text: `✓ Quick snapshot ready for ${month} — net position ${fmt(data.netPosition)} (income ${fmt(data.currentMonthIncome)} − spend ${fmt(data.currentMonthSpend)}). Open /dashboard/insights to view the full breakdown.`,
-      };
-    }
-
-    const reportYear = new Date().getFullYear();
-    const data = await generateAnnualReportData(userId, reportYear);
-    // Codex P2 (round 2) — capture insert error so we don't claim a save
-    // succeeded when the DB rejected it (RLS, schema drift, transient
-    // outage). Mirror the error-surfacing pattern used by listReportsTool
-    // above instead of silently returning the success copy.
-    const { error: insertError } = await supabase.from('annual_reports').insert({
-      user_id: userId,
-      report_type: 'annual',
-      year: reportYear,
-      data,
-    });
-    if (insertError) {
-      return { text: `Couldn't save the report — ${insertError.message}` };
-    }
-    const origin = process.env.NEXT_PUBLIC_SITE_URL || 'https://paybacker.co.uk';
-    return {
-      text: `✓ Report generated — open ${origin}/dashboard/insights/annual to view. Rolling 12-month total: income ${fmt(data.totalIncome)}, spend ${fmt(data.totalOutgoings)}, net ${fmt(data.netPosition)}.`,
-    };
-  } catch (err) {
-    return { text: `Report generation failed — ${err instanceof Error ? err.message : 'unknown error'}.` };
-  }
-}
-
-async function listReportsTool(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  limit?: number,
-): Promise<ToolResult> {
-  const cap = Math.max(1, Math.min(50, limit ?? 10));
-  const { data, error } = await supabase
-    .from('annual_reports')
-    .select('id, report_type, year, month, created_at')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false })
-    .limit(cap);
-
-  if (error) return { text: `Couldn't load reports: ${error.message}` };
-  if (!data || data.length === 0) return { text: 'No saved reports yet. Ask me to generate an annual or on-demand report.' };
-
-  const lines = data.map((r) => {
-    const url = r.report_type === 'annual'
-      ? `/dashboard/insights/annual${r.year ? `?year=${r.year}` : ''}`
-      : '/dashboard/insights';
-    const periodLabel = r.year
-      ? `${r.report_type} ${r.year}${r.month ? `-${String(r.month).padStart(2, '0')}` : ''}`
-      : r.report_type;
-    return `• ${fmtDate(r.created_at)} — ${periodLabel} — ${url}`;
-  });
-  return { text: `*Your reports (${data.length}):*\n${lines.join('\n')}` };
-}
-
 // ============================================================
 // SUBSCRIPTION + CONTRACT WRITE PARITY HANDLERS (2026-05-03)
 // In-process — no HTTP fetch (PR #463 lesson). Each tool calls the
@@ -8734,24 +5926,6 @@ async function compareAllSubscriptionPrices(userId: string): Promise<ToolResult>
     };
   } catch (err) {
     return { text: `Comparison failed: ${err instanceof Error ? err.message : 'unknown error'}` };
-  }
-}
-
-async function scanAllSubscriptions(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  try {
-    const { detectRecurring } = await import('@/lib/detect-recurring');
-    const newCount = await detectRecurring(userId, supabase);
-    if (!newCount || newCount === 0) {
-      return { text: '✓ Subscription sweep complete — no new recurring payments detected since last scan.' };
-    }
-    return {
-      text: `✓ Found ${newCount} new recurring payment${newCount === 1 ? '' : 's'} in your bank activity — open /dashboard/subscriptions to review.`,
-    };
-  } catch (err) {
-    return { text: `Subscription sweep failed: ${err instanceof Error ? err.message : 'unknown error'}` };
   }
 }
 
@@ -8877,464 +6051,5 @@ async function analyseContractFromText(
   // text up front.
   return {
     text: 'Contract analysis isn\'t available in chat — please upload the PDF or photo at /dashboard/contracts on the website and I\'ll extract the key terms there.',
-  };
-}
-
-// ============================================================
-// Money Hub write parity (2026-05-03)
-//
-// Bot-side counterparts to /api/money-hub/{net-worth,goals,
-// forecast,detect-liabilities}. Each handler mirrors the route's
-// underlying logic IN-PROCESS via the admin Supabase client — never
-// HTTP-fetches our own API. Tier gates match the source routes.
-// ============================================================
-
-// Source of truth: supabase/migrations/20260324020000_money_hub_tables.sql.
-// Keep these aligned with the CHECK constraints on money_hub_assets.asset_type
-// and money_hub_liabilities.liability_type. Drift here silently coerces user
-// intent to 'other' and breaks parity with the Money Hub net-worth API.
-const NET_WORTH_ASSET_TYPES = new Set([
-  'property',
-  'savings',
-  'investment',
-  'pension',
-  'vehicle',
-  'crypto',
-  'other',
-]);
-const NET_WORTH_LIABILITY_TYPES = new Set([
-  'mortgage',
-  'loan',
-  'credit_card',
-  'car_finance',
-  'overdraft',
-  'student_loan',
-  'other',
-]);
-
-async function addNetWorthEntry(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: {
-    kind: 'asset' | 'liability';
-    label: string;
-    value_gbp: number;
-    category?: string;
-  },
-): Promise<ToolResult> {
-  if (params.kind !== 'asset' && params.kind !== 'liability') {
-    return { text: 'kind must be "asset" or "liability".' };
-  }
-  if (!params.label || typeof params.label !== 'string') {
-    return { text: 'A label is required (e.g. "Family home", "Barclaycard").' };
-  }
-  const value = Number(params.value_gbp);
-  if (!Number.isFinite(value) || value < 0) {
-    return { text: 'value_gbp must be a non-negative number.' };
-  }
-
-  if (params.kind === 'asset') {
-    const assetType = params.category && NET_WORTH_ASSET_TYPES.has(params.category)
-      ? params.category
-      : 'other';
-    const { error } = await supabase.from('money_hub_assets').insert({
-      user_id: userId,
-      asset_type: assetType,
-      asset_name: params.label,
-      estimated_value: value,
-    });
-    if (error) return { text: `Failed to add asset: ${error.message}` };
-    return {
-      text: `✓ Added asset: *${params.label}* — ${fmt(value)} (${assetType}). It's now tracked in your Money Hub Net Worth.`,
-    };
-  }
-
-  const liabilityType = params.category && NET_WORTH_LIABILITY_TYPES.has(params.category)
-    ? params.category
-    : 'other';
-  const { error } = await supabase.from('money_hub_liabilities').insert({
-    user_id: userId,
-    liability_type: liabilityType,
-    liability_name: params.label,
-    outstanding_balance: value,
-  });
-  if (error) return { text: `Failed to add liability: ${error.message}` };
-  return {
-    text: `✓ Added liability: *${params.label}* — ${fmt(value)} (${liabilityType}). It's now tracked in your Money Hub Net Worth.`,
-  };
-}
-
-async function deleteNetWorthEntry(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: { entry_id: string; kind: 'asset' | 'liability' },
-): Promise<ToolResult> {
-  if (params.kind !== 'asset' && params.kind !== 'liability') {
-    return { text: 'kind must be "asset" or "liability".' };
-  }
-  if (!params.entry_id) {
-    return { text: 'entry_id is required. Use get_net_worth to find the id.' };
-  }
-
-  const table = params.kind === 'asset' ? 'money_hub_assets' : 'money_hub_liabilities';
-  const { error, count } = await supabase
-    .from(table)
-    .delete({ count: 'exact' })
-    .eq('id', params.entry_id)
-    .eq('user_id', userId);
-
-  if (error) return { text: `Failed to delete ${params.kind}: ${error.message}` };
-  if (!count || count === 0) {
-    return { text: `No ${params.kind} found with that id.` };
-  }
-  return { text: `✓ Removed ${params.kind} from your Money Hub Net Worth.` };
-}
-
-async function deleteSavingsGoal(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  goalId: string,
-): Promise<ToolResult> {
-  if (!goalId) {
-    return { text: 'goal_id is required. Use get_savings_goals to find the id.' };
-  }
-
-  // Match the Money Hub goals page UX: show what we're about to delete in
-  // the confirmation message so the user knows it landed.
-  const { data: goal } = await supabase
-    .from('money_hub_savings_goals')
-    .select('goal_name, emoji')
-    .eq('id', goalId)
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  const { error, count } = await supabase
-    .from('money_hub_savings_goals')
-    .delete({ count: 'exact' })
-    .eq('id', goalId)
-    .eq('user_id', userId);
-
-  if (error) return { text: `Failed to delete savings goal: ${error.message}` };
-  if (!count || count === 0) {
-    return { text: 'No savings goal found with that id.' };
-  }
-
-  const label = goal?.goal_name ? `${goal.emoji ?? '🎯'} *${goal.goal_name}*` : 'savings goal';
-  return { text: `✓ Removed ${label} from your Money Hub.` };
-}
-
-async function getCashflowForecast(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  daysInput?: number,
-): Promise<ToolResult> {
-  const days = daysInput === 60 || daysInput === 90 ? daysInput : 30;
-
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth() + 1;
-  const dayOfMonth = now.getDate();
-  const daysInMonth = new Date(year, month, 0).getDate();
-  const daysRemainingThisMonth = daysInMonth - dayOfMonth;
-
-  // Mirrors /api/money-hub/forecast: income prediction + expected bills
-  // + this-month actuals + last-3-month spend baseline.
-  const [incomeForecast, billsRes, actualIncomeRes, actualSpendingRes, avgDailyRes] =
-    await Promise.all([
-      predictMonthlyIncome(userId, year, month),
-      supabase.rpc('get_expected_bills', {
-        p_user_id: userId,
-        p_year: year,
-        p_month: month,
-      }),
-      supabase.rpc('get_monthly_income_total', {
-        p_user_id: userId,
-        p_year: year,
-        p_month: month,
-      }),
-      supabase.rpc('get_monthly_spending_total', {
-        p_user_id: userId,
-        p_year: year,
-        p_month: month,
-      }),
-      Promise.all(
-        [1, 2, 3].map((i) => {
-          const d = new Date(year, month - 1 - i, 1);
-          return supabase.rpc('get_monthly_spending_total', {
-            p_user_id: userId,
-            p_year: d.getFullYear(),
-            p_month: d.getMonth() + 1,
-          });
-        }),
-      ),
-    ]);
-
-  const actualIncome = parseFloat(String(actualIncomeRes.data ?? 0)) || 0;
-  const actualSpending = parseFloat(String(actualSpendingRes.data ?? 0)) || 0;
-
-  const rawBills = (billsRes.data || []).filter(
-    (b: any) => b.occurrence_count >= 2 && b.occurrence_count <= 30,
-  );
-
-  const startOfMonth = new Date(year, month - 1, 1).toISOString();
-  const { data: thisMonthTxns } = await supabase
-    .from('bank_transactions')
-    .select('merchant_name, description, amount')
-    .eq('user_id', userId)
-    .lt('amount', 0)
-    .gte('timestamp', startOfMonth);
-
-  const paidMerchants = (thisMonthTxns || []).map((t: any) =>
-    (t.merchant_name || t.description || '').substring(0, 30).toLowerCase(),
-  );
-
-  type ForecastBill = { name: string; amount: number; paid: boolean };
-  const bills: ForecastBill[] = rawBills.map((b: any) => {
-    const name = (b.provider_name || '').toLowerCase().substring(0, 15);
-    const paid = paidMerchants.some(
-      (pm: string) => pm.includes(name) || name.includes(pm.substring(0, 8)),
-    );
-    return {
-      name: b.provider_name as string,
-      amount: parseFloat(String(b.expected_amount)) || 0,
-      paid,
-    };
-  });
-
-  const totalBillsExpected = bills.reduce((s, b) => s + b.amount, 0);
-  const totalBillsPaid = bills.filter((b) => b.paid).reduce((s, b) => s + b.amount, 0);
-  const totalBillsRemainingThisMonth = totalBillsExpected - totalBillsPaid;
-
-  const last3Totals = (avgDailyRes as any[])
-    .map((r) => parseFloat(String(r.data ?? 0)) || 0)
-    .filter((v) => v > 0);
-  const avgMonthlySpend =
-    last3Totals.length > 0
-      ? last3Totals.reduce((a, b) => a + b, 0) / last3Totals.length
-      : actualSpending;
-  const avgDailyDiscretionary =
-    avgMonthlySpend > totalBillsExpected
-      ? (avgMonthlySpend - totalBillsExpected) / 30
-      : avgMonthlySpend / 30;
-
-  // Project the FULL requested horizon forward from today. Split it into
-  // (a) the rest of the current month — already covered by actual income +
-  // actualSpending + totalBillsRemainingThisMonth + projectedDiscretionary
-  // ThisMonth — and (b) a trailing window of `days - daysRemainingThisMonth`
-  // days that we model as a fractional number of 30-day months. Earlier
-  // versions did `daysRemainingThisMonth + 30 * additionalMonths` which
-  // systematically underestimated the horizon (e.g. on day 20 of a 30-day
-  // month a 60-day forecast modelled only 40 days).
-  const trailingDays = Math.max(0, days - daysRemainingThisMonth);
-  const trailingMonthFraction = trailingDays / 30;
-  const monthlyIncome =
-    incomeForecast.totalExpectedIncome || incomeForecast.totalReceivedSoFar;
-  const projectedDiscretionaryThisMonth = avgDailyDiscretionary * daysRemainingThisMonth;
-  const projectedDiscretionaryFuture = avgDailyDiscretionary * trailingDays;
-  const projectedBillsFuture = totalBillsExpected * trailingMonthFraction;
-  const projectedIncomeFuture = monthlyIncome * trailingMonthFraction;
-
-  const projectedIncome = actualIncome + incomeForecast.totalStillExpected + projectedIncomeFuture;
-  const projectedSpending =
-    actualSpending +
-    totalBillsRemainingThisMonth +
-    projectedDiscretionaryThisMonth +
-    projectedBillsFuture +
-    projectedDiscretionaryFuture;
-  const projectedNet = projectedIncome - projectedSpending;
-
-  const { data: bankConns } = await supabase
-    .from('bank_connections')
-    .select('current_balance')
-    .eq('user_id', userId)
-    .eq('status', 'active');
-  const currentBalance = (bankConns || []).reduce(
-    (s: number, c: any) => s + (parseFloat(String(c.current_balance)) || 0),
-    0,
-  );
-
-  const horizonLabel = days === 30 ? 'rest of this month' : `next ${days} days`;
-  const remainingBills = bills.filter((b) => !b.paid);
-
-  let text = `*Cashflow forecast (${horizonLabel})*\n\n`;
-  text += `*Current balance:* ${fmt(currentBalance)}\n`;
-  text += `*Projected income:* ${fmt(projectedIncome)}\n`;
-  text += `*Projected spending:* ${fmt(projectedSpending)}\n`;
-  text += `*Projected net:* ${projectedNet >= 0 ? '+' : '-'}${fmt(Math.abs(projectedNet))}\n`;
-
-  if (remainingBills.length > 0) {
-    text += `\n*Bills still due this month (${fmt(totalBillsRemainingThisMonth)}):*\n`;
-    for (const b of remainingBills.slice(0, 8)) {
-      text += `• ${b.name} — ${fmt(b.amount)}\n`;
-    }
-    if (remainingBills.length > 8) {
-      text += `…and ${remainingBills.length - 8} more.\n`;
-    }
-  } else if (totalBillsExpected > 0) {
-    text += `\n✓ All ${bills.length} expected bills this month already paid.\n`;
-  }
-
-  if (incomeForecast.totalStillExpected > 0) {
-    text += `\n*Income still expected this month:* ${fmt(incomeForecast.totalStillExpected)}\n`;
-  }
-
-  return { text };
-}
-
-interface DetectedLiabilityRow {
-  lender: string;
-  lender_key: string;
-  liability_type: 'loan' | 'credit_card' | 'car_finance' | 'overdraft' | 'other';
-  monthly_payment: number;
-  payment_count: number;
-  estimated_balance: number | null;
-  already_tracked: boolean;
-}
-
-function cleanLenderDescription(desc: string): string {
-  return desc
-    .replace(/FP \d{2}\/\d{2}\/\d{2}.*$/i, '')
-    .replace(/TPP .*$/i, '')
-    .replace(/\d{6,}/g, '')
-    .replace(/[A-Z]\d{4,}/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .substring(0, 40);
-}
-
-async function detectLiabilities(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  // Mirrors GET /api/money-hub/detect-liabilities — scan loan-categorised
-  // transactions over the last 12 months and group by normalised lender.
-  const twelveMonthsAgo = new Date();
-  twelveMonthsAgo.setMonth(twelveMonthsAgo.getMonth() - 12);
-
-  const [txnRes, existingRes, dismissedRes] = await Promise.all([
-    supabase
-      .from('bank_transactions')
-      .select('merchant_name, description, amount, timestamp, user_category')
-      .eq('user_id', userId)
-      .in('user_category', ['loans'])
-      .lt('amount', 0)
-      .gte('timestamp', twelveMonthsAgo.toISOString())
-      .order('timestamp', { ascending: false }),
-    supabase
-      .from('money_hub_liabilities')
-      .select('liability_name')
-      .eq('user_id', userId),
-    supabase
-      .from('dismissed_detected_liabilities')
-      .select('lender_key')
-      .eq('user_id', userId),
-  ]);
-
-  const txns = txnRes.data || [];
-  const existing = existingRes.data || [];
-  const existingNames = new Set(existing.map((l: any) => (l.liability_name || '').toLowerCase()));
-  const dismissedKeys = new Set((dismissedRes.data || []).map((d: any) => d.lender_key));
-
-  const lenderMap = new Map<string, { merchant: string; payments: number[] }>();
-  for (const t of txns) {
-    const merchant = (t as any).merchant_name || cleanLenderDescription((t as any).description || '');
-    if (!merchant || merchant.length < 3) continue;
-    const key = merchant.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
-    if (!lenderMap.has(key)) lenderMap.set(key, { merchant, payments: [] });
-    lenderMap.get(key)!.payments.push(Math.abs(parseFloat(String((t as any).amount))));
-  }
-
-  const detected: DetectedLiabilityRow[] = [];
-  for (const [key, entry] of lenderMap) {
-    if (entry.payments.length < 2) continue;
-    if (dismissedKeys.has(key)) continue;
-    const avgPayment = entry.payments.reduce((s, p) => s + p, 0) / entry.payments.length;
-
-    const nameLower = entry.merchant.toLowerCase();
-    let liabilityType: DetectedLiabilityRow['liability_type'] = 'loan';
-    if (
-      nameLower.includes('credit') || nameLower.includes('card') || nameLower.includes('mbna') ||
-      nameLower.includes('barclaycard') || nameLower.includes('mastercard')
-    ) {
-      liabilityType = 'credit_card';
-    } else if (nameLower.includes('auto') || nameLower.includes('car finance') || nameLower.includes('motor')) {
-      liabilityType = 'car_finance';
-    } else if (nameLower.includes('overdraft')) {
-      liabilityType = 'overdraft';
-    }
-
-    const alreadyTracked =
-      existingNames.has(entry.merchant.toLowerCase()) ||
-      [...existingNames].some((n) => n.includes(entry.merchant.toLowerCase().substring(0, 10)));
-
-    let estimatedBalance: number | null = null;
-    if ((liabilityType === 'loan' || liabilityType === 'car_finance') && entry.payments.length >= 3) {
-      estimatedBalance = Math.round(avgPayment * 24);
-    }
-
-    detected.push({
-      lender: entry.merchant,
-      lender_key: key,
-      liability_type: liabilityType,
-      monthly_payment: Math.round(avgPayment * 100) / 100,
-      payment_count: entry.payments.length,
-      estimated_balance: estimatedBalance,
-      already_tracked: alreadyTracked,
-    });
-  }
-
-  detected.sort((a, b) => {
-    if (a.already_tracked !== b.already_tracked) return a.already_tracked ? 1 : -1;
-    return b.monthly_payment - a.monthly_payment;
-  });
-
-  const untracked = detected.filter((d) => !d.already_tracked);
-  if (detected.length === 0) {
-    return {
-      text:
-        '✓ No recurring debt payments detected in the last 12 months. ' +
-        "If you've got loans or cards we should track, add them with add_net_worth_entry.",
-    };
-  }
-
-  const totalMonthly = detected.reduce((s, d) => s + d.monthly_payment, 0);
-  let text = `*Detected liabilities — ${detected.length} found, ${untracked.length} not yet tracked*\n`;
-  text += `Total recurring debt payments: ${fmt(totalMonthly)}/mo\n\n`;
-  for (const d of detected.slice(0, 10)) {
-    const flag = d.already_tracked ? '✓ tracked' : '⚠ untracked';
-    const balance = d.estimated_balance != null ? ` · est. balance ~${fmt(d.estimated_balance)}` : '';
-    text += `• *${d.lender}* (${d.liability_type}) — ${fmt(d.monthly_payment)}/mo${balance} · ${flag} · lender_key: \`${d.lender_key}\`\n`;
-  }
-  if (detected.length > 10) text += `\n…and ${detected.length - 10} more.`;
-  if (untracked.length > 0) {
-    text += `\n\nUse add_net_worth_entry to track an untracked one, or dismiss_detected_liability (pass lender_key as liability_id, lender as lender_name) to ignore it.`;
-  }
-  return { text };
-}
-
-async function dismissDetectedLiability(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-  params: { liability_id: string; lender_name: string },
-): Promise<ToolResult> {
-  if (!params.liability_id) {
-    return { text: 'liability_id (lender_key from detect_liabilities) is required.' };
-  }
-  if (!params.lender_name) {
-    return { text: 'lender_name is required (returned by detect_liabilities).' };
-  }
-
-  const { error } = await supabase.from('dismissed_detected_liabilities').upsert(
-    {
-      user_id: userId,
-      lender_key: params.liability_id,
-      lender_name: params.lender_name,
-      dismissed_at: new Date().toISOString(),
-    },
-    { onConflict: 'user_id,lender_key' },
-  );
-  if (error) return { text: `Failed to dismiss detected liability: ${error.message}` };
-  return {
-    text: `✓ Dismissed *${params.lender_name}*. It won't appear in detect_liabilities again.`,
   };
 }

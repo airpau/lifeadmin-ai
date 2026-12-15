@@ -1,3 +1,4 @@
+import SocialLinks from '@/components/SocialLinks';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
@@ -40,43 +41,6 @@ export const metadata: Metadata = {
 type CSSVarProperties = CSSProperties & Record<`--${string}`, string | number>;
 
 const SIGNUP_HREF = '/auth/signup';
-const SIGNIN_HREF = '/auth/login';
-
-function MarkNav({ active }: { active: 'About' | 'Pricing' | 'Blog' | 'Careers' }) {
-  const links: ReadonlyArray<readonly [typeof active, string]> = [
-    ['About', '/about'],
-    ['Pricing', '/pricing'],
-    ['Blog', '/blog'],
-    ['Careers', '/careers'],
-  ];
-  return (
-    <div className="nav-shell">
-      <nav className="nav-pill" aria-label="Primary">
-        <Link className="nav-logo" href="/">
-          <span className="pay">Pay</span>
-          <span className="backer">backer</span>
-        </Link>
-        <div className="nav-links">
-          {links.map(([label, href]) => (
-            <Link
-              key={label}
-              href={href}
-              className={active === label ? 'is-active' : undefined}
-              aria-current={active === label ? 'page' : undefined}
-            >
-              {label}
-            </Link>
-          ))}
-        </div>
-        <div className="nav-cta-row">
-          <Link className="nav-signin" href={SIGNIN_HREF}>Sign in</Link>
-          <Link className="nav-start" href={SIGNUP_HREF}>Start Free</Link>
-        </div>
-      </nav>
-    </div>
-  );
-}
-
 function MarkFoot() {
   return (
     <footer>
@@ -95,7 +59,6 @@ function MarkFoot() {
           <div className="footer-col">
             <h5>Product</h5>
             <Link href="/how-it-works">Disputes Centre</Link>
-            <Link href="/how-it-works">Money Hub</Link>
             <Link href="/pocket-agent">Pocket Agent</Link>
             <Link href="/deals">Deals</Link>
             <Link href="/tools">Free tools</Link>
@@ -120,11 +83,7 @@ function MarkFoot() {
           <div className="footer-col">
             <h5>Connect</h5>
             <div className="footer-socials" style={{ marginBottom: 14 }}>
-              <a href="https://x.com/PaybackerUK" aria-label="X" target="_blank" rel="noopener noreferrer">𝕏</a>
-              <a href="https://www.instagram.com/paybacker.co.uk/" aria-label="Instagram" target="_blank" rel="noopener noreferrer">◎</a>
-              <a href="https://www.facebook.com/profile.php?id=61579563073310" aria-label="Facebook" target="_blank" rel="noopener noreferrer">f</a>
-              <a href="https://www.tiktok.com/@paybacker.co.uk" aria-label="TikTok" target="_blank" rel="noopener noreferrer">♪</a>
-              <a href="https://www.linkedin.com/company/112575954/" aria-label="LinkedIn" target="_blank" rel="noopener noreferrer">in</a>
+              <SocialLinks />
             </div>
             <a href="mailto:hello@paybacker.co.uk">hello@paybacker.co.uk</a>
           </div>
@@ -160,13 +119,9 @@ const MATH_ROWS: ReadonlyArray<{
 // not the other way round. Fix the table here if a limit changes.
 const COMPARE_ROWS: ReadonlyArray<readonly [string, string, string, string]> = [
   ['AI dispute letters', '3 / month', 'Unlimited', 'Unlimited'],
-  ['Bank sync (read-only, FCA via Yapily)', '2 accounts', '3 accounts', 'Unlimited'],
   ['Email inbox scan + Watchdog reply polling', '1 inbox', '3 inboxes', 'Unlimited'],
-  ['Inbox scan history (how far back we read)', '90 days', '2 years', '2 years'],
+  ['Inbox scan history (how far back we read)', '90 days', '90 days', '90 days'],
   ['Subscription tracker', '•', '•', '•'],
-  ['Money Hub (basic spending overview)', '•', '•', '•'],
-  ['Money Hub Budgets, Savings Goals, full categories', '—', '•', '•'],
-  ['Money Hub Top Merchants + transaction-level analysis', '—', '—', '•'],
   ['AI cancellation emails + renewal reminders', '—', '•', '•'],
   ['Price-increase alerts (email)', '—', '•', '•'],
   ['Public deals marketplace', '•', '•', '•'],
@@ -174,8 +129,7 @@ const COMPARE_ROWS: ReadonlyArray<readonly [string, string, string, string]> = [
   ['WhatsApp Pocket Agent', '—', '—', '•'],
   ['Dispute Agent — autonomous next-step prompts', '—', '•', '•'],
   ['Paybacker MCP (Claude Desktop)', '—', '—', '•'],
-  ['CSV / PDF export', '—', '—', '•'],
-  ['On-demand bank sync (manual refresh)', '—', '—', '•'],
+  ['Subscription and dispute CSV exports', '—', '—', '•'],
   ['Priority support', '—', '—', '•'],
   ['Success fee on refunds', '0%', '0%', '0%'],
 ];
@@ -194,8 +148,8 @@ const FAQS: ReadonlyArray<readonly [string, string]> = [
     'Essential is £4.99 a month, which comes to £59.88 over a year, against £44.99 paid annually. That is £14.89 back, or about 25% off. Pro is £9.99 a month, which comes to £119.88 over a year, against £94.99 paid annually. That is £24.89 back, or about 21% off. Identical features either way, and the success fee is 0% either way.',
   ],
   [
-    'Is my bank data safe?',
-    'We use Yapily (FCA-authorised) for read-only bank sync. We never see your password. We never initiate payments. Full audit log in Settings \u2192 Connected accounts. ICO registered, UK-based, GDPR compliant.',
+    'Do I have to connect an inbox?',
+    'No. Add subscriptions by hand, or describe your problem in the free case checker. Connecting an inbox is optional and helps find receipts, renewals and replies.',
   ],
   [
     'Can I cancel anytime?',

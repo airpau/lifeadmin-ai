@@ -72,43 +72,6 @@ async function call(path: string, params: Record<string, string | undefined> = {
 
 const TOOLS: Tool[] = [
   {
-    name: 'get_accounts',
-    description:
-      "List the user's connected bank accounts: institution, account type, " +
-      'masked account reference and latest known balance. Balances are recorded ' +
-      'per bank connection, so accounts on the same connection share a balance ' +
-      '(see `balance_scope`). Read-only.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        include_inactive: {
-          type: 'boolean',
-          description: 'Include archived connections. Default false.',
-        },
-      },
-    },
-  },
-  {
-    name: 'get_transactions',
-    description:
-      "List the user's bank transactions from Paybacker. Returns newest first. " +
-      'Use `since` and `until` (ISO date) to restrict the range. Read-only.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        since: { type: 'string', description: 'ISO date, e.g. 2026-01-01' },
-        until: { type: 'string', description: 'ISO date, inclusive upper bound' },
-        category: { type: 'string', description: 'Exact category name, optional' },
-        limit: {
-          type: 'number',
-          description: 'Max rows, default 100, max 500',
-          minimum: 1,
-          maximum: 500,
-        },
-      },
-    },
-  },
-  {
     name: 'get_subscriptions',
     description:
       "List the user's tracked subscriptions and recurring contracts. " +
@@ -124,20 +87,6 @@ const TOOLS: Tool[] = [
     },
   },
   {
-    name: 'get_budget_summary',
-    description:
-      "Return the user's current-month spending against each budget category, " +
-      'including percentage used and on_track/warning/over_budget status. Read-only.',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
-    name: 'get_net_worth_snapshot',
-    description:
-      "Return the user's net worth = total assets - total liabilities, plus " +
-      'a list of savings goals with progress percentages. Read-only.',
-    inputSchema: { type: 'object', properties: {} },
-  },
-  {
     name: 'get_open_disputes',
     description:
       "List the user's complaint / dispute cases with Paybacker. By default " +
@@ -151,22 +100,6 @@ const TOOLS: Tool[] = [
         },
         limit: { type: 'number', minimum: 1, maximum: 200 },
       },
-    },
-  },
-  {
-    name: 'search_transactions',
-    description:
-      "Free-text search across the user's transactions. Matches description " +
-      'and merchant. Useful for questions like "did I pay Netflix last month?".',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        q: { type: 'string', description: 'Search query, 1-80 chars' },
-        since: { type: 'string' },
-        until: { type: 'string' },
-        limit: { type: 'number', minimum: 1, maximum: 200 },
-      },
-      required: ['q'],
     },
   },
   {
@@ -250,35 +183,13 @@ const TOOLS: Tool[] = [
 
 async function runTool(name: string, args: Record<string, unknown>): Promise<unknown> {
   switch (name) {
-    case 'get_accounts':
-      return call('/api/mcp/accounts', {
-        include_inactive: args.include_inactive ? 'true' : undefined,
-      });
-    case 'get_transactions':
-      return call('/api/mcp/transactions', {
-        since: args.since as string | undefined,
-        until: args.until as string | undefined,
-        category: args.category as string | undefined,
-        limit: args.limit != null ? String(args.limit) : undefined,
-      });
     case 'get_subscriptions':
       return call('/api/mcp/subscriptions', {
         include_dismissed: args.include_dismissed ? 'true' : undefined,
       });
-    case 'get_budget_summary':
-      return call('/api/mcp/budget');
-    case 'get_net_worth_snapshot':
-      return call('/api/mcp/net-worth');
     case 'get_open_disputes':
       return call('/api/mcp/disputes', {
         include_closed: args.include_closed ? 'true' : undefined,
-        limit: args.limit != null ? String(args.limit) : undefined,
-      });
-    case 'search_transactions':
-      return call('/api/mcp/search', {
-        q: args.q as string,
-        since: args.since as string | undefined,
-        until: args.until as string | undefined,
         limit: args.limit != null ? String(args.limit) : undefined,
       });
     case 'search_documents':

@@ -6,7 +6,6 @@ export interface ChatTool {
 }
 
 import { subscriptionTools } from './subscriptions';
-import { moneyHubTools } from './money-hub';
 import { crossTabTools } from './cross-tab';
 import { disputeTools } from './disputes';
 import { pocketAgentBridgedTools } from './pocket-agent-bridge';
@@ -32,7 +31,6 @@ export function getAllTools(): ChatTool[] {
   const all = [
     ...pocketAgentBridgedTools,
     ...subscriptionTools,
-    ...moneyHubTools,
     ...crossTabTools,
     ...disputeTools,
   ];

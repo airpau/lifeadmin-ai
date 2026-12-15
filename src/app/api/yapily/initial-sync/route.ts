@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getAllTransactions, yapilySleep, PER_CONSENT_CALL_DELAY_MS } from '@/lib/yapily';
@@ -45,6 +46,7 @@ function getAdmin() {
  * bank_connections, and saves a Yapily round-trip.
  */
 export async function POST(request: NextRequest) {
+  if (isRetiredApi('/api/yapily/initial-sync')) return retiredResponse();
   const auth = request.headers.get('authorization');
   if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

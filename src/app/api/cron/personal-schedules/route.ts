@@ -1,3 +1,4 @@
+import { mentionsRetiredFeature } from '@/lib/retired-features';
 /**
  * Personal Schedules Cron — fires user-configured notification schedules.
  *
@@ -97,7 +98,7 @@ export function matchesCron(
   };
   const weekday = dayMap[get('weekday')] ?? 0;
 
-  const matchField = (field: string, value: number, max: number): boolean => {
+  const matchField = (field: string, value: number): boolean => {
     if (field === '*') return true;
     return field.split(',').some((part) => {
       if (part.startsWith('*/')) {
@@ -113,11 +114,11 @@ export function matchesCron(
   };
 
   return (
-    matchField(m, minute, 59) &&
-    matchField(h, hour, 23) &&
-    matchField(dom, day, 31) &&
-    matchField(mon, month, 12) &&
-    matchField(dow, weekday, 6)
+    matchField(m, minute) &&
+    matchField(h, hour) &&
+    matchField(dom, day) &&
+    matchField(mon, month) &&
+    matchField(dow, weekday)
   );
 }
 
@@ -146,6 +147,11 @@ function buildDedupKey(scheduleId: string, now: Date, timezone: string): string 
  *
  * Returns plain text. The caller wraps it for the active channel.
  */
+const scheduledTools = telegramTools.filter(tool => [
+  'get_subscriptions', 'get_disputes', 'get_upcoming_renewals', 'get_contracts',
+  'get_verified_savings', 'get_deals', 'get_price_alerts', 'get_refund_status',
+].includes(tool.name));
+
 async function generateContent(
   userId: string,
   event: NotificationEventType,
@@ -157,33 +163,23 @@ async function generateContent(
   const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
   const instructionsByEvent: Partial<Record<NotificationEventType, string>> = {
-    morning_summary:
-      'Compose a concise morning briefing. Pull yesterday\'s spending, today\'s bills due, contracts ending in the next 30 days, and any active dispute milestones. Bullets, no essays.',
-    evening_summary:
-      'Compose an end-of-day recap. Today\'s spending vs daily average, anything you spotted (refunds, unusual charges), what\'s pending tomorrow.',
-    payday_summary:
-      'It looks like the user got paid in the last 24 hours. Show income received, upcoming bills this month, what\'s left for spending after fixed costs.',
-    weekly_digest:
-      'Build a weekly summary: amount spent vs budget, money recovered, top 3 categories, any actions taken or pending.',
-    monthly_recap:
-      'Build a month-end recap: total income vs spending, biggest savings opportunities found, dispute outcomes, year-to-date Paybacker savings.',
-    unused_subscription:
-      'Find subscriptions with no transactions in the last 30 days and list them with monthly cost.',
-    deal_alert:
-      'Surface 1-3 of the cheapest switching deals available right now in categories the user spends in. Link directly to switch.',
-    targeted_deal:
-      'Surface a single highly relevant switching deal in the user\'s biggest discretionary spend category.',
+    morning_summary: 'Summarise upcoming renewals, expiring contracts and open disputes.',
+    evening_summary: 'Summarise dispute progress and renewal dates for tomorrow.',
+    weekly_digest: 'Summarise saved subscription changes, refunds reported and outstanding disputes.',
+    monthly_recap: 'Summarise dispute outcomes, recurring bill costs and approaching renewals.',
+    deal_alert: 'Find up to three deals for the user’s tracked services.',
+    targeted_deal: 'Find one relevant deal for an existing subscription.',
   };
   const baseInstruction = instructionsByEvent[event] ?? `Compose a ${meta.label}.`;
 
-  const customLine = customPrompt
+  const customLine = customPrompt && !mentionsRetiredFeature(customPrompt)
     ? `\n\nThe user has asked specifically: "${customPrompt}". Honour their style preference.`
     : '';
 
   const messages: Anthropic.MessageParam[] = [
     {
       role: 'user',
-      content: `${baseInstruction}${customLine}\n\nUse the relevant tools (get_spending_summary, get_subscriptions, get_disputes, get_upcoming_payments, etc.) to ground every claim in the user's actual data. Currency in £, dates in DD/MM/YYYY. Keep it under 600 chars total.`,
+      content: `${baseInstruction}${customLine}\n\nUse the relevant tools (get_subscriptions, get_disputes, get_upcoming_renewals) to ground every claim in the user's actual data. Currency in £, dates in DD/MM/YYYY. Keep it under 600 chars total.`,
     },
   ];
 
@@ -191,7 +187,7 @@ async function generateContent(
     model: 'claude-sonnet-4-6',
     max_tokens: 1024,
     system: 'You are Paybacker\'s Pocket Agent producing a scheduled notification. Be concise and concrete — use the user\'s actual numbers, not generic copy.',
-    tools: telegramTools,
+    tools: scheduledTools,
     messages,
   });
 
@@ -203,6 +199,9 @@ async function generateContent(
     for (const block of response.content) {
       if (block.type !== 'tool_use') continue;
       try {
+        if (!scheduledTools.some(tool => tool.name === block.name)) {
+          throw new Error('Only read-only summary tools are available');
+        }
         const result = await executeToolCall(
           block.name,
           block.input as Record<string, unknown>,
@@ -227,7 +226,7 @@ async function generateContent(
       model: 'claude-sonnet-4-6',
       max_tokens: 1024,
       system: 'You are Paybacker\'s Pocket Agent producing a scheduled notification. Be concise and concrete — use the user\'s actual numbers, not generic copy.',
-      tools: telegramTools,
+      tools: scheduledTools,
       messages,
     });
   }
@@ -300,8 +299,8 @@ export async function GET(req: NextRequest) {
         row.event_type as NotificationEventType,
         row.custom_prompt,
       );
-      if (!text) {
-        errors.push({ id: row.id, reason: 'empty content' });
+      if (!text || mentionsRetiredFeature(text)) {
+        errors.push({ id: row.id, reason: 'unavailable content' });
         continue;
       }
 

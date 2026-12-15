@@ -9,7 +9,11 @@
 
 /* Auth shell --------------------------------------------------------- */
 .m-land-root .auth-shell {
+  --accent-mint-deep: #047857;
+  --text-tertiary: #5b6778;
   min-height: calc(100vh - 80px);
+  grid-template-columns: minmax(0, 1fr);
+  background: radial-gradient(ellipse at 50% 0%, #e6f8f0 0%, transparent 60%);
   display: grid;
   place-items: center;
   padding: 48px 20px 80px;
@@ -17,6 +21,8 @@
 .m-land-root .auth-wrap {
   width: 100%;
   max-width: 460px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .m-land-root .auth-brand {
@@ -58,6 +64,19 @@
   padding: 32px 32px 28px;
   box-shadow: var(--shadow-md);
 }
+
+.m-land-root .auth-card button:focus-visible,
+.m-land-root .auth-shell a:focus-visible {
+  outline: 3px solid var(--accent-mint-deep);
+  outline-offset: 3px;
+}
+.m-land-root .auth-card button.back {
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.m-land-root .auth-card .consent { margin: 0 0 18px; }
+.m-land-root .oauth-btn + .oauth-btn { margin-top: 10px; }
 
 /* Google / OAuth button --------------------------------------------- */
 .m-land-root .oauth-btn {
@@ -206,45 +225,22 @@
   margin-top: 4px;
 }
 
-/* "Keep me signed in" checkbox on /auth/login — styled to match the
-   consent rows on /auth/signup but less heavy (no card background,
-   no border) because it sits in the main form flow, not in a dedicated
-   consent block. */
-.m-land-root .stay-signed-in {
-  display: grid;
-  grid-template-columns: 18px 1fr;
-  gap: 10px;
-  align-items: center;
-  font-size: 13.5px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  margin: 4px 0 12px;
-  user-select: none;
-}
-.m-land-root .stay-signed-in input[type='checkbox'] {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent-mint-deep);
-  cursor: pointer;
-}
-
 /* Field footer — small right-aligned helper link under an input
    (e.g. "Forgot password?" on the login form). Kept outside the
    <label> so keyboard users and screen readers don't confuse it
    with the field caption. */
-.m-land-root .field .field-footer {
+.m-land-root .field-footer {
   display: flex;
   justify-content: flex-end;
-  margin-top: 6px;
+  margin: -6px 0 12px;
   font-size: 13px;
 }
-.m-land-root .field .field-footer a {
+.m-land-root .field-footer a {
   color: var(--accent-mint-deep);
   font-weight: 600;
   text-decoration: none;
 }
-.m-land-root .field .field-footer a:hover { text-decoration: underline; }
+.m-land-root .field-footer a:hover { text-decoration: underline; }
 
 /* Form error -------------------------------------------------------- */
 .m-land-root .form-error {
@@ -405,10 +401,10 @@
 }
 .m-land-root .auth-sent p { font-size: 15px; color: var(--text-secondary); margin: 0 0 16px; }
 .m-land-root .auth-sent p strong { color: var(--text-primary); }
-.m-land-root .auth-sent a.back {
+.m-land-root .auth-sent .back {
   color: var(--accent-mint-deep); font-weight: 600; text-decoration: none;
 }
-.m-land-root .auth-sent a.back:hover { text-decoration: underline; }
+.m-land-root .auth-sent .back:hover { text-decoration: underline; }
 
 /* /join referral landing ------------------------------------------- */
 .m-land-root .join-hero {
@@ -489,7 +485,9 @@
 
 /* Responsive ------------------------------------------------------- */
 @media (max-width: 520px) {
-  .m-land-root .auth-card { padding: 24px 22px 22px; }
+  .m-land-root .auth-card { padding: 22px 18px; }
+  .m-land-root .auth-shell { padding: 38px 14px 48px; align-items: start; }
+  .m-land-root .auth-head { margin-bottom: 20px; }
   .m-land-root .field-row { grid-template-columns: 1fr; gap: 0; }
   .m-land-root .field-row .field { margin-bottom: 14px; }
 }

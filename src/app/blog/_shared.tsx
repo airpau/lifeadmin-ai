@@ -4,7 +4,9 @@
  * Both routes scope their styles under `.m-blog-root` so the nav + footer
  * components live in a single module to keep per-route page.tsx files small.
  */
+import SocialLinks from '@/components/SocialLinks';
 import Link from 'next/link';
+import PublicMenu from '@/components/PublicMenu';
 import type { ReactNode } from 'react';
 
 export const SIGNUP_HREF = '/auth/signup';
@@ -28,7 +30,7 @@ export function MarkNav({ active }: { active?: NavLabel }) {
         </Link>
         <div className="nav-links">
           {links.map(([label, href]) => (
-            <Link key={label} href={href} className={label === active ? 'is-active' : undefined}>
+            <Link key={label} href={href} aria-current={label === active ? 'page' : undefined} className={label === active ? 'is-active' : undefined}>
               {label}
             </Link>
           ))}
@@ -36,6 +38,7 @@ export function MarkNav({ active }: { active?: NavLabel }) {
         <div className="nav-cta-row">
           <Link className="nav-signin" href={SIGNIN_HREF}>Sign in</Link>
           <Link className="nav-start" href={SIGNUP_HREF}>Start free</Link>
+          <PublicMenu links={links} />
         </div>
       </nav>
     </div>
@@ -94,9 +97,7 @@ export function MarkFoot() {
           <div className="footer-col">
             <h5>Connect</h5>
             <div className="footer-socials" aria-label="Social links">
-              <a href="https://x.com/PaybackerUK" aria-label="X (Twitter)">𝕏</a>
-              <a href="https://www.linkedin.com/company/112575954/" aria-label="LinkedIn">in</a>
-              <a href="https://www.instagram.com/paybacker.co.uk/" aria-label="Instagram">ig</a>
+              <SocialLinks compact />
             </div>
           </div>
         </div>

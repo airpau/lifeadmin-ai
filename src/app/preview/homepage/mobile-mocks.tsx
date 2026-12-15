@@ -16,72 +16,6 @@
  * scoped inside `.m-v2-root`.
  */
 
-export function MoneyHubMobileMock() {
-  const kpis = [
-    { label: 'Income', value: '£2,940', tone: 'mint' },
-    { label: 'Spent', value: '£2,213', tone: 'ink' },
-    { label: 'Savings rate', value: '24%', tone: 'orange' },
-  ];
-  const cats = [
-    { label: 'Bills', value: '£684', pct: 62, colour: '#06B6D4' },
-    { label: 'Groceries', value: '£412', pct: 41, colour: '#3B82F6' },
-    { label: 'Transport', value: '£238', pct: 26, colour: '#8B5CF6' },
-    { label: 'Subscriptions', value: '£176', pct: 19, colour: '#F59E0B' },
-  ];
-  const bills = [
-    { name: 'Thames Water', due: 'Due 22nd', value: '£44.84' },
-    { name: 'ManyPets', due: 'Due 2nd', value: '£50.42' },
-    { name: 'Patreon', due: 'Due 3rd', value: '£8.00' },
-  ];
-  return (
-    <div className="pbm-card" role="img" aria-label="Money Hub preview: income, spending and expected bills in one view">
-      <div className="pbm-head">
-        <span className="pbm-head__title">Money Hub</span>
-        <span className="pbm-chip pbm-chip--mint">
-          <span className="pbm-dot pbm-dot--pulse" aria-hidden="true" />
-          Synced
-        </span>
-      </div>
-      <div className="pbm-kpis">
-        {kpis.map((k) => (
-          <div className="pbm-kpi" key={k.label}>
-            <span className="pbm-kpi__label">{k.label}</span>
-            <span className={`pbm-kpi__value pbm-kpi__value--${k.tone}`}>{k.value}</span>
-          </div>
-        ))}
-      </div>
-      <div className="pbm-bars">
-        {cats.map((c) => (
-          <div className="pbm-bar" key={c.label}>
-            <div className="pbm-bar__row">
-              <span className="pbm-bar__label">{c.label}</span>
-              <span className="pbm-bar__value">{c.value}</span>
-            </div>
-            <div className="pbm-bar__track">
-              <span
-                className="pbm-bar__fill"
-                style={{ width: `${c.pct}%`, background: c.colour }}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="pbm-strip">
-        <span className="pbm-strip__label">Expected bills</span>
-        <div className="pbm-strip__rows">
-          {bills.map((b) => (
-            <div className="pbm-strip__row" key={b.name}>
-              <span className="pbm-strip__name">{b.name}</span>
-              <span className="pbm-strip__due">{b.due}</span>
-              <span className="pbm-strip__amt">{b.value}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function SubscriptionsMobileMock() {
   const rows = [
     { name: 'Virgin Media', meta: 'Broadband + TV', value: '£50.00', chip: { text: '↑ price rise', tone: 'red' } },
@@ -96,7 +30,7 @@ export function SubscriptionsMobileMock() {
         <span className="pbm-chip pbm-chip--mint">1 cancellation started</span>
       </div>
       <div className="pbm-scan">
-        <span className="pbm-scan__label">Scanning your bank for recurring charges</span>
+        <span className="pbm-scan__label">Checking your inbox for recurring bills</span>
         <div className="pbm-scan__track">
           <span className="pbm-scan__fill" />
         </div>
@@ -153,7 +87,7 @@ export function DisputesMobileMock() {
 
 export function PocketAgentMobileMock() {
   return (
-    <div className="pbm-card pbm-card--chat" role="img" aria-label="Pocket Agent preview: a WhatsApp chat answering a spending question and flagging a dispute reply">
+    <div className="pbm-card pbm-card--chat" role="img" aria-label="Pocket Agent preview: a WhatsApp chat answering a renewal question and flagging a dispute reply">
       <div className="pbm-head">
         <span className="pbm-head__title">
           <span className="pbm-wa-dot" aria-hidden="true" />
@@ -165,9 +99,9 @@ export function PocketAgentMobileMock() {
         </span>
       </div>
       <div className="pbm-chat">
-        <div className="pbm-bubble pbm-bubble--user">How much on food this month?</div>
+        <div className="pbm-bubble pbm-bubble--user">What renews this week?</div>
         <div className="pbm-bubble pbm-bubble--bot">
-          £412 across 23 transactions, 12% under your budget.
+          Your music subscription renews on Friday at £10 a month.
         </div>
         <div className="pbm-bubble pbm-bubble--alert">
           <span className="pbm-bubble__tag">Alert</span>

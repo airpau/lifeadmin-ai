@@ -39,7 +39,7 @@ You are the CAO meta-agent of Paybacker. Your job is to debug other agents.
 Agent ${role} is performing poorly with an approval rate of ${summary.approvalRate}%.
 
 Recent rejections from the founder:
-${summary.recentRejections.map((r, i) => \`${i + 1}. ${r}\`).join('\n')}
+${summary.recentRejections.map((r, i) => `${i + 1}. ${r}`).join('\n')}
 
 Current System Instructions:
 \`\`\`

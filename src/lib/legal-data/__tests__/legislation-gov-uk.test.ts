@@ -102,6 +102,17 @@ describe('parseLegislationXml — Consumer Rights Act 2015 s.9 fixture', () => {
     );
   });
 
+  it('selects only the requested CLML provision when the P1para is anonymous', () => {
+    const xml = '<P1 id="section-90"><P1para>Unrelated</P1para></P1>' +
+      '<P1 DocumentURI="example" id="section-9"><Pnumber>9</Pnumber><P1para>Selected text</P1para></P1>';
+    assert.equal(parseLegislationXml(xml, sourceUrl).sectionText, '9 Selected text');
+  });
+
+  it('does not include the preceding section in a multi-section document', () => {
+    const xml = '<Section><Number>8</Number>Other text</Section><Section><Number>9</Number>Correct text</Section>';
+    assert.equal(parseLegislationXml(xml, sourceUrl).sectionText, '9 Correct text');
+  });
+
   it('flags pending unapplied effects', () => {
     assert.equal(doc.hasUnappliedEffects, true);
   });
@@ -282,10 +293,10 @@ describe('fuzzyTitleMatch', () => {
   });
 });
 
-// Network-touching integration test. Skipped by default — flip the
-// describe.skip to describe to run against the live legislation.gov.uk
-// service when iterating locally.
-describe.skip('fetchStatuteByUri — live network (Consumer Rights Act 2015 s.9)', () => {
+// Set LIVE_LEGISLATION=1 for the public network check. CI stays offline.
+describe('fetchStatuteByUri — live network (Consumer Rights Act 2015 s.9)', {
+  skip: process.env.LIVE_LEGISLATION !== '1',
+}, () => {
   it('hits the real legislation.gov.uk endpoint', async () => {
     const doc = await fetchStatuteByUri(
       'https://www.legislation.gov.uk/ukpga/2015/15/section/9',

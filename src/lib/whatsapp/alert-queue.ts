@@ -31,7 +31,6 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { TEMPLATES } from './template-registry';
-import { isSingleDailyDigestEnabled, nextMorningDigestSlot } from './daily-digest';
 
 export const DIGEST_DEDUP_PREFIX = 'digest:';
 
@@ -177,13 +176,7 @@ export async function enqueueDigestItem(
         parameters: input.parameters ?? null,
         source: 'digest',
       },
-      // Single-daily-digest mode (WHATSAPP_SINGLE_DAILY_DIGEST) folds every
-      // queued item into tomorrow's 07:30 morning brief instead of the
-      // 18:00 evening digest. See ./daily-digest.ts.
-      release_after: (isSingleDailyDigestEnabled()
-        ? nextMorningDigestSlot()
-        : nextDigestSlot()
-      ).toISOString(),
+      release_after: nextDigestSlot().toISOString(),
       dedup_key: dedupKey,
     });
     if (error) {

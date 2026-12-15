@@ -8,15 +8,15 @@
 
 import { redirect } from 'next/navigation';
 
-export default function ComplaintsLegacyRedirect({
+export default async function ComplaintsLegacyRedirect({
   searchParams,
 }: {
-  searchParams: { [key: string]: string | string[] | undefined };
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   // Preserve query params so deep-links keep their context (company, issue,
   // amount, alertId, type, etc).
   const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(searchParams)) {
+  for (const [k, v] of Object.entries(await searchParams)) {
     if (Array.isArray(v)) {
       for (const item of v) qs.append(k, item);
     } else if (v != null) {

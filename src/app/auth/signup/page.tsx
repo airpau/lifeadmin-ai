@@ -6,21 +6,14 @@ import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Mail, Lock, User, Phone, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { Mail, User, Phone, CheckCircle2 } from 'lucide-react';
+import PasswordField from '../PasswordField';
+import { returnPath, signupPath, validMobile, validPassword } from '../flow';
 import { WAITLIST_MODE } from '@/lib/config';
 import { capture } from '@/lib/posthog';
 import { MarkNav } from '@/app/blog/_shared';
 import '../../(marketing)/styles.css';
 import '../auth.css';
-
-// Password strength helpers — used to drive the live checklist below the
-// password field. Same rules Supabase will enforce server-side so the
-// user gets immediate feedback instead of a post-submit bounce.
-const PW_RULES = [
-  { id: 'length', label: 'At least 8 characters', test: (v: string) => v.length >= 8 },
-  { id: 'letter', label: 'Contains a letter', test: (v: string) => /[A-Za-z]/.test(v) },
-  { id: 'number', label: 'Contains a number', test: (v: string) => /\d/.test(v) },
-] as const;
 
 // Inline Capacitor shell detection — see auth/login/page.tsx for the same.
 function detectNativeShell(): boolean {
@@ -38,10 +31,6 @@ export default function SignupPage() {
   const [marketingOptIn, setMarketingOptIn] = useState(true);
   const [notificationsOptIn, setNotificationsOptIn] = useState(true);
   const [termsAccepted, setTermsAccepted] = useState(false);
-  // Password reveal. A masked field with no way to check what you typed is
-  // the single biggest cause of failed sign-ups on a form with a strength
-  // rule: the user cannot tell a typo from a rule they have not met yet.
-  const [showPassword, setShowPassword] = useState(false);
   // Set when a sign-up route is attempted without the required consent, so
   // the message appears next to the checkbox rather than nowhere.
   const [consentError, setConsentError] = useState(false);
@@ -49,29 +38,18 @@ export default function SignupPage() {
   const [error, setError] = useState('');
   const [hideGoogleAuth, setHideGoogleAuth] = useState(false);
   useEffect(() => { setHideGoogleAuth(detectNativeShell()); }, []);
-  const [verifyMode, setVerifyMode] = useState(false);
-
-  const passedRules = PW_RULES.filter((r) => r.test(password));
-  const passwordValid = passedRules.length === PW_RULES.length;
   const router = useRouter();
   const searchParams = useSearchParams();
+  const verifyMode = searchParams.get('verify') === 'true';
   const supabase = createClient();
-  const rawRedirect = searchParams.get('redirect');
-  let redirectTo = rawRedirect?.startsWith('/') && !rawRedirect.startsWith('//')
-    ? rawRedirect
-    : null;
+  let redirectTo = returnPath(searchParams.get('redirect'));
 
-  // Homepage "Sign up free to open the full draft" flow — carry the
-  // demo form intent straight into the dispute composer so the user
-  // doesn't re-type what they just described. See HeroDemo in
-  // src/app/preview/homepage/page.tsx for the source of these params.
+  // Old demo links only need the issue type. Keep free text out of callbacks.
   if (!redirectTo && searchParams.get('from') === 'homepage_demo') {
     const t = searchParams.get('type');
-    const iss = searchParams.get('issue');
     const params = new URLSearchParams({ new: '1' });
     if (t) params.set('type', t);
-    if (iss) params.set('issue', iss);
-    redirectTo = `/dashboard/complaints?${params.toString()}`;
+    redirectTo = `/dashboard/disputes?${params.toString()}`;
   }
 
   useEffect(() => {
@@ -88,10 +66,9 @@ export default function SignupPage() {
     supabase.auth.getUser().then(({ data: { user } }) => {
       if (user) router.replace(redirectTo || '/dashboard');
     });
-    if (searchParams.get('verify') === 'true') setVerifyMode(true);
-  }, [searchParams, router]);
+  }, [redirectTo, router, supabase]);
 
-  const handleGoogleSignup = async () => {
+  const handleOAuth = async (provider: 'apple' | 'google') => {
     // Same consent gate as the email/password path — don't start the
     // OAuth redirect without explicit T&Cs acceptance, otherwise we'd
     // end up with Google accounts that skipped the checkbox entirely.
@@ -102,6 +79,8 @@ export default function SignupPage() {
       document.getElementById('terms-accepted')?.focus();
       return;
     }
+    setLoading(true);
+    setError('');
     try {
       // Stash consent choices in sessionStorage so they're tab-scoped
       // (avoids leaking onto a different user who later signs in on a
@@ -118,47 +97,21 @@ export default function SignupPage() {
           created_at: Date.now(),
         })
       );
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo || '/dashboard')}`,
-        },
-      });
-      if (error) throw error;
-    } catch (err: any) {
-      setError(err.message || 'Failed to sign in with Google');
-    }
-  };
-
-  const handleAppleSignup = async () => {
-    // Mirrors handleGoogleSignup — same consent gate + sessionStorage
-    // stash so the dashboard layout can drain consent into user_metadata
-    // once the OAuth callback establishes a session.
-    if (!termsAccepted) {
-      setError('Please agree to the Terms of Service and Privacy Policy to continue.');
-      setConsentError(true);
-      document.getElementById('terms-accepted')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      document.getElementById('terms-accepted')?.focus();
-      return;
+    } catch {
+      // If storage is disabled the server terms gate will offer the form.
     }
     try {
-      sessionStorage.setItem(
-        'pb_pending_consent',
-        JSON.stringify({
-          terms_accepted_at: new Date().toISOString(),
-          marketing_opt_in: marketingOptIn,
-          created_at: Date.now(),
-        })
-      );
       const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'apple',
+        provider,
         options: {
           redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirectTo || '/dashboard')}`,
         },
       });
       if (error) throw error;
-    } catch (err: any) {
-      setError(err.message || 'Failed to sign in with Apple');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not start sign-up. Please try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -175,17 +128,19 @@ export default function SignupPage() {
       return;
     }
 
-    // AU-002: Phone number validation
-    if (mobile.trim() !== '') {
-      const phoneRegex = /^(\+?[0-9\sT\-\(\)]{7,20})$/;
-      if (!phoneRegex.test(mobile.trim())) {
-        setError('Please enter a valid phone number, e.g. +44 7700 900000');
-        setLoading(false);
-        return;
-      }
+    if (!firstName.trim() || !lastName.trim()) {
+      setError('Please enter your first and last names.');
+      setLoading(false);
+      return;
     }
 
-    if (!passwordValid) {
+    if (!validMobile(mobile)) {
+      setError('Please enter a valid mobile number, for example +44 7700 900000.');
+      setLoading(false);
+      return;
+    }
+
+    if (!validPassword(password)) {
       setError('Password must be at least 8 characters and include a letter and a number.');
       setLoading(false);
       return;
@@ -203,7 +158,7 @@ export default function SignupPage() {
 
     try {
       const { data, error } = await supabase.auth.signUp({
-        email,
+        email: email.trim(),
         password,
         options: {
           data: {
@@ -215,7 +170,7 @@ export default function SignupPage() {
             marketing_opt_in: marketingOptIn,
             notifications_opt_in: notificationsOptIn,
           },
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(signupPath(redirectTo))}`,
         },
       });
 
@@ -257,7 +212,8 @@ export default function SignupPage() {
         }).eq('id', data.user!.id);
 
         // Log signup attribution snapshot
-        const refCode = searchParams.get('ref') || localStorage.getItem('pb_ref');
+        let refCode = searchParams.get('ref');
+        try { refCode ||= localStorage.getItem('pb_ref'); } catch { /* optional attribution only */ }
         await supabase.from('signup_attribution').insert({
           user_id: data.user!.id,
           utm_source: utmData.utm_source || null,
@@ -283,7 +239,6 @@ export default function SignupPage() {
                   { event: 'dispute_reminder', email: false, telegram: false, whatsapp: false, push: false },
                   { event: 'money_recovered', email: false, telegram: false, whatsapp: false, push: false },
                   { event: 'price_increase', email: false, telegram: false, whatsapp: false, push: false },
-                  { event: 'budget_alert', email: false, telegram: false, whatsapp: false, push: false },
                   { event: 'deal_alert', email: false, telegram: false, whatsapp: false, push: false },
                   { event: 'targeted_deal', email: false, telegram: false, whatsapp: false, push: false },
                   { event: 'weekly_digest', email: false, telegram: false, whatsapp: false, push: false },
@@ -302,7 +257,7 @@ export default function SignupPage() {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ referralCode: refCode, userId: data.user.id, email }),
           }).catch(() => {});
-          localStorage.removeItem('pb_ref');
+          try { localStorage.removeItem('pb_ref'); } catch { /* storage unavailable */ }
         }
 
         // Auto-trial removed (CLAUDE.md: "we don't grant trials
@@ -334,23 +289,20 @@ export default function SignupPage() {
         capture('user_signup_submitted', { email, referral: refCode || undefined, ...utmUpdate });
 
         // Store awc for fallback pixel — fired on dashboard (confirmation page)
-        if (awinAwc) sessionStorage.setItem('awin_awc', awinAwc);
-        sessionStorage.setItem('awin_ref', `signup-${data.user!.id}`);
+        try {
+          if (awinAwc) sessionStorage.setItem('awin_awc', awinAwc);
+          sessionStorage.setItem('awin_ref', `signup-${data.user!.id}`);
+        } catch { /* optional attribution must not block onboarding */ }
 
-        // Fresh signups land on the onboarding wizard (Connect bank → Scan
-        // inbox → First win). Users who signed up via a ?redirect= param
-        // get sent to that target instead so deep-links still work.
-        const destination = redirectTo
-          ? `${redirectTo}${redirectTo.includes('?') ? '&' : '?'}signup=1`
-          : '/onboarding?signup=1';
-        router.push(destination);
+        // Preserve the original destination for deep links.
+        router.replace(signupPath(redirectTo));
         router.refresh();
       } else {
         capture('user_signup_verify', { email });
         router.push('/auth/signup?verify=true');
       }
-    } catch (err: any) {
-      setError(err.message || 'Failed to create account');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to create account');
     } finally {
       setLoading(false);
     }
@@ -361,11 +313,6 @@ export default function SignupPage() {
       <MarkNav />
       <main className="auth-shell">
         <div className="auth-wrap">
-          <Link href="/" className="auth-brand">
-            <span className="pay">Pay</span>
-            <span className="backer">backer</span>
-          </Link>
-
           <div className="auth-head">
             <h1>Create your account</h1>
             <p>Start getting your money back today.</p>
@@ -373,14 +320,13 @@ export default function SignupPage() {
 
           <div className="auth-card">
             {verifyMode ? (
-              <div className="auth-sent">
+              <div className="auth-sent" role="status">
                 <div className="icon">
                   <CheckCircle2 className="h-7 w-7" />
                 </div>
                 <h3>Check your email</h3>
                 <p>
-                  We sent a confirmation link to <strong>{email}</strong>. Click
-                  it to activate your account.
+                  Open the confirmation link{email && <> sent to <strong>{email}</strong></>} in this browser to activate your account.
                 </p>
                 <Link className="back" href="/auth/login">Back to sign in</Link>
               </div>
@@ -400,7 +346,10 @@ export default function SignupPage() {
                       aria-describedby={consentError ? 'terms-error' : undefined}
                       onChange={(e) => {
                         setTermsAccepted(e.target.checked);
-                        if (e.target.checked) setConsentError(false);
+                        if (e.target.checked && consentError) {
+                          setConsentError(false);
+                          setError('');
+                        }
                       }}
                     />
                     <span>
@@ -441,7 +390,8 @@ export default function SignupPage() {
                 {!hideGoogleAuth && (
                   <button
                     type="button"
-                    onClick={handleGoogleSignup}
+                    onClick={() => handleOAuth('google')}
+                    disabled={loading}
                     className="oauth-btn"
                   >
                     <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
@@ -456,7 +406,8 @@ export default function SignupPage() {
 
                 <button
                   type="button"
-                  onClick={handleAppleSignup}
+                  onClick={() => handleOAuth('apple')}
+                  disabled={loading}
                   className="oauth-btn"
                 >
                   <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
@@ -537,58 +488,9 @@ export default function SignupPage() {
                     </div>
                   </div>
 
-                  <div className="field">
-                    <label htmlFor="signup-password">Password</label>
-                    <div className="field-control">
-                      <Lock className="lead h-4 w-4" aria-hidden="true" />
-                      <input
-                        id="signup-password"
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={8}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="At least 8 characters"
-                        autoComplete="new-password"
-                        aria-describedby="password-requirements"
-                        className="has-reveal"
-                      />
-                      <button
-                        type="button"
-                        className="pw-reveal"
-                        onClick={() => setShowPassword((v) => !v)}
-                        aria-pressed={showPassword}
-                        aria-controls="signup-password"
-                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                        title={showPassword ? 'Hide password' : 'Show password'}
-                      >
-                        {showPassword ? (
-                          <EyeOff className="h-4 w-4" aria-hidden="true" />
-                        ) : (
-                          <Eye className="h-4 w-4" aria-hidden="true" />
-                        )}
-                      </button>
-                    </div>
-                    <ul
-                      id="password-requirements"
-                      className={`pw-checklist ${password.length === 0 ? 'is-idle' : ''}`}
-                      aria-live="polite"
-                    >
-                      {PW_RULES.map((rule) => {
-                        const ok = rule.test(password);
-                        return (
-                          <li key={rule.id} className={ok ? 'ok' : 'todo'}>
-                            <span className="pw-checklist__mark" aria-hidden="true">
-                              {ok ? '✓' : '○'}
-                            </span>
-                            {rule.label}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
+                  <PasswordField id="signup-password" kind="new" value={password} onChange={setPassword} />
 
-                  {error && <div className="form-error">{error}</div>}
+                  {error && <div className="form-error" role="alert">{error}</div>}
 
                   <button
                     type="submit"

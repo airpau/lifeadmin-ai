@@ -1,4 +1,6 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { trackerRow, validSubscriptionDetails } from '@/lib/subscriptions/tracker';
+import { nextBillingDate } from '@/lib/subscriptions/billing';
+import { after, NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { deriveRecurringGroup } from '@/lib/subscription-key';
 import { providerKey, researchCancellationForProvider } from '@/lib/cancellation-provider';
@@ -21,54 +23,39 @@ export async function GET() {
 
     if (error) throw error;
 
-    // Deduplicate on the server side as a safety net —
-    // prevents duplicate cron entries from leaking to the client.
-    // Key includes amount band so that two legitimately separate subscriptions
-    // to the same provider at different amounts are NOT collapsed (e.g. two
-    // council-tax DDs for different properties, two gym memberships, etc.).
-    const amountBand = (amount: number) => {
-      if (amount <= 0) return 0;
-      return Math.round(Math.log(Math.max(amount, 0.01)) / Math.log(1.1));
-    };
-    const seen = new Map<string, boolean>();
-    const deduped = (data || []).filter((sub: any) => {
-      const band = amountBand(Math.abs(parseFloat(String(sub.amount)) || 0));
-      const key = `${(sub.provider_name || '').toLowerCase().trim()}|${sub.billing_cycle}|${sub.status}|${band}`;
+    // A small difference in price can indicate a separate plan.
+    const seen = new Set<string>();
+    const deduped = (data || []).filter((sub) => {
+      const key = JSON.stringify([
+        sub.provider_name?.trim().toLowerCase(), sub.billing_cycle, Number(sub.amount),
+        sub.status, !!sub.archived_at, sub.detection_status === 'dismissed_by_system',
+      ]);
       if (seen.has(key)) return false;
-      seen.set(key, true);
+      seen.add(key);
       return true;
     });
 
-    // Auto-advance next_billing_date if in the past (only run on small batches to avoid timeout)
+    // Only advance expired dates. Guard the write against concurrent edits.
     const now = new Date();
-    const toAdvance = deduped.filter((sub: any) =>
-      sub.next_billing_date && sub.status === 'active' && new Date(sub.next_billing_date) < now
-    );
-
-    for (const sub of toAdvance) {
-      try {
-        const newDate = new Date(sub.next_billing_date);
-        let iterations = 0;
-        while (newDate < now && iterations < 24) {
-          if (sub.billing_cycle === 'monthly') newDate.setMonth(newDate.getMonth() + 1);
-          else if (sub.billing_cycle === 'quarterly') newDate.setMonth(newDate.getMonth() + 3);
-          else if (sub.billing_cycle === 'yearly') newDate.setFullYear(newDate.getFullYear() + 1);
-          else break;
-          iterations++;
-        }
-        sub.next_billing_date = newDate.toISOString().split('T')[0];
-        // Update in background — don't await so we don't block the response
-        Promise.resolve(
-          supabase.from('subscriptions')
-            .update({ next_billing_date: sub.next_billing_date })
-            .eq('id', sub.id)
-        )
-          .then(({ error }) => { if (error) console.error(`Failed to advance billing date for sub ${sub.id}:`, error.message); })
-          .catch((err: unknown) => console.error(`Failed to advance billing date for sub ${sub.id}:`, err));
-      } catch (advErr) {
-        console.error(`Error advancing billing date for sub ${sub.id}:`, advErr);
+    const advances = deduped.flatMap((sub) => {
+      const before = sub.next_billing_date;
+      if (!before || sub.status !== 'active' || sub.archived_at || sub.detection_status === 'dismissed_by_system') return [];
+      const next = nextBillingDate(before, sub.billing_cycle, now);
+      if (next === before) return [];
+      sub.next_billing_date = next;
+      return [{ id: sub.id, cycle: sub.billing_cycle, before, next }];
+    });
+    if (advances.length) after(async () => {
+      for (let i = 0; i < advances.length; i += 8) {
+        await Promise.all(advances.slice(i, i + 8).map(async ({ id, cycle, before, next }) => {
+          const { error } = await supabase.from('subscriptions')
+            .update({ next_billing_date: next })
+            .eq('id', id).eq('user_id', user.id).eq('status', 'active')
+            .eq('billing_cycle', cycle).eq('next_billing_date', before);
+          if (error) console.error('Failed to advance billing date:', error.message);
+        }));
       }
-    }
+    });
 
     // Batch-attach provider_cancellation_info so the client doesn't
     // have to issue an N+1 lookup per provider. One query for all
@@ -98,7 +85,7 @@ export async function GET() {
       const key = providerKey(sub.provider_name || '');
       const info = key ? infoByKey[key] || null : null;
       return {
-        ...sub,
+        ...trackerRow(sub),
         cancellation_info: info,
         has_cancellation_info: !!(info && (info.url || info.email || info.phone)),
       };
@@ -122,14 +109,16 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
 
-    if (!body.provider_name || body.amount === undefined || body.amount === null || !body.billing_cycle) {
+    if (!body || !validSubscriptionDetails(body)) {
       return NextResponse.json(
-        { error: 'Missing required fields: provider_name, amount, billing_cycle' },
+        { error: 'Enter a provider, a valid amount and a billing cycle' },
         { status: 400 }
       );
     }
 
-    // Canonical key so the row plays nicely with get_subscription_total and
+    body.provider_name = body.provider_name.trim();
+
+    // Canonical key for
     // the partial unique index on (user_id, recurring_group). See
     // 20260422020000.
     const recurringGroup = deriveRecurringGroup(body.provider_name);
@@ -152,7 +141,7 @@ export async function POST(request: NextRequest) {
       if (existing) {
         const patch: Record<string, unknown> = {
           updated_at: new Date().toISOString(),
-          amount: parseFloat(body.amount),
+          amount: Number(body.amount),
           billing_cycle: body.billing_cycle,
         };
         if (body.category)            patch.category = body.category;
@@ -172,7 +161,7 @@ export async function POST(request: NextRequest) {
           .single();
 
         if (updErr) throw updErr;
-        return NextResponse.json(updated, { status: 200 });
+        return NextResponse.json(trackerRow(updated), { status: 200 });
       }
     }
 
@@ -182,7 +171,7 @@ export async function POST(request: NextRequest) {
         user_id: user.id,
         provider_name: body.provider_name,
         category: body.category || null,
-        amount: parseFloat(body.amount),
+        amount: Number(body.amount),
         currency: 'GBP',
         billing_cycle: body.billing_cycle,
         next_billing_date: body.next_billing_date || null,
@@ -202,7 +191,7 @@ export async function POST(request: NextRequest) {
         alerts_enabled: body.alerts_enabled !== undefined ? body.alerts_enabled : true,
         alert_before_days: body.alert_before_days || 30,
         contract_end_source: body.contract_end_source || (body.contract_end_date ? 'manual' : null),
-        source: body.source || 'manual',
+        source: body.source === 'email' ? 'email' : 'manual',
         recurring_group: recurringGroup,
       })
       .select()
@@ -217,7 +206,7 @@ export async function POST(request: NextRequest) {
       console.error('[subscriptions] cancellation research failed:', err?.message || err);
     });
 
-    return NextResponse.json(data, { status: 201 });
+    return NextResponse.json(trackerRow(data), { status: 201 });
   } catch (error: any) {
     console.error('Error creating subscription:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });

@@ -719,3 +719,15 @@
   .m-blog-root .chk-cat,
   .m-blog-root .chk-btn { transition: none; }
 }
+
+.m-blog-root .chk-steps { scroll-margin-top: 104px; }
+.m-blog-root .chk-card { min-inline-size: 0; }
+.m-blog-root .chk-selection { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.m-blog-root .chk-selection h2 { margin: 0; }
+.m-blog-root .chk-selection button { cursor: pointer; color: var(--accent-mint-deep); font-size: 14px; font-weight: 600; text-decoration: underline; padding-block: 8px; flex-shrink: 0; }
+@media (max-width: 560px) {
+  .m-blog-root .chk-main { padding-top: 46px; }
+  .m-blog-root .chk-steps { gap: 4px; }
+  .m-blog-root .chk-step { flex: 1 1 0; flex-direction: column; white-space: normal; text-align: center; font-size: 12px; }
+  .m-blog-root .chk-step-rule { flex: 0 0 10px; }
+}

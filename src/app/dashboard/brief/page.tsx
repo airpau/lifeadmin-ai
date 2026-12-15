@@ -6,8 +6,9 @@
 // dashboard.
 
 import Link from 'next/link';
+import { mentionsRetiredFeature } from '@/lib/retired-features';
 import { useEffect, useState } from 'react';
-import { Loader2, Sunrise, Wallet, Scale, RefreshCw, Bell } from 'lucide-react';
+import { Loader2, Sunrise, FileText, Scale, RefreshCw, Bell } from 'lucide-react';
 
 interface Brief {
   brief_date: string;
@@ -36,7 +37,7 @@ function formatDate(iso: string) {
 }
 
 const QUICK_LINKS = [
-  { href: '/dashboard/money-hub', label: 'Money Hub', icon: Wallet },
+  { href: '/dashboard/documents', label: 'Documents', icon: FileText },
   { href: '/dashboard/disputes', label: 'Disputes', icon: Scale },
   { href: '/dashboard/subscriptions', label: 'Subscriptions', icon: RefreshCw },
   { href: '/dashboard/notifications', label: 'All notifications', icon: Bell },
@@ -46,14 +47,18 @@ export default function BriefPage() {
   const [brief, setBrief] = useState<Brief | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let alive = true;
     fetch('/api/brief/latest')
-      .then((r) => r.json())
-      .then((d) => {
-        if (alive) setBrief(d?.brief ?? null);
+      .then((r) => {
+        if (!r.ok) throw new Error('Brief unavailable');
+        return r.json();
       })
-      .catch(() => {})
+      .then((d) => {
+        if (alive && d?.brief?.body_markdown && !mentionsRetiredFeature(d.brief.body_markdown)) setBrief(d.brief);
+      })
+      .catch(() => { if (alive) setFailed(true); })
       .finally(() => {
         if (alive) setLoading(false);
       });
@@ -80,6 +85,10 @@ export default function BriefPage() {
         <div className="flex items-center gap-2 py-16 text-slate-400">
           <Loader2 className="h-5 w-5 animate-spin" /> Loading your brief…
         </div>
+      ) : failed ? (
+        <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          We couldn’t load your brief. <button className="font-semibold underline" onClick={() => location.reload()}>Try again</button>
+        </div>
       ) : brief ? (
         <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
           <div className="space-y-2 leading-relaxed text-slate-700">
@@ -96,8 +105,7 @@ export default function BriefPage() {
         <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
           <p className="font-medium text-slate-700">No brief yet</p>
           <p className="mt-1 text-sm text-slate-500">
-            Your daily brief is sent each morning and will appear here. Check back after your next
-            morning summary.
+            Your next morning summary will appear here. In the meantime, review your bills or disputes below.
           </p>
         </div>
       )}

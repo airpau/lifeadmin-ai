@@ -1,3 +1,4 @@
+import { documentAlertIds } from '@/lib/price-alerts/document-alerts';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 
@@ -137,7 +138,8 @@ export async function POST(request: NextRequest) {
     .catch(() => { /* non-fatal */ });
 
   // If this dispute originated from a price increase alert, update the alert status
-  if (body.alert_id) {
+  if (typeof body.alert_id === 'string' && body.alert_id &&
+      (await documentAlertIds(supabase, user.id, body.alert_id))?.includes(body.alert_id)) {
     await supabase
       .from('price_increase_alerts')
       .update({ status: 'in_progress' })

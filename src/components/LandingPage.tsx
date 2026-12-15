@@ -143,12 +143,12 @@ export default function LandingPage({ data }: { data: LandingPageData }) {
         </div>
       </section>
 
-      {/* Soft CTA strip — scan bank */}
+      {/* Free case checker */}
       <section className="section-light prose-section" style={{ paddingTop: 8, paddingBottom: 56 }}>
         <div className="wrap">
           <div className="soft-cta">
-            <p>Or scan your bank account to find more savings.</p>
-            <Link href="/auth/signup">Scan my bank free →</Link>
+            <p>Want to check your case before signing up?</p>
+            <Link href="/check">Check my case free →</Link>
           </div>
         </div>
       </section>

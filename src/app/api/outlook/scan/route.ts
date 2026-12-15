@@ -1,5 +1,5 @@
+import { toFindingRow } from '@/lib/email/scan-persistence';
 import { NextRequest, NextResponse } from 'next/server';
-import { toMoneyHubAlertRow } from '@/lib/email/scan-persistence';
 
 // Several mailboxes are scanned one after another, so allow the Pro
 // plan maximum. The loop stops starting new mailboxes at ~200s.
@@ -159,57 +159,13 @@ export async function POST(request: NextRequest) {
           ).then(({ error: e }) => { if (e) console.error('[outlook-scan] subscriptions insert error:', e.message); });
         }
 
-        // Populate Deals / Alerts
-        if (newAlerts.length > 0) {
-          // The column is `alert_type`, not `type`, and it is NOT NULL.
-          // Every insert on this path violated the constraint and was
-          // swallowed by the .then() below, so Money Hub alerts from
-          // Outlook and IMAP scans have never landed. Mapped through
-          // toMoneyHubAlertRow so the CHECK constraint is respected too.
-          const alertRows = newAlerts
-            .map((o: any) => toMoneyHubAlertRow(o, user.id))
-            .filter((r): r is Record<string, unknown> => r !== null);
-          if (alertRows.length > 0) {
-          await admin.from('money_hub_alerts').insert(alertRows)
-          .then(({ error: e }) => { if (e) console.error('[outlook-scan] money_hub_alerts insert error:', e.message); });
-          }
-        }
-
-        // The dashboard's "Email scanner" card reads from
-        // `email_scan_findings` (status in [new, reviewing]). Gmail
-        // writes there; Outlook previously did not, so Outlook scans
-        // produced findings the user never saw. Mirror Gmail's insert
-        // here — filtered to the CHECK-constraint type allowlist.
-        const FINDING_TYPES = new Set([
-          'subscription', 'bill', 'contract', 'dispute_response',
-          'cancellation_confirmation', 'price_increase', 'refund_opportunity',
-          'flight_delay', 'debt_dispute', 'tax_rebate', 'renewal',
-          'forgotten_subscription', 'upcoming_payment', 'deal_expiry',
-          'bank_gap',
-        ]);
-        const findings = newOpportunities.filter((o: any) => FINDING_TYPES.has(o.type));
+        const sessionId = `scan_${Date.now()}`;
+        const findings = newOpportunities
+          .map(o => toFindingRow(o, user.id, sessionId, 'outlook'))
+          .filter(row => row !== null);
         if (findings.length > 0) {
-          await admin.from('email_scan_findings').insert(
-            findings.map((o: any) => ({
-              user_id: user.id,
-              finding_type: o.type,
-              provider: o.provider || 'Unknown',
-              email_id: o.emailId || null,
-              title: o.title,
-              description: o.description || null,
-              amount: o.amount || o.paymentAmount || null,
-              due_date: o.nextPaymentDate || null,
-              contract_end_date: o.contractEndDate || null,
-              previous_amount: o.previousAmount || null,
-              price_change_date: o.priceChangeDate || null,
-              payment_frequency: o.paymentFrequency || null,
-              confidence: o.confidence || 70,
-              urgency: o.urgency || 'routine',
-              status: 'new',
-              source: 'outlook',
-              metadata: o,
-            }))
-          ).then(({ error: e }) => { if (e) console.error('[outlook-scan] email_scan_findings insert:', e.message); });
+          const { error } = await admin.from('email_scan_findings').insert(findings);
+          if (error) console.error('[outlook-scan] email_scan_findings insert:', error.message);
         }
       }
 

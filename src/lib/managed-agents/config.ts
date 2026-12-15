@@ -86,7 +86,7 @@ export const AGENTS: Record<string, AgentConfig> = {
     schedule: '0 */6 * * *',
     memoryKey: 'support-triager',
     taskPrompt:
-      `Run your scheduled support triage. Pull open tickets and Riley's last 6h of activity. Categorise tickets (bug/billing/banking/email-scan/dispute_help/account_access/data_concern/other), flag tickets without a Riley response after 30 minutes, identify clusters (≥3 tickets on same theme in 24h), and update task-queue.md with priorities (🔴/🟡/🟢). Ping Telegram immediately for any ticket containing GDPR/DPO/ICO/data-breach language (legal exposure) and for clusters affecting paying tiers.${TASK_FOOTER}`,
+      `Run your scheduled support triage. Pull open tickets and Riley's last 6h of activity. Categorise tickets (bug/billing/subscriptions/email-scan/dispute_help/account_access/data_concern/other), flag tickets without a Riley response after 30 minutes, identify clusters (≥3 tickets on same theme in 24h), and update task-queue.md with priorities (🔴/🟡/🟢). Ping Telegram immediately for any ticket containing GDPR/DPO/ICO/data-breach language (legal exposure) and for clusters affecting paying tiers.${TASK_FOOTER}`,
   },
   'email-marketer': {
     id: 'agent_011CZw4SqDibRow9aJsjF1Sx',
@@ -94,7 +94,7 @@ export const AGENTS: Record<string, AgentConfig> = {
     schedule: '0 8 * * *',
     memoryKey: 'email-marketer',
     taskPrompt:
-      `Run your scheduled email marketing review. Check Resend webhook engagement (open/click) for the last 24h, PostHog funnel (signup → bank-connect → first-letter), the renewal-reminder queue (30/14/7 days), and any new waitlist signups. Draft up to 3 lifecycle emails per session into the content_drafts (or email_drafts) staging table with status='pending' — DO NOT SEND. If unapproved drafts exceed 5, ping Telegram severity 'notice' once and stop drafting. Brand rules from paybacker_core/02-pricing.md and your role memory apply absolutely.${TASK_FOOTER}`,
+      `Run your scheduled email marketing review. Check Resend webhook engagement (open/click) for the last 24h, PostHog funnel (signup → first subscription → first letter), the renewal-reminder queue (30/14/7 days), and any new waitlist signups. Draft up to 3 lifecycle emails per session into the content_drafts (or email_drafts) staging table with status='pending' — DO NOT SEND. If unapproved drafts exceed 5, ping Telegram severity 'notice' once and stop drafting. Brand rules from paybacker_core/02-pricing.md and your role memory apply absolutely.${TASK_FOOTER}`,
   },
   'ux-auditor': {
     id: 'agent_011CZw4L9qCxfsFp4yWe3BfR',
@@ -102,7 +102,7 @@ export const AGENTS: Record<string, AgentConfig> = {
     schedule: '0 9 * * *',
     memoryKey: 'ux-auditor',
     taskPrompt:
-      `Run your scheduled UX audit. Pull last-24h support tickets categorised by support-triager, NPS responses with feedback, PostHog funnel drop-offs, Money Hub feature usage by Pro users, and onboarded_at population for new signups. Identify top 3 friction points ranked by user count, with hypothesis + proposed test/fix + confidence. Append a UX Audit section to handoff-notes.md and write to business_log. Ping Telegram for critical regressions (signup broken on mobile, conversion drop >30% week-on-week).${TASK_FOOTER}`,
+      `Run your scheduled UX audit. Pull last-24h support tickets categorised by support-triager, NPS responses with feedback, PostHog funnel drop-offs, subscription tracker usage by Pro users, and onboarded_at population for new signups. Identify top 3 friction points ranked by user count, with hypothesis + proposed test/fix + confidence. Append a UX Audit section to handoff-notes.md and write to business_log. Ping Telegram for critical regressions (signup broken on mobile, conversion drop >30% week-on-week).${TASK_FOOTER}`,
   },
   'feature-tester': {
     id: 'agent_011CZw4DpeNicjV7wWDLQ8Fz',
@@ -110,7 +110,7 @@ export const AGENTS: Record<string, AgentConfig> = {
     schedule: '0 10 * * *',
     memoryKey: 'feature-tester',
     taskPrompt:
-      `Run your scheduled feature test sweep. Verify the 7 critical flows (signup→onboarded_at, Yapily bank connect, Gmail/Outlook connect, complaint letter generation with UK legislation citations, Stripe upgrade path, renewal reminder dispatch, Watchdog dispute polling). Mark each ✅/⚠️/🔴 with evidence pointers (table+row id). For 🔴 entries write business_log severity warn (or critical if paying-tier flow). Compliance check: any complaint letter generated in the last 24h missing a UK legislation citation = critical ping.${TASK_FOOTER}`,
+      `Run your scheduled feature test sweep. Verify the 7 critical flows (signup→onboarded_at, manual subscription entry, Gmail/Outlook connect, complaint letter generation with UK legislation citations, Stripe upgrade path, renewal reminder dispatch, Watchdog dispute polling). Mark each ✅/⚠️/🔴 with evidence pointers (table+row id). For 🔴 entries write business_log severity warn (or critical if paying-tier flow). Compliance check: any complaint letter generated in the last 24h missing a UK legislation citation = critical ping.${TASK_FOOTER}`,
   },
   'finance-analyst': {
     // Registered on platform.claude.com 2026-04-25.

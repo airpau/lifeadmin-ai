@@ -1,7 +1,7 @@
 /**
  * WhatsApp notification preference helpers.
  *
- * The 17 user-facing WhatsApp alert keys (matching the toggles on the
+ * The user-facing WhatsApp alert keys (matching the toggles on the
  * /dashboard/profile?tab=notifications surface) map onto the underlying
  * `notification_preferences.event_type` rows. Calling sites use the
  * stable `WhatsAppAlertKey` strings so they don't need to know which
@@ -24,10 +24,7 @@ import type { NotificationEventType } from '@/lib/notifications/events';
 export type WhatsAppAlertKey =
   | 'whatsapp_price_increase'
   | 'whatsapp_renewal_reminder'
-  | 'whatsapp_unusual_charge'
   | 'whatsapp_trial_ending'
-  | 'whatsapp_budget_alert'
-  | 'whatsapp_savings_milestone'
   | 'whatsapp_better_deal'
   | 'whatsapp_weekly_recovery'
   | 'whatsapp_letter_ready'
@@ -35,19 +32,13 @@ export type WhatsAppAlertKey =
   | 'whatsapp_reconnect_required'
   | 'whatsapp_morning_summary'
   | 'whatsapp_dispute_reply'
-  | 'whatsapp_dispute_agent_action'
-  | 'whatsapp_payment_received'
-  | 'whatsapp_payment_outgoing'
-  | 'whatsapp_dd_warning';
+  | 'whatsapp_dispute_agent_action';
 
 /** Stable alert-key → underlying notification event_type mapping. */
 export const ALERT_KEY_TO_EVENT: Record<WhatsAppAlertKey, NotificationEventType> = {
   whatsapp_price_increase: 'price_increase',
   whatsapp_renewal_reminder: 'renewal_reminder',
-  whatsapp_unusual_charge: 'unusual_charge',
   whatsapp_trial_ending: 'trial_ending',
-  whatsapp_budget_alert: 'budget_alert',
-  whatsapp_savings_milestone: 'savings_milestone',
   whatsapp_better_deal: 'deal_alert',
   whatsapp_weekly_recovery: 'recovery_weekly',
   whatsapp_letter_ready: 'complaint_letter_ready',
@@ -56,9 +47,6 @@ export const ALERT_KEY_TO_EVENT: Record<WhatsAppAlertKey, NotificationEventType>
   whatsapp_morning_summary: 'morning_summary',
   whatsapp_dispute_reply: 'dispute_reply',
   whatsapp_dispute_agent_action: 'dispute_agent_action',
-  whatsapp_payment_received: 'payment_received',
-  whatsapp_payment_outgoing: 'payment_outgoing',
-  whatsapp_dd_warning: 'dd_warning',
 };
 
 export const ALL_WHATSAPP_ALERT_KEYS = Object.keys(ALERT_KEY_TO_EVENT) as WhatsAppAlertKey[];
@@ -101,7 +89,7 @@ export async function isAlertEnabled(
   alertKey: WhatsAppAlertKey,
 ): Promise<boolean> {
   const event = ALERT_KEY_TO_EVENT[alertKey];
-  if (!event) return true;
+  if (!event) return false;
   const { data } = await supabase
     .from('notification_preferences')
     .select('whatsapp')

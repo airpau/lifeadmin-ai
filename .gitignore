@@ -45,3 +45,7 @@ TASK2.md
 
 # scratch dir from a lint baseline comparison — delete when convenient
 src/__lintbase/
+
+# Playwright artefacts
+/test-results/
+/playwright-report/

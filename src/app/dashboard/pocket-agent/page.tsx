@@ -176,7 +176,7 @@ export default function PocketAgentPage() {
       {/* Alerts-paused banner. Bot's pause_alerts_until tool sets a
           date on telegram_alert_preferences.alerts_paused_until.
           While that date is in the future, proactive alerts (price
-          rises, contract renewals, budget overruns) are silenced.
+          rises, contract renewals, dispute updates) are silenced.
           Watchdog and dispute follow-ups still fire — only the
           proactive sweep is paused. */}
       {alertsPausedUntil && (
@@ -188,7 +188,7 @@ export default function PocketAgentPage() {
                 Proactive alerts paused until {new Date(alertsPausedUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
               </p>
               <p className="text-amber-800 text-xs mt-0.5">
-                Price rises, contract renewals and budget overruns won&apos;t fire.
+                Price rises, contract renewals and dispute updates won&apos;t fire.
                 Watchdog dispute replies and Riley support replies still come through.
               </p>
             </div>
@@ -283,7 +283,7 @@ export default function PocketAgentPage() {
             </div>
             <span className="text-sm font-medium text-slate-900">Proactive alerts</span>
             <span className="text-xs text-slate-600">
-              Bill increases, expiring contracts, budget overruns — sent to you before you notice.
+              Bill increases, expiring contracts, dispute updates — sent to you before you notice.
             </span>
           </div>
           <div className="flex flex-col items-start gap-2">
@@ -292,7 +292,7 @@ export default function PocketAgentPage() {
             </div>
             <span className="text-sm font-medium text-slate-900">Real-time queries</span>
             <span className="text-xs text-slate-600">
-              &ldquo;How much on food this month?&rdquo; — answers from your live bank data.
+              &ldquo;Which subscriptions renew next?&rdquo; — answers based on the bills you track.
             </span>
           </div>
           <div className="flex flex-col items-start gap-2">
@@ -310,7 +310,7 @@ export default function PocketAgentPage() {
       <div className="flex items-start gap-3 p-4 bg-white/30 border border-slate-200/30 rounded-xl">
         <Shield className="h-4 w-4 text-slate-500 flex-shrink-0 mt-0.5" />
         <p className="text-xs text-slate-500">
-          Pocket Agent can only access your Paybacker account — it cannot make payments or access your bank credentials. You can disconnect at any time. Reply <code className="bg-slate-100 px-1 py-0.5 rounded">STOP</code> on either channel to opt out.
+          Pocket Agent can only access your Paybacker account — it cannot make payments. You can disconnect at any time. Reply <code className="bg-slate-100 px-1 py-0.5 rounded">STOP</code> on either channel to opt out.
         </p>
       </div>
     </div>

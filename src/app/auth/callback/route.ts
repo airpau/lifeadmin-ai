@@ -1,30 +1,28 @@
 import { createClient } from '@/lib/supabase/server';
-import { NextResponse } from 'next/server';
-import { NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
+import { returnPath } from '../flow';
 
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
-  const next = searchParams.get('next') ?? '/dashboard';
+  const next = searchParams.get('next');
+  const recovering = next === '/auth/update-password';
+  const destination = returnPath(next) ?? '/dashboard';
 
-  if (code) {
-    const supabase = await createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    
-    if (!error) {
-      const forwardedHost = request.headers.get('x-forwarded-host');
-      const isLocalEnv = process.env.NODE_ENV === 'development';
-      
-      if (isLocalEnv) {
-        return NextResponse.redirect(`${origin}${next}`);
-      } else if (forwardedHost) {
-        return NextResponse.redirect(`https://${forwardedHost}${next}`);
-      } else {
-        return NextResponse.redirect(`${origin}${next}`);
+  if (code && !searchParams.has('error')) {
+    try {
+      const supabase = await createClient();
+      const { error } = await supabase.auth.exchangeCodeForSession(code);
+      if (!error) {
+        return NextResponse.redirect(new URL(recovering ? '/auth/update-password' : destination, origin));
       }
+    } catch {
+      // A network failure should offer a retry, just like an expired code.
     }
   }
 
-  // Return to origin on error
-  return NextResponse.redirect(`${origin}/auth/login?error=Could not authenticate user`);
+  const retry = new URL(recovering ? '/auth/reset-password' : '/auth/login', origin);
+  retry.searchParams.set('error', recovering ? 'recovery' : 'callback');
+  if (!recovering && destination !== '/dashboard') retry.searchParams.set('redirect', destination);
+  return NextResponse.redirect(retry);
 }

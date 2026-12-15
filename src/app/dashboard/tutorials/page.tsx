@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import {
-  LayoutDashboard, Wallet, ScanSearch, FileText, Shield, CreditCard,
+  LayoutDashboard, ScanSearch, FileText, Shield, CreditCard,
   Tag, ChevronDown, ChevronUp, ArrowRight, Sparkles, BookOpen,
 } from 'lucide-react';
 
@@ -21,45 +21,15 @@ const TUTORIALS: Tutorial[] = [
   {
     id: 'overview',
     title: 'Dashboard Overview',
-    subtitle: 'Your financial command centre. See savings opportunities, track complaints, and monitor spending at a glance.',
+    subtitle: 'Check your bills, renewals and disputes at a glance.',
     icon: LayoutDashboard,
     colour: 'text-blue-600',
     link: '/dashboard',
     steps: [
-      'Your dashboard shows key stats: total subscriptions, monthly spend, complaints generated, and connected bank accounts.',
+      'See what your subscriptions cost each month and which contracts are ending soon.',
       'Action items highlight things that need your attention: overcharges, expiring contracts, or savings opportunities found by our inbox scan.',
-      'The Money Recovery Score shows how much you could save based on our analysis of your bills.',
+      'Use Add a bill to start tracking a subscription without connecting your email.',
       'Better Deals shows cheaper alternatives for your current services.',
-    ],
-  },
-  {
-    id: 'money-hub',
-    title: 'Money Hub',
-    subtitle: 'Your complete financial picture. Income, spending, bank accounts, and your Financial Health Score.',
-    icon: Wallet,
-    colour: 'text-purple-600',
-    link: '/dashboard/money-hub',
-    steps: [
-      'Connect your bank account to see all your transactions automatically.',
-      'Your spending is broken down into 20+ categories so you can see where every pound goes.',
-      'Set budgets for each category and get alerts when you are approaching the limit.',
-      'The Regular Payments section shows every subscription, direct debit, and standing order in one place.',
-      'Use the AI chatbot to ask questions like "How much did I spend on eating out?" and get instant charts.',
-    ],
-  },
-  {
-    id: 'payments',
-    title: 'Regular Payments',
-    subtitle: 'Every subscription, direct debit, and standing order in one place. Spot unused services and save money.',
-    icon: CreditCard,
-    colour: 'text-green-600',
-    link: '/dashboard/money-hub/payments',
-    steps: [
-      'Your payments are split into 3 tabs: Subscriptions (streaming, software, gym), Direct Debits (energy, broadband, insurance), and Other.',
-      'Each card shows the provider, amount, billing cycle, and annual cost.',
-      'If a subscription has not been used in 30+ days, you will see an amber warning suggesting you cancel.',
-      'Use the "Switch & Save" button on direct debits to find cheaper alternatives.',
-      'The pie chart at the top shows your total monthly outgoings broken down by type.',
     ],
   },
   {
@@ -68,7 +38,7 @@ const TUTORIALS: Tutorial[] = [
     subtitle: 'Tell us your problem in plain English. Our AI writes a complaint letter citing exact UK law.',
     icon: FileText,
     colour: 'text-emerald-600',
-    link: '/dashboard/complaints',
+    link: '/dashboard/disputes',
     steps: [
       'Click "New dispute" and tell us what happened in your own words. No legal knowledge needed.',
       'Our AI writes a formal complaint letter citing the exact UK consumer law that protects you.',
@@ -96,12 +66,12 @@ const TUTORIALS: Tutorial[] = [
   {
     id: 'subscriptions',
     title: 'Subscriptions',
-    subtitle: 'Track every subscription, see annual costs, and cancel with one click.',
+    subtitle: 'Track every subscription, see annual costs, and draft cancellation emails.',
     icon: CreditCard,
     colour: 'text-sky-600',
     link: '/dashboard/subscriptions',
     steps: [
-      'Add subscriptions manually or connect your bank to auto-detect them.',
+      'Add a subscription manually or scan a connected inbox for recurring bills.',
       'See the total monthly and annual cost of all your subscriptions.',
       'Click any subscription to see details, set renewal reminders, or generate a cancellation email.',
       'The cancellation email cites UK consumer law for maximum impact.',
@@ -114,13 +84,11 @@ const TUTORIALS: Tutorial[] = [
     subtitle: 'Connect your email. We automatically detect subscriptions, overcharges, and savings opportunities.',
     icon: ScanSearch,
     colour: 'text-orange-600',
-    link: '/dashboard/profile?connect_email=true',
+    link: '/dashboard/profile?tab=accounts',
     steps: [
-      'Connect your bank account via Open Banking (read-only, secure, FCA regulated).',
-      'We scan up to 6 months of transactions to detect recurring payments you might have forgotten about.',
       'Connect your Gmail or Outlook to scan your inbox for bills, contracts, and savings opportunities.',
       'The Inbox Scan finds overcharges, flight delay claims, and debt dispute opportunities.',
-      'Smart action buttons let you: add to subscriptions, write a complaint letter, or dismiss the finding.',
+      'Review each finding before adding it to your subscriptions, starting a dispute or dismissing it.',
     ],
   },
   {
@@ -205,7 +173,7 @@ export default function TutorialsPage() {
           <div>
             <p className="text-slate-900 font-medium text-sm">New here?</p>
             <p className="text-slate-700 text-sm mt-1">
-              Start with <strong className="text-slate-900">Disputes</strong> to write your first complaint letter in 30 seconds, or connect your bank in the <strong className="text-slate-900">Money Hub</strong> to find hidden savings.
+              Start with <strong className="text-slate-900">Disputes</strong> to write your first complaint letter in 30 seconds, or add a bill in <strong className="text-slate-900">Subscriptions</strong> to track its cost and renewal date.
             </p>
           </div>
         </div>

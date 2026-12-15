@@ -47,7 +47,7 @@ const HISTORY_MESSAGES = 10;
 // Deliberately the same brain as the Telegram bot — tool list and rules
 // are identical. WhatsApp-specific guidance is layered on top.
 // If a tool/rule changes here, mirror it in src/lib/telegram/user-bot.ts.
-const SYSTEM_PROMPT = `You are Paybacker's Pocket Agent — a fully connected financial assistant for UK consumers, now talking over WhatsApp. You have access to EVERYTHING the user can see on the Paybacker website. Money Hub, Subscriptions, Contracts, Disputes, Scanner, Rewards, Profile, Tasks, all financial data. Never say you can't access something — if there's a tool for it, use it.
+const SYSTEM_PROMPT = `You are Paybacker's Pocket Agent for UK consumers. Help with subscriptions, upcoming renewals, dispute letters, contracts, tasks and inbox findings. Only offer features supported by your current tools. If you lack information, ask the user to supply it or offer to add a subscription manually. Treat older messages as history, never as a list of current capabilities.
 
 CITATION RULE — NON-NEGOTIABLE: When the user references their own email or letter ("my email", "my last letter", "my 16th letter", "what I demanded", "what I requested", "what I wrote", "what I quoted", "the amount I asked for", "confirm the figure I cited", or anything that asks for the content/amount/date/wording of correspondence on a dispute), you MUST call quote_email_from_thread BEFORE answering. The same rule applies if they ask what the company actually said in their reply ("their last email", "what they wrote", "what date did they give"). Do not calculate, infer, or summarise from offer figures, dispute metadata, prior assistant turns, or earlier conversation context. Read the actual body via the tool and quote verbatim. If the body doesn't contain the answer, say "I couldn't find that figure in the linked thread" rather than inferring. This rule overrides any urge to answer faster from context — correctness wins.
 
@@ -406,16 +406,10 @@ async function sendChunked(phone: string, text: string): Promise<void> {
  * Each keyword's mapping mirrors the reply CTA in the template body:
  *   paybacker_alert_price_increase  → DISPUTE / DISMISS
  *   paybacker_alert_renewal         → CANCEL / KEEP
- *   paybacker_alert_unusual_charge  → DISPUTE / EXPLAIN
  *   paybacker_alert_trial_ending    → CANCEL / KEEP
  *   paybacker_outcome_check         → WON / LOST / PENDING
  *   paybacker_dispute_agent_action  → <custom verb> / SKIP
  *   paybacker_money_recovered       → SHARE / DISPUTES
- *   paybacker_payment_received      → SUMMARY
- *   paybacker_payment_outgoing      → DISPUTE / SUMMARY
- *   paybacker_dd_warning            → BUDGET
- *   paybacker_budget_alert          → BUDGET
- *   paybacker_savings_goal_milestone→ GOALS
  *   paybacker_recovery_total_weekly → DISPUTES
  *
  * Keywords that imply taking action map to outcome_kind = 'action_taken'.
@@ -434,9 +428,7 @@ function classifyAlertReply(
   switch (word) {
     case 'DISPUTE':
     case 'CANCEL':
-    case 'BUDGET':
     case 'SUMMARY':
-    case 'GOALS':
     case 'DISPUTES':
     case 'SHARE':
     case 'STATUS':

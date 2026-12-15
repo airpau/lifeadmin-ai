@@ -1,9 +1,11 @@
 'use client';
 
-import { Fragment, type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
+import PageFinder from './PageFinder';
+import { adminPage, dashboardLocation, navigation } from './navigation';
 import NotificationBell from '@/components/NotificationBell';
 import { type PlanTier } from '@/lib/tier-rank';
 import { tierDisplayName } from '@/lib/tier-utils';
@@ -47,6 +49,7 @@ type IconName = keyof typeof I;
 function Icon({ n, ...p }: { n: IconName } & React.SVGProps<SVGSVGElement>) {
   return (
     <svg
+      aria-hidden="true"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -57,100 +60,6 @@ function Icon({ n, ...p }: { n: IconName } & React.SVGProps<SVGSVGElement>) {
       <path d={I[n]} />
     </svg>
   );
-}
-
-// ─── Nav structure ───────────────────────────────────────────────────────
-// Groups follow the Claude design handoff (Main / Save money / Account).
-// hrefs map to the existing app routes — we keep dashboard paths as they
-// are to avoid breaking bookmarks or auth redirects.
-type NavBadge = { t: string; c: 'new' | 'count' };
-type NavItem = {
-  key: string;
-  label: string;
-  icon: IconName;
-  href: string;
-  badge?: NavBadge;
-};
-
-const NAV: { group: string; items: NavItem[] }[] = [
-  {
-    group: 'Main',
-    items: [
-      { key: 'overview', label: 'Overview', icon: 'grid', href: '/dashboard' },
-      { key: 'money-hub', label: 'Money Hub', icon: 'wallet', href: '/dashboard/money-hub' },
-      { key: 'subscriptions', label: 'Subscriptions', icon: 'card', href: '/dashboard/subscriptions' },
-      { key: 'disputes', label: 'Disputes', icon: 'file', href: '/dashboard/disputes' },
-      { key: 'vault', label: 'Contract Vault', icon: 'calendar', href: '/dashboard/contract-vault' },
-      {
-        key: 'documents',
-        label: 'Documents',
-        icon: 'folder',
-        href: '/dashboard/documents',
-        badge: { t: 'New', c: 'new' },
-      },
-    ],
-  },
-  {
-    group: 'Save money',
-    items: [
-      { key: 'deals', label: 'Deals', icon: 'tag', href: '/dashboard/deals' },
-      { key: 'rewards', label: 'Rewards', icon: 'trophy', href: '/dashboard/rewards' },
-      {
-        key: 'pocket-agent',
-        label: 'Pocket Agent',
-        icon: 'chat',
-        href: '/dashboard/pocket-agent',
-        badge: { t: 'New', c: 'new' },
-      },
-      {
-        key: 'assistant',
-        label: 'Paybacker Assistant',
-        icon: 'plug',
-        href: '/dashboard/settings/mcp',
-      },
-    ],
-  },
-  {
-    group: 'Account',
-    items: [
-      { key: 'export', label: 'Export', icon: 'download', href: '/dashboard/export' },
-      // Shown to everyone, not just Household subscribers. The page has a
-      // proper "you're not on a Household plan" state that explains the
-      // product, so for a single-seat user this row is discovery rather
-      // than dead weight — and gating it would need the tier plumbed into
-      // this static NAV const.
-      { key: 'household', label: 'Household', icon: 'users', href: '/dashboard/settings/household' },
-      { key: 'profile', label: 'Profile', icon: 'user', href: '/dashboard/profile' },
-    ],
-  },
-];
-
-function getActiveKey(pathname: string): string {
-  if (pathname === '/dashboard') return 'overview';
-  if (pathname.startsWith('/dashboard/settings/mcp')) return 'assistant';
-  if (pathname.startsWith('/dashboard/settings/household')) return 'household';
-  if (pathname.startsWith('/dashboard/money-hub')) return 'money-hub';
-  if (pathname.startsWith('/dashboard/subscriptions')) return 'subscriptions';
-  if (pathname.startsWith('/dashboard/disputes')) return 'disputes';
-  if (pathname.startsWith('/dashboard/contract-vault')) return 'vault';
-  if (pathname.startsWith('/dashboard/documents')) return 'documents';
-  if (pathname.startsWith('/dashboard/deals')) return 'deals';
-  if (pathname.startsWith('/dashboard/rewards')) return 'rewards';
-  if (pathname.startsWith('/dashboard/pocket-agent')) return 'pocket-agent';
-  if (pathname.startsWith('/dashboard/export')) return 'export';
-  if (pathname.startsWith('/dashboard/profile')) return 'profile';
-  if (pathname.startsWith('/dashboard/admin')) return 'admin';
-  return '';
-}
-
-function deriveCrumb(pathname: string): string[] {
-  const key = getActiveKey(pathname);
-  if (key === 'admin') return ['Dashboard', 'Admin'];
-  for (const grp of NAV) {
-    const item = grp.items.find((i) => i.key === key);
-    if (item) return ['Dashboard', item.label];
-  }
-  return ['Dashboard', 'Overview'];
 }
 
 function initials(firstName: string | null, email: string | null): string {
@@ -186,7 +95,7 @@ export type UserSummary = {
 export type DashboardShellProps = {
   user: UserSummary;
   isAdmin: boolean;
-  onSignOut: () => void;
+  onSignOut: () => Promise<void>;
   /** Top banner slot (e.g. TrialBanner). Rendered above page content. */
   topBanner?: ReactNode;
   children: ReactNode;
@@ -200,81 +109,83 @@ export default function DashboardShell({
   children,
 }: DashboardShellProps) {
   const pathname = usePathname();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const activeKey = getActiveKey(pathname);
-  const crumb = deriveCrumb(pathname);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const { section, label } = dashboardLocation(pathname);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 980px)');
+    const closeDrawer = () => drawer.current?.close();
+    closeDrawer();
+    desktop.addEventListener('change', closeDrawer);
+    return () => desktop.removeEventListener('change', closeDrawer);
+  }, [pathname]);
 
   const sidebar = (
     <Sidebar
       user={user}
       isAdmin={isAdmin}
-      activeKey={activeKey}
+      activeHref={section}
       onSignOut={onSignOut}
-      onNavigate={() => setMobileOpen(false)}
+      onNavigate={() => drawer.current?.close()}
     />
   );
 
   return (
     <div className="shell-v2">
-      {/* Mobile header — only visible < 980px via CSS */}
-      <header className="shell-v2-mob-header">
-        <Link href="/dashboard" className="brand">
-          <Image src="/brand/paybacker-mark-transparent.png" alt="Paybacker" width={28} height={28} className="object-contain" />
-          <div className="brand-name">
-            Pay<span>backer</span>
-          </div>
-        </Link>
-        <div className="shell-v2-mob-actions">
-          {/* Tier pill on mobile — desktop has it inside the sidebar
-              card, but mobile hides the sidebar so users had no way
-              to see what plan they're on without opening the menu. */}
-          <span
-            className="shell-v2-mob-tier"
-            title="Tap menu to manage your plan"
-            data-tier={user.tier ?? 'free'}
-          >
-            {tierLabel(user.tier, user.isTrial, user.trialDaysLeft)}
-          </span>
-          <NotificationBell />
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Open menu"
-            onClick={() => setMobileOpen(true)}
-          >
-            <Icon n="menu" />
-          </button>
-        </div>
-      </header>
-
-      {/* Mobile drawer */}
-      {mobileOpen && (
-        <>
-          <div
-            className="shell-v2-drawer-backdrop"
-            onClick={() => setMobileOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="shell-v2-drawer" role="dialog" aria-label="Navigation">
-            <button
-              type="button"
-              className="icon-btn shell-v2-drawer-close"
-              aria-label="Close menu"
-              onClick={() => setMobileOpen(false)}
-            >
-              <Icon n="x" />
-            </button>
-            {sidebar}
-          </aside>
-        </>
-      )}
-
-      {/* Desktop shell */}
+      <a className="dash-skip" href="#dashboard-content">Skip to content</a>
+      <dialog
+        ref={drawer}
+        id="dashboard-menu"
+        className="shell-v2-drawer"
+        aria-label="Dashboard navigation"
+        onClick={event => {
+          if (event.target === event.currentTarget) drawer.current?.close();
+        }}
+      >
+        <button
+          type="button"
+          className="icon-btn shell-v2-drawer-close"
+          aria-label="Close menu"
+          onClick={() => drawer.current?.close()}
+        >
+          <Icon n="x" />
+        </button>
+        {sidebar}
+      </dialog>
       <div className="shell">
         {sidebar}
         <div className="main">
-          <Topbar crumb={crumb} />
-          <div className="main-inner">
+          <header className="topbar shell-v2-mob-header">
+            <Link href="/dashboard" className="brand" aria-label="Paybacker overview">
+              <Image src="/brand/paybacker-mark-transparent.png" alt="" width={28} height={28} />
+              <div className="brand-name">Pay<span>backer</span></div>
+            </Link>
+            <nav className="crumb" aria-label="Breadcrumb">
+              <Link href="/dashboard">Dashboard</Link>
+              {label !== 'Dashboard' && <><Icon n="chev" /><strong aria-current="page">{label}</strong></>}
+            </nav>
+            <Link
+              href="/dashboard/settings/billing"
+              className="shell-v2-mob-tier"
+              title="Manage your plan"
+              data-tier={user.tier}
+            >
+              {tierLabel(user.tier, user.isTrial, user.trialDaysLeft)}
+            </Link>
+            <PageFinder key={pathname} isAdmin={isAdmin} />
+            <NotificationBell />
+            <button
+              type="button"
+              className="icon-btn dash-menu-button"
+              aria-haspopup="dialog"
+              aria-controls="dashboard-menu"
+              aria-label="Open menu"
+              onClick={() => drawer.current?.showModal()}
+            >
+              <Icon n="menu" />
+            </button>
+          </header>
+          <div className="main-inner" id="dashboard-content" tabIndex={-1}>
             {topBanner}
             {children}
           </div>
@@ -288,22 +199,23 @@ export default function DashboardShell({
 function Sidebar({
   user,
   isAdmin,
-  activeKey,
+  activeHref,
   onSignOut,
   onNavigate,
 }: {
   user: UserSummary;
   isAdmin: boolean;
-  activeKey: string;
-  onSignOut: () => void;
+  activeHref?: string;
+  onSignOut: () => Promise<void>;
   onNavigate: () => void;
 }) {
+  const [signOut, setSignOut] = useState<'idle' | 'pending' | 'failed'>('idle');
   const showUpgrade = user.tier === 'free' && !user.isTrial;
 
   return (
-    <aside className="sidebar">
+    <nav className="sidebar" aria-label="Dashboard">
       <Link href="/dashboard" className="brand" onClick={onNavigate}>
-        <Image src="/brand/paybacker-mark-transparent.png" alt="Paybacker" width={28} height={28} className="object-contain" />
+        <Image src="/brand/paybacker-mark-transparent.png" alt="" width={28} height={28} className="object-contain" />
         <div className="brand-name">
           Pay<span>backer</span>
         </div>
@@ -324,21 +236,19 @@ function Sidebar({
         </div>
       </div>
 
-      {NAV.map((grp) => (
+      {navigation.map((grp) => (
         <Fragment key={grp.group}>
           <div className="nav-section-label">{grp.group}</div>
           {grp.items.map((it) => (
             <Link
-              key={it.key}
+              key={it.href}
               href={it.href}
               onClick={onNavigate}
-              className={`nav-item ${it.key === activeKey ? 'active' : ''}`}
+              aria-current={it.href === activeHref ? 'page' : undefined}
+              className={`nav-item ${it.href === activeHref ? 'active' : ''}`}
             >
               <Icon n={it.icon} className="n-icon" />
               <span>{it.label}</span>
-              {it.badge && (
-                <span className={`n-badge ${it.badge.c}`}>{it.badge.t}</span>
-              )}
             </Link>
           ))}
         </Fragment>
@@ -348,9 +258,10 @@ function Sidebar({
         <>
           <div className="nav-section-label">Admin</div>
           <Link
-            href="/dashboard/admin"
+            href={adminPage.href}
+            aria-current={activeHref === adminPage.href ? 'page' : undefined}
             onClick={onNavigate}
-            className={`nav-item ${activeKey === 'admin' ? 'active' : ''}`}
+            className={`nav-item ${activeHref === adminPage.href ? 'active' : ''}`}
           >
             <Icon n="shield" className="n-icon" />
             <span>Admin</span>
@@ -361,8 +272,8 @@ function Sidebar({
       <div className="sidebar-footer">
         {showUpgrade && (
           <div className="upgrade-card">
-            <h5>Unlock the full sweep</h5>
-            <p>Unlimited letters, Pocket Agent, Money Hub deal alerts.</p>
+            <h5>Get more from Paybacker</h5>
+            <p>Write more dispute letters and get renewal reminders.</p>
             <Link className="btn" href="/pricing" onClick={onNavigate}>
               Upgrade →
             </Link>
@@ -370,41 +281,32 @@ function Sidebar({
         )}
         <button
           type="button"
-          onClick={onSignOut}
+          className="nav-item shell-v2-signout"
+          onClick={() => {
+            onNavigate();
+            window.dispatchEvent(new Event('paybacker:open_chat'));
+          }}
+        >
+          <Icon n="chat" className="n-icon" />
+          <span>Chat with support</span>
+        </button>
+        <button
+          type="button"
+          disabled={signOut === 'pending'}
+          onClick={async () => {
+            setSignOut('pending');
+            try { await onSignOut(); }
+            catch { setSignOut('failed'); }
+          }}
           className="nav-item shell-v2-signout"
         >
           <Icon n="logout" className="n-icon" />
-          <span>Sign out</span>
+          <span>{signOut === 'pending' ? 'Signing out…' : 'Sign out'}</span>
         </button>
+        {signOut === 'failed' && (
+          <p role="alert" className="px-2 py-1 text-sm text-red-700">You’re still signed in. Please try again.</p>
+        )}
       </div>
-    </aside>
-  );
-}
-
-// ─── Topbar ──────────────────────────────────────────────────────────────
-function Topbar({ crumb }: { crumb: string[] }) {
-  return (
-    <div className="topbar">
-      <div className="crumb">
-        {crumb.map((c, i) => (
-          <Fragment key={i}>
-            {i > 0 && <Icon n="chev" />}
-            {i === crumb.length - 1 ? <strong>{c}</strong> : <span>{c}</span>}
-          </Fragment>
-        ))}
-      </div>
-      <div className="searchbar" aria-hidden="true">
-        <Icon n="search" />
-        <span className="searchbar-placeholder">
-          Search subscriptions, disputes, deals…
-        </span>
-        <kbd>⌘K</kbd>
-      </div>
-      <div className="topbar-actions">
-        <div className="shell-v2-bell-slot">
-          <NotificationBell />
-        </div>
-      </div>
-    </div>
+    </nav>
   );
 }

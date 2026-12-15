@@ -35,6 +35,7 @@ export async function GET(req: NextRequest) {
       'id, finding_type, provider, title, description, amount, due_date, contract_end_date, previous_amount, price_change_date, payment_frequency, confidence, urgency, status, source, created_at',
     )
     .eq('user_id', auth.userId)
+    .neq('finding_type', 'bank_gap')
     .order('created_at', { ascending: false })
     .limit(limit);
   if (type) q = q.eq('finding_type', type);

@@ -13,7 +13,7 @@
  *    `src/lib/check/preview-letter.ts`. There is no per-request AI spend
  *    to abuse and no generative step that could hallucinate a statute.
  *  - IP rate limited to 8 requests per minute via the existing
- *    `checkIpRateLimit` sliding window, which hashes the IP before
+ *    `checkIpRateLimit` fixed window, which hashes the IP before
  *    storing it.
  *  - Request body capped at 8 KB, description capped at 1200 characters,
  *    every other field individually capped and validated against the
@@ -22,6 +22,7 @@
  *    anonymous PostHog event carrying the category and the score band.
  */
 
+import { checkAmount, isIncidentDate } from '@/lib/check/validation';
 import { NextRequest, NextResponse } from 'next/server';
 import { checkIpRateLimit, getClientIp } from '@/lib/rate-limit';
 import { getCheckCategory, CONTACT_STAGES, type ContactStage } from '@/lib/check/categories';
@@ -69,13 +70,14 @@ export async function POST(request: NextRequest) {
   } catch {
     return bad('Could not read the request.');
   }
-  if (raw.length > MAX_BODY_BYTES) {
+  if (Buffer.byteLength(raw, 'utf8') > MAX_BODY_BYTES) {
     return bad('That is more detail than this free check accepts. Please shorten your description.', 413);
   }
 
   let body: Record<string, unknown>;
   try {
-    body = JSON.parse(raw || '{}') as Record<string, unknown>;
+    body = JSON.parse(raw || '{}');
+    if (!body || Array.isArray(body) || typeof body !== 'object') return bad('Expected a case description.');
   } catch {
     return bad('Could not read the request.');
   }
@@ -102,25 +104,17 @@ export async function POST(request: NextRequest) {
     240,
   );
 
-  let amountGbp: number | null = null;
-  const rawAmount = body.amountGbp;
-  if (typeof rawAmount === 'number' || (typeof rawAmount === 'string' && rawAmount.trim() !== '')) {
-    const parsed = Number(String(rawAmount).replace(/[£,\s]/g, ''));
-    if (Number.isFinite(parsed) && parsed > 0 && parsed < 1_000_000) amountGbp = parsed;
+  const amountGbp = checkAmount(body.amountGbp);
+  if (amountGbp === 'invalid') return bad('Enter a positive amount under £1 million, for example £24.50.');
+
+  const incidentDate = body.incidentDate ?? '';
+  if (typeof incidentDate !== 'string' || (incidentDate && !isIncidentDate(incidentDate))) {
+    return bad('Enter a valid date no later than today.');
   }
 
-  let incidentDate = '';
-  if (typeof body.incidentDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.incidentDate)) {
-    const d = new Date(body.incidentDate);
-    if (!Number.isNaN(d.getTime())) incidentDate = body.incidentDate;
-  }
-
-  const validEvidence = new Set(category.evidence.map((e) => e.id));
-  const evidenceIds = Array.isArray(body.evidenceIds)
-    ? (body.evidenceIds as unknown[])
-        .filter((x): x is string => typeof x === 'string' && validEvidence.has(x))
-        .slice(0, 10)
-    : [];
+  // Count each selected evidence type once, even for repeated form values.
+  const selected = new Set(Array.isArray(body.evidenceIds) ? body.evidenceIds : []);
+  const evidenceIds = category.evidence.map(item => item.id).filter(id => selected.has(id));
 
   const contactStage: ContactStage =
     typeof body.contactStage === 'string' && VALID_STAGES.has(body.contactStage)

@@ -27,7 +27,7 @@ export default function AccountDeletionPage() {
       category="Legal"
       title="Account & Data Deletion"
       dek="How to delete your Paybacker account and the personal data linked to it."
-      dateLabel="Last updated April 2026"
+      dateLabel="Last updated December 2026"
       toc={TOC}
       aside={{
         eyebrow: "Need help?",
@@ -102,17 +102,15 @@ export default function AccountDeletionPage() {
       <div className="callout">
         <div className="label">Connected services</div>
         <p style={{ margin: 0 }}>
-          All Open Banking consents (Yapily) are revoked, and all Gmail/Outlook
-          OAuth tokens are revoked and erased. Once deleted, Paybacker can no
-          longer access your bank or your inbox.
+          Access to connected inboxes ends. Paybacker removes the saved credentials
+          for those services.
         </p>
       </div>
       <div className="callout">
         <div className="label">Account contents</div>
         <p style={{ margin: 0 }}>
           Your subscriptions, contracts, complaint letters and dispute threads,
-          tasks, budgets, savings goals, scanned email opportunities, transaction
-          history, AI chatbot conversations, and any uploaded documents.
+          tasks, scanned email opportunities, earlier financial records, AI chatbot conversations, and any uploaded documents.
         </p>
       </div>
 

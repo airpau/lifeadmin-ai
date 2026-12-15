@@ -19,7 +19,7 @@
  *   (2) Plain auto-linked URL — "See the breakdown at
  *       paybacker.co.uk/dashboard/X." WhatsApp auto-linkifies plain
  *       URLs on every device. Used for money-recovered, savings-
- *       milestone, budget-alert, recovery-weekly, dispute-created.
+ *       recovery-weekly, dispute-created.
  *   (3) Self-contained statement — no CTA at all. Used for welcome
  *       and opted-out where there is nothing for the user to do.
  *
@@ -31,14 +31,11 @@
  * Templates needing resubmission after this update (2026-05-28):
  *   - paybacker_alert_price_increase  (reply-keyword body)
  *   - paybacker_alert_renewal         (reply-keyword body)
- *   - paybacker_alert_unusual_charge  (reply-keyword body)
  *   - paybacker_alert_trial_ending    (reply-keyword body)
  *   - paybacker_dispute_created       (plain URL body)
  *   - paybacker_money_recovered       (plain URL body)
  *   - paybacker_outcome_check         (reply-keyword body — also added
  *                                      PARTIAL + REJECTED buttons)
- *   - paybacker_savings_goal_milestone (plain URL body)
- *   - paybacker_budget_alert          (plain URL body)
  *   - paybacker_recovery_total_weekly (plain URL body)
  *   - paybacker_dispute_agent_action  (reply-keyword body — callers now
  *                                      pass a single-word reply keyword
@@ -64,7 +61,7 @@
  * Meta rejects templates with variables at EITHER start OR end. Always
  * wrap variables with static text on BOTH sides. The 2026-04-27 fix only
  * caught the trailing-variable case. On 2026-04-29 Meta re-rejected
- * `paybacker_alert_price_increase` and `paybacker_alert_unusual_charge`
+ * `paybacker_alert_price_increase`
  * (subCode 2388299, "Variables can't be at the start or end of the
  * template.") because their bodies opened with `{{1}}`. Both are now
  * prefixed with short static lead-ins ("Heads up —" / "Spotted something —")
@@ -90,13 +87,10 @@
  *   - paybacker_welcome
  *   - paybacker_alert_price_increase
  *   - paybacker_alert_renewal
- *   - paybacker_alert_unusual_charge
  *   - paybacker_alert_trial_ending
  *   - paybacker_money_recovered
  *   - paybacker_outcome_check
  *   - paybacker_morning_summary
- *   - paybacker_savings_goal_milestone
- *   - paybacker_budget_alert
  *   - paybacker_recovery_total_weekly
  *
  * Already-approved (do NOT resubmit — these are live):
@@ -278,17 +272,6 @@ export const TEMPLATES = {
       { id: 'renewal_alternatives', title: 'Find alternatives' },
     ] as const,
   },
-  /** Bank scanner spots a charge >20% above the merchant's rolling avg */
-  paybacker_alert_unusual_charge: {
-    // 2026-05-28 BODY UPDATE — dead "Tap to dispute." replaced with reply
-    // keyword. Founder resubmits via /dashboard/admin/whatsapp.
-    sid: 'HX0095214585f5c1691621a8929c78ee34',
-    category: 'UTILITY',
-    vars: ['merchant', 'current_amount', 'average_amount', 'percent_higher'] as const,
-    description: 'Bill anomaly detected',
-    proOnly: true,
-    body: 'Spotted something — {{1}} just charged £{{2}} vs your usual £{{3}} — that is {{4}}% higher. Reply DISPUTE to draft a complaint letter.',
-  },
   /** Free trial → first auto-charge ≤3 days away */
   paybacker_alert_trial_ending: {
     // 2026-05-28 BODY UPDATE — dead "Tap to cancel" replaced with reply
@@ -325,7 +308,7 @@ export const TEMPLATES = {
     proOnly: true,
     body: 'Your complaint letter to {{1}} is ready: {{2}} — review, sign and send when you are happy.',
   },
-  /** Bank sync detects a refund hitting a Paybacker-tracked dispute */
+  /** Refund confirmed on a tracked dispute */
   paybacker_money_recovered: {
     // 2026-05-28 BODY UPDATE — dead "Tap to see the breakdown." replaced
     // with a plain URL WhatsApp auto-links on every device.
@@ -430,35 +413,13 @@ export const TEMPLATES = {
     // the daily whatsapp-template-status cron — the live SID is never paused.
     body: 'Morning {{1}}. {{2}} Tip of the day: {{3}} See your full brief at paybacker.co.uk/brief',
   },
-  /** Savings goal milestone (25/50/75/100% bands) */
-  paybacker_savings_goal_milestone: {
-    // 2026-05-28 BODY UPDATE — dead "Tap to see your progress." replaced
-    // with a plain auto-linked URL.
-    sid: 'HXda7011f7cc3ef0160699499540450ded',
-    category: 'UTILITY',
-    vars: ['goal_name', 'percent', 'amount_saved', 'target_amount'] as const,
-    description: 'Savings goal milestone hit',
-    proOnly: true,
-    body: 'Goal "{{1}}" just hit {{2}}% — £{{3}} saved of £{{4}}. See your progress at paybacker.co.uk/dashboard/money-hub.',
-  },
-  /** Budget approaching/over limit per category */
-  paybacker_budget_alert: {
-    // 2026-05-28 BODY UPDATE — dead "Tap to review what is driving it."
-    // replaced with a plain auto-linked URL.
-    sid: 'HX8827f520771ace00a8c3e098403f3541',
-    category: 'UTILITY',
-    vars: ['category', 'percent_used', 'amount_left', 'end_date'] as const,
-    description: 'Budget threshold reached',
-    proOnly: true,
-    body: 'Your {{1}} budget is at {{2}}% — £{{3}} left until {{4}}. See what is driving it at paybacker.co.uk/dashboard/money-hub.',
-  },
-  /** Bank/email connection token expired — needs user action */
+  /** Email connection token expired — needs user action */
   paybacker_reconnect_required: {
     // Resubmitted 2026-04-27 — first version ended with `{{2}}` URL. APPROVED — do not change.
     sid: 'HXaf764eed43ddd1147c48bf3fc855e0d8',
     category: 'UTILITY',
     vars: ['provider', 'reconnect_url'] as const,
-    description: 'OAuth/banking token expired',
+    description: 'Mailbox token expired',
     proOnly: true,
     body: 'Your {{1}} connection has expired. Reconnect here: {{2}} — alerts pause until you do.',
   },
@@ -561,49 +522,6 @@ export const TEMPLATES = {
     description: 'WhatsApp opt-out confirmation',
     proOnly: false,
     body: "You've been unsubscribed from Paybacker alerts. Reply SUBSCRIBE to re-enable them at any time.",
-  },
-  /** Salary / refund / transfer-in landed in a connected account.
-   *  Submitted 2026-05-28 via Twilio Content API. */
-  paybacker_payment_received: {
-    sid: 'HX1e88747e0534793b465831884c4be48c',
-    category: 'UTILITY',
-    vars: ['first_name', 'sender_name', 'amount', 'new_balance'] as const,
-    description: 'Payment received — credit landed in a connected account',
-    proOnly: true,
-    body:
-      '💰 Payment received, {{1}}!\n\n' +
-      '{{2}} has just landed in your account:\n' +
-      'Amount: {{3}}\n' +
-      'Balance now: {{4}}\n\n' +
-      'Your Pocket Agent is watching your money.',
-  },
-  /** Large outgoing payment cleared — heads-up after a £-significant debit.
-   *  Submitted 2026-05-28 via Twilio Content API. */
-  paybacker_payment_outgoing: {
-    sid: 'HX383651eaf4afed406ede1531e27a7a28',
-    category: 'UTILITY',
-    vars: ['first_name', 'amount', 'merchant', 'category', 'monthly_total'] as const,
-    description: 'Large outgoing payment cleared (above user threshold)',
-    proOnly: true,
-    body:
-      '💳 Payment sent, {{1}}.\n\n' +
-      '£{{2}} just left your account to {{3}}.\n' +
-      'Your {{4}} spend this month: £{{5}}\n\n' +
-      'Reply DISPUTE if this doesn\'t look right.',
-  },
-  /** Direct debit due in the next 24-72h — pre-debit warning.
-   *  Submitted 2026-05-28 via Twilio Content API. */
-  paybacker_dd_warning: {
-    sid: 'HXc24454f878442972207c5349fe172509',
-    category: 'UTILITY',
-    vars: ['first_name', 'provider', 'amount', 'date', 'balance'] as const,
-    description: 'Upcoming direct debit warning',
-    proOnly: true,
-    body:
-      '⚠️ Direct debit due soon, {{1}}.\n\n' +
-      '{{2}} will take {{3}} from your account on {{4}}.\n' +
-      'Current balance: {{5}}\n\n' +
-      'Reply CANCEL to start a cancellation, or QUERY to raise a question.',
   },
   /** Switchcraft-style cheaper-deal nudge (MARKETING — needs separate opt-in) */
   paybacker_better_deal_found: {

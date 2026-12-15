@@ -43,7 +43,7 @@ export default function PrivacyPolicyPage() {
       category="Legal"
       title="Privacy Policy"
       dek="How Paybacker LTD collects, uses and protects your personal data under the UK GDPR."
-      dateLabel="Last updated October 2026"
+      dateLabel="Last updated December 2026"
       toc={TOC}
       aside={{
         eyebrow: "Questions?",
@@ -83,11 +83,11 @@ export default function PrivacyPolicyPage() {
         </p>
       </div>
       <div className="callout">
-        <div className="label">Banking data (with your consent)</div>
+        <div className="label">Previously imported financial records</div>
         <p style={{ margin: 0 }}>
-          Read-only access to your bank transactions via Open Banking (powered by
-          Yapily, FCA-regulated) to identify recurring payments and spending
-          patterns. We can never move your money or make payments on your behalf.
+          Your account may contain historical records from services that are no
+          longer available. You can request a copy or ask for deletion using the
+          contact details below.
         </p>
       </div>
 
@@ -145,7 +145,7 @@ export default function PrivacyPolicyPage() {
         <li>Provide customer support and respond to your enquiries.</li>
       </ul>
       <p>
-        Our legal basis for processing is your consent (for email and banking
+        Our legal basis for processing is your consent (for email
         data) and legitimate interest (for account management and service
         delivery).
       </p>
@@ -171,10 +171,6 @@ export default function PrivacyPolicyPage() {
         <li>
           <strong>Stripe</strong> — payment processing (we never see or store
           your full card details).
-        </li>
-        <li>
-          <strong>Yapily</strong> — Open Banking data access (read-only bank
-          transactions).
         </li>
         <li>
           <strong>Resend</strong> — transactional email delivery.

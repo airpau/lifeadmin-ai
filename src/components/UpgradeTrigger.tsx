@@ -1,18 +1,15 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { X, Sparkles, TrendingUp, Mail, CreditCard, ArrowRight } from 'lucide-react';
+import { X, Sparkles, TrendingUp, Mail, ArrowRight } from 'lucide-react';
 import { capture } from '@/lib/posthog';
 import { isPaidTier } from '@/lib/tier-rank';
 
-type TriggerType = 'bank_scan' | 'letter_limit' | 'email_scan' | 'price_increase';
+type TriggerType = 'letter_limit' | 'email_scan' | 'price_increase';
 
 interface UpgradeTriggerProps {
   type: TriggerType;
-  // bank_scan
-  subscriptionCount?: number;
-  monthlyCost?: number;
   // letter_limit
   lettersUsed?: number;
   lettersLimit?: number | null;
@@ -37,15 +34,18 @@ function getDismissed(): Record<string, boolean> {
 }
 
 function markDismissed(type: string) {
-  const current = getDismissed();
-  current[type] = true;
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...getDismissed(), [type]: true }));
+  } catch { /* private browsing still permits local dismissal */ }
+}
+
+function subscribe(refresh: () => void) {
+  window.addEventListener('storage', refresh);
+  return () => window.removeEventListener('storage', refresh);
 }
 
 export default function UpgradeTrigger({
   type,
-  subscriptionCount = 0,
-  monthlyCost = 0,
   lettersUsed = 0,
   lettersLimit = null,
   opportunitiesFound = 0,
@@ -54,14 +54,9 @@ export default function UpgradeTrigger({
   userTier = 'free',
   className = '',
 }: UpgradeTriggerProps) {
-  const [dismissed, setDismissed] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const [dismissedType, setDismissedType] = useState<TriggerType | null>(null);
+  const stored = useSyncExternalStore(subscribe, () => !!getDismissed()?.[type], () => true);
   const viewedFired = useRef(false);
-
-  useEffect(() => {
-    setMounted(true);
-    setDismissed(!!getDismissed()[type]);
-  }, [type]);
 
   // Never show to paid users (or while tier is still loading).
   // isPaidTier, not a hardcoded essential/pro list — Household is a paid
@@ -69,12 +64,11 @@ export default function UpgradeTrigger({
   // Guard: only show when there's something meaningful to say.
   const hidden =
     !userTier || isPaidTier(userTier) ||
-    (type === 'bank_scan' && subscriptionCount === 0) ||
     (type === 'letter_limit' && lettersLimit !== null && (lettersLimit - lettersUsed) > 1) ||
     (type === 'email_scan' && opportunitiesFound === 0) ||
     (type === 'price_increase' && priceIncreaseCount === 0);
 
-  const visible = mounted && !dismissed && !hidden;
+  const visible = !stored && dismissedType !== type && !hidden;
 
   // Funnel impression — once per mount, only when the trigger actually
   // renders. Completes the funnel alongside the existing dismiss/cta events.
@@ -89,7 +83,7 @@ export default function UpgradeTrigger({
 
   const handleDismiss = () => {
     markDismissed(type);
-    setDismissed(true);
+    setDismissedType(type);
     capture('upgrade_trigger_dismissed', { trigger_type: type });
   };
 
@@ -109,16 +103,6 @@ export default function UpgradeTrigger({
   };
 
   const configs: Record<TriggerType, ConfigEntry> = {
-    bank_scan: {
-      icon: <CreditCard className="h-5 w-5 text-emerald-400" />,
-      gradient: 'from-emerald-500/10 to-emerald-600/5',
-      border: 'border-emerald-500/20',
-      iconBg: 'bg-emerald-500/10',
-      title: `We found ${subscriptionCount} subscription${subscriptionCount !== 1 ? 's' : ''} totalling £${monthlyCost.toFixed(0)}/month`,
-      body: 'Upgrade to Essential to track these daily, get renewal reminders, and get alerted to price increases.',
-      cta: 'Track daily — from £4.99/mo',
-      ctaClass: 'bg-emerald-500 hover:bg-emerald-600 text-slate-900',
-    },
     letter_limit: {
       icon: <Sparkles className="h-5 w-5 text-amber-400" />,
       gradient: 'from-amber-500/10 to-amber-600/5',

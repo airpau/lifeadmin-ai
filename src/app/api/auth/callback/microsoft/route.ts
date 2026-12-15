@@ -3,34 +3,20 @@ import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { exchangeMicrosoftCode } from '@/lib/outlook';
 import { verifyOAuthState, readOAuthNonceCookie, clearOAuthNonceCookie } from '@/lib/oauth-state';
-import { encryptToken } from '@/lib/email/token-crypto';
-import { PROVIDER_TYPE_ALIASES } from '@/lib/email/oauth-connections';
+import { saveMailbox } from '../save-mailbox';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const state = searchParams.get('state');
   const error = searchParams.get('error');
-  const errorDesc = searchParams.get('error_description');
 
-  const baseUrl = 'https://paybacker.co.uk';
-  const returnPath = '/dashboard/profile';
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://paybacker.co.uk';
+  let returnPath = '/dashboard/profile';
 
   // Every response from here on clears the one-time nonce cookie.
   const redirect = (to: string) => clearOAuthNonceCookie(NextResponse.redirect(to), 'outlook');
 
-  if (error) {
-    console.error('[outlook-callback] OAuth error:', error, errorDesc);
-    return redirect(
-      `${baseUrl}${returnPath}?error=${encodeURIComponent('Microsoft: ' + (errorDesc || error))}`
-    );
-  }
-
-  if (!code) {
-    return redirect(`${baseUrl}${returnPath}?error=${encodeURIComponent('No authorization code received from Microsoft')}`);
-  }
-
-  // Verify user is logged in
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) {
@@ -51,22 +37,18 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // Step 1: Exchange code for tokens
+  if (check.onboarding) returnPath = '/onboarding';
+  const failed = () => redirect(`${baseUrl}${returnPath}?error=outlook_auth_failed`);
+  if (error === 'access_denied') return redirect(`${baseUrl}${returnPath}?error=access_denied`);
+  if (error || !code) return failed();
+
   let tokens;
   try {
     tokens = await exchangeMicrosoftCode(code);
-  } catch (err: any) {
-    console.error('[outlook-callback] Token exchange failed:', err.message);
-    return redirect(
-      `${baseUrl}${returnPath}?error=${encodeURIComponent('Token exchange failed: ' + err.message)}`
-    );
+  } catch {
+    return failed();
   }
-
-  if (!tokens.email) {
-    return redirect(
-      `${baseUrl}${returnPath}?error=${encodeURIComponent('Could not get email address from Microsoft account')}`
-    );
-  }
+  if (!tokens.email) return failed();
 
   // Step 2: Save to database
   try {
@@ -77,39 +59,21 @@ export async function GET(request: NextRequest) {
 
     const expiry = new Date(Date.now() + tokens.expires_in * 1000).toISOString();
 
-    // Only clear the row with the SAME email address so reconnecting one
-    // Outlook account doesn't wipe other Outlook/Microsoft accounts the user
-    // has linked. Multi-account is supported.
-    await admin.from('email_connections')
-      .delete()
-      .eq('user_id', user.id)
-      .in('provider_type', PROVIDER_TYPE_ALIASES.outlook)
-      .eq('email_address', tokens.email);
-
-    // Insert fresh connection
-    const { error: insertError } = await admin.from('email_connections').insert({
-      user_id: user.id,
-      email_address: tokens.email,
-      provider_type: 'outlook',
-      auth_method: 'oauth',
-      access_token: encryptToken(tokens.access_token),
-      refresh_token: encryptToken(tokens.refresh_token || null),
-      token_expiry: expiry,
-      status: 'active',
+    const { error: saveError } = await saveMailbox(admin, {
+      userId: user.id,
+      provider: 'outlook',
+      email: tokens.email,
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token,
+      expiry,
     });
-
-    if (insertError) {
-      console.error('[outlook-callback] DB insert error:', insertError);
-      return redirect(
-        `${baseUrl}${returnPath}?error=${encodeURIComponent('Database error: ' + insertError.message)}`
-      );
+    if (saveError) {
+      console.error('[microsoft-callback] Could not save mailbox:', saveError.code);
+      return failed();
     }
 
     return redirect(`${baseUrl}${returnPath}?outlook_connected=true`);
-  } catch (err: any) {
-    console.error('[outlook-callback] Save error:', err.message);
-    return redirect(
-      `${baseUrl}${returnPath}?error=${encodeURIComponent('Save failed: ' + err.message)}`
-    );
+  } catch {
+    return failed();
   }
 }

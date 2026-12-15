@@ -1,5 +1,7 @@
+import SocialLinks from '@/components/SocialLinks';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { MarkNav } from '../blog/_shared';
 import type { CSSProperties } from 'react';
 import CareersInterestForm from './CareersInterestForm';
 import './styles.css';
@@ -55,38 +57,6 @@ export const metadata: Metadata = {
 
 type CSSVarProperties = CSSProperties & Record<`--${string}`, string | number>;
 
-const SIGNUP_HREF = '/auth/signup';
-const SIGNIN_HREF = '/auth/login';
-
-function MarkNav({ active }: { active: 'About' | 'Pricing' | 'Blog' | 'Careers' }) {
-  const links: ReadonlyArray<readonly [typeof active, string]> = [
-    ['About', '/about'],
-    ['Pricing', '/pricing'],
-    ['Blog', '/blog'],
-    ['Careers', '/careers'],
-  ];
-  return (
-    <div className="nav-shell">
-      <nav className="nav-pill" aria-label="Primary">
-        <Link className="nav-logo" href="/">
-          <span className="pay">Pay</span>
-          <span className="backer">backer</span>
-        </Link>
-        <div className="nav-links">
-          {links.map(([label, href]) => (
-            <Link key={label} href={href} className={label === active ? 'is-active' : undefined}>
-              {label}
-            </Link>
-          ))}
-        </div>
-        <div className="nav-cta-row">
-          <Link className="nav-signin" href={SIGNIN_HREF}>Sign in</Link>
-          <Link className="nav-start" href={SIGNUP_HREF}>Start free</Link>
-        </div>
-      </nav>
-    </div>
-  );
-}
 
 function MarkFoot() {
   return (
@@ -125,9 +95,7 @@ function MarkFoot() {
           <div className="footer-col">
             <h5>Connect</h5>
             <div className="footer-socials" aria-label="Social links">
-              <a href="https://x.com/PaybackerUK" aria-label="X (Twitter)">𝕏</a>
-              <a href="https://www.linkedin.com/company/112575954/" aria-label="LinkedIn">in</a>
-              <a href="https://www.instagram.com/paybacker.co.uk/" aria-label="Instagram">ig</a>
+              <SocialLinks compact />
             </div>
           </div>
         </div>

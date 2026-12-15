@@ -45,7 +45,6 @@ export interface AnalyticsReport {
     dau: number;
     pageviews: number;
     signups: number;
-    bankConnected: number;
     disputesCreated: number;
     rageClicks: number;
   };
@@ -258,7 +257,7 @@ export async function getAnalyticsReport(): Promise<AnalyticsReport> {
   const empty: AnalyticsReport = {
     available: false,
     reason: 'POSTHOG_PERSONAL_API_KEY (or POSTHOG_API_KEY) not configured',
-    yesterday: { dau: 0, pageviews: 0, signups: 0, bankConnected: 0, disputesCreated: 0, rageClicks: 0 },
+    yesterday: { dau: 0, pageviews: 0, signups: 0, disputesCreated: 0, rageClicks: 0 },
     funnel7d: null,
     funnel30d: null,
     topPages: [],
@@ -273,7 +272,6 @@ export async function getAnalyticsReport(): Promise<AnalyticsReport> {
     dau,
     pageviews,
     signups,
-    bankConnected,
     disputesCreated,
     rageClicks,
     funnel7d,
@@ -284,7 +282,6 @@ export async function getAnalyticsReport(): Promise<AnalyticsReport> {
     fetchDailyEventTotal(creds, '$pageview', dateStr, 'dau'),
     fetchDailyEventTotal(creds, '$pageview', dateStr, 'total'),
     fetchDailyEventTotal(creds, 'user_signed_up', dateStr, 'total'),
-    fetchDailyEventTotal(creds, 'bank_connected', dateStr, 'total'),
     fetchDailyEventTotal(creds, 'dispute_created', dateStr, 'total'),
     fetchDailyEventTotal(creds, '$rageclick', dateStr, 'total'),
     fetchSignupFunnel(creds, '-7d'),
@@ -295,7 +292,7 @@ export async function getAnalyticsReport(): Promise<AnalyticsReport> {
 
   return {
     available: true,
-    yesterday: { dau, pageviews, signups, bankConnected, disputesCreated, rageClicks },
+    yesterday: { dau, pageviews, signups, disputesCreated, rageClicks },
     funnel7d,
     funnel30d,
     topPages,
@@ -313,7 +310,7 @@ export function formatAnalyticsReport(r: AnalyticsReport): string {
   lines.push('📊 *Web Analytics — yesterday*');
   lines.push(
     `Visitors: *${y.dau}* | Pageviews: *${y.pageviews}*\n` +
-      `Signups: *${y.signups}* | Banks connected: *${y.bankConnected}* | Disputes: *${y.disputesCreated}*` +
+      `Signups: *${y.signups}* | Disputes: *${y.disputesCreated}*` +
       (y.rageClicks > 0 ? `\n😡 Rage clicks: *${y.rageClicks}*` : ''),
   );
 

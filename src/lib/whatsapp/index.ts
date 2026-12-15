@@ -1,3 +1,4 @@
+import { isRetiredAlert } from './retired-alerts';
 /**
  * WhatsApp adapter — provider selector + thin convenience wrapper.
  *
@@ -156,6 +157,17 @@ export async function sendWhatsAppTemplate(
   opts: SendTemplateOptions,
   ctx?: AlertContext,
 ): Promise<WhatsAppMessageResult> {
+  if (isRetiredAlert({
+    template_name: opts.templateName,
+    event_type: ctx?.eventType,
+    payload: { parameters: opts.parameters, line: ctx?.textFallback, url: ctx?.url, section: ctx?.digestSection },
+  })) {
+    return {
+      provider: (process.env.WHATSAPP_PROVIDER ?? 'twilio') as WhatsAppProviderName,
+      providerMessageId: 'suppressed:retired',
+      acceptedAt: new Date(),
+    };
+  }
   // Self-learning suppression: skip a non-critical alert the ledger has
   // learned is low-value for this template, before we pay Meta for it.
   // consultLedger is conservative — cold-start (<30 sends) and critical

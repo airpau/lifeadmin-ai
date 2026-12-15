@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
+import { cache } from 'react';
+import { articleBody, replacementGuides, isCurrentPost } from '@/lib/blog-availability';
 import Link from 'next/link';
 import { Metadata } from 'next';
 import { PostShell, SIGNUP_HREF } from '../_shared';
@@ -8,27 +10,27 @@ import '../styles.css';
 // Force dynamic rendering so new blog posts are available immediately
 export const dynamic = 'force-dynamic';
 
-function getClient() {
-  // Use anon key for public reads - blog_posts has RLS allowing public SELECT on published posts
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://dummy.supabase.co',
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'dummy',
+const loadArticle = cache(async (slug: string) => {
+  const alternative = replacementGuides.get(slug);
+  if (alternative) redirect(alternative);
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
   );
-}
-
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
-  const { slug } = await params;
-  const supabase = getClient();
   const { data: post, error } = await supabase
     .from('blog_posts')
-    .select('title, meta_description, slug, image_url, image_alt')
+    .select('*')
     .eq('slug', slug)
     .eq('status', 'published')
-    .single();
+    .maybeSingle();
+  if (error) throw new Error('Unable to load this article.');
+  if (!post || !isCurrentPost({ slug, title: post.title, excerpt: post.excerpt })) notFound();
+  return post;
+});
 
-  if (error) console.error('[blog] Metadata query error:', error.message, 'slug:', slug);
-  if (!post) return { title: 'Blog - Paybacker' };
-
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const post = await loadArticle((await params).slug);
+  const slug = post.slug;
   // Use the per-post hero image as the social-share image when present —
   // makes blog links look post-specific in WhatsApp / Slack / X previews.
   const ogImages = post.image_url
@@ -60,16 +62,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function DynamicBlogPost({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const supabase = getClient();
-  const { data: post, error } = await supabase
-    .from('blog_posts')
-    .select('*')
-    .eq('slug', slug)
-    .eq('status', 'published')
-    .single();
-
-  if (error) console.error('[blog] Post query error:', error.message, 'slug:', slug);
-  if (!post) notFound();
+  const post = await loadArticle(slug);
 
   const publishedDate = new Date(post.published_at).toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -139,7 +132,7 @@ export default async function DynamicBlogPost({ params }: { params: Promise<{ sl
 
       {/* Body — content is stored as HTML in Supabase. Post-body CSS in styles.css
           styles the p / h2 / h3 / ul / ol / blockquote / a / strong / table inside. */}
-      <div dangerouslySetInnerHTML={{ __html: post.content }} />
+      <div dangerouslySetInnerHTML={{ __html: articleBody(post.content ?? '') }} />
 
       {/* Inline CTA ---------------------------------------------------- */}
       <div className="post-cta">

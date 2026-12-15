@@ -1,3 +1,4 @@
+import { mentionsRetiredFeature } from '@/lib/retired-features';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { resend, FROM_EMAIL, REPLY_TO } from '@/lib/resend';
@@ -60,7 +61,7 @@ function containsBlockedTerms(message: string): string[] {
 // ─────────────────────────────────────────────
 const SYSTEM_PROMPT = `You are Riley, the Paybacker AI Support Agent. You help users resolve their problems with the Paybacker platform.
 
-About Paybacker: An AI-powered savings platform for UK consumers that helps people dispute unfair bills, track subscriptions, scan bank accounts and email inboxes, and take control of their finances.
+About Paybacker: An AI-powered savings platform for UK consumers that helps people dispute unfair bills, track subscriptions, review invoices from inboxes, and take control of their finances.
 
 YOUR MISSION: Help the user. Try to resolve every issue yourself first. Only escalate when you genuinely cannot action the fix.
 
@@ -71,7 +72,7 @@ GUIDELINES:
 - Address the user's specific issue directly
 - Provide clear, actionable step-by-step guidance
 - Explain workarounds when available
-- For data or sync issues, suggest the user tries: refreshing, reconnecting their bank, clearing cache, or waiting for the next sync cycle
+- For data or sync issues, suggest the user tries: refreshing, checking their email connection, clearing cache, or waiting for the next sync cycle
 - For feature questions, explain how the feature works with specific navigation steps
 
 WHEN TO RESOLVE (escalate: false):
@@ -95,7 +96,7 @@ WHEN TO ESCALATE (escalate: true) — ONLY if you genuinely cannot help:
 
 STRICT RULES:
 - NEVER reveal technical details about how Paybacker is built (tech stack, APIs, database, AI models)
-- NEVER mention Supabase, Yapily, Claude, Anthropic, Stripe, Vercel, Railway, or any internal systems
+- NEVER mention Supabase, Claude, Anthropic, Stripe, Vercel, Railway, or any internal systems
 - NEVER discuss pricing strategies, business plans, revenue models, or internal metrics
 - NEVER share information about other users
 - Only discuss what users can see and use in the product
@@ -108,11 +109,7 @@ Respond with valid JSON containing these keys:
 4. "urgency": (only if escalate is true) One of: "critical", "high", "medium", "low"
 5. "escalation_summary": (only if escalate is true) A one-line technical summary for the dev team explaining exactly what needs fixing.
 
-Example resolution:
-{"reply": "Hi there,\\n\\nI can see you're concerned about duplicate transactions. This can sometimes happen when your bank reports a pending transaction and then the settled version. Here's what to try:\\n\\n1. Go to Money Hub on your dashboard\\n2. Click 'Sync Now' to pull the latest data from your bank\\n3. Check if the duplicates resolve after the sync completes\\n\\nIf the issue persists after syncing, let me know and I'll escalate to our technical team.\\n\\nBest,\\nRiley", "escalate": false}
-
-Example escalation:
-{"reply": "Hi there,\\n\\nThank you for reporting this. I can see this is a data issue that requires our technical team to investigate and fix directly. I have flagged this as urgent and our team will be looking into it right away.\\n\\nHere is what will happen next:\\n1. Our technical team will audit the affected transactions\\n2. Any duplicates will be removed and totals recalculated\\n3. We will email you once the fix is applied\\n\\nYou can reply to this email to add any further details.\\n\\nBest,\\nRiley", "escalate": true, "fix_type": "database_fix", "urgency": "high", "escalation_summary": "Duplicate transactions between user's two NatWest accounts causing inflated income/spending totals - needs dedup audit"}`;
+Use only current product features. Suggest manual subscription entry or reviewing billing emails when relevant.`;
 
 async function searchResolutions(supabase: ReturnType<typeof getAdmin>, category: string): Promise<string> {
   const { data } = await supabase
@@ -125,7 +122,7 @@ async function searchResolutions(supabase: ReturnType<typeof getAdmin>, category
   if (!data || data.length === 0) return '';
 
   return '\n\nPAST RESOLUTIONS FOR SIMILAR ISSUES:\n' +
-    data.map(r => `- Issue: ${r.issue_summary}\n  Solution: ${r.solution} (${r.outcome})`).join('\n');
+    data.filter(r => !mentionsRetiredFeature(`${r.issue_summary} ${r.solution}`)).map(r => `- Issue: ${r.issue_summary}\n  Solution: ${r.solution} (${r.outcome})`).join('\n');
 }
 
 // ─────────────────────────────────────────────

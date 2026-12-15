@@ -10,7 +10,6 @@
  *
  * Useful for:
  *   - Debugging (did the job fire? what did it log?)
- *   - Demoing (run sync-upcoming after reconnecting a bank)
  *   - Recovery (run a missed cron by hand)
  *
  * The list endpoint joins with business_log for last-run info, so every

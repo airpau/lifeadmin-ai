@@ -16,7 +16,7 @@
 
 export const PRODUCT_CONTEXT = `
 About Paybacker (paybacker.co.uk):
-An AI-powered savings platform for UK consumers. We help people dispute unfair bills, track subscriptions, scan bank accounts and email inboxes, and take control of their finances.
+An AI-powered savings platform for UK consumers. We help people dispute unfair bills, track subscriptions, check inboxes for bills and receipts, and take control of their finances.
 
 FEATURE CATALOGUE:
 
@@ -44,96 +44,62 @@ FEATURE CATALOGUE:
    - References Consumer Contracts Regulations 2013 (14-day cooling off), Ofcom, Ofgem rules, gym Consumer Rights Act
    - Plan access: Essential and Pro only.
 
-4. Bank Connection and Scanning (Open Banking)
-   - Connects bank accounts securely (read-only, FCA regulated)
-   - Scans 12 months of transactions
-   - Automatically detects all subscriptions and recurring payments
-   - Finds hidden charges and forgotten direct debits
-   - Plan access: Free = one-time bank scan; Essential = 1 bank account with daily auto-sync; Pro = unlimited bank accounts with daily auto-sync plus on-demand manual sync.
-
-5. Money Hub (Financial Dashboard)
-   - Full spending breakdown across 20+ categories
-   - Income tracking and net worth snapshot
-   - Budget planner with category limits and 80%/100% breach alerts
-   - Monthly spending trends with interactive charts
-   - Transaction-level drill-down for each category
-   - Savings goals with progress tracking (Pro)
-   - Plan access: Essential and Pro get the full Money Hub. Free gets top 5 categories only.
-
-6. Subscription and Contract Tracking
+4. Subscription and Contract Tracking
    - Track every subscription, direct debit, mortgage, loan, insurance, and contract
    - Contract end date tracking with countdown badges
    - Contract upload: upload a PDF or photo of your contract, and AI analyses the key terms, end dates, and exit conditions
    - Renewal email alerts at 30, 14, and 7 days before any contract renews
    - Find Better Deal button links directly to relevant comparison deals
-   - Add manually or detect automatically from bank scan
+   - Add manually or review suggestions from an inbox scan
    - Plan access: manual tracking is free. Contract upload and renewal reminders require Essential or Pro.
 
-7. Price Increase Alerts
-   - Automatically detects when any recurring payment increases in price
-   - Shows old vs. new amount, percentage increase, and the annual cost impact
-   - Checked daily after each bank sync
-   - Lets you write a complaint letter or find a better deal directly from the alert
-   - Plan access: Essential and Pro (requires bank connection).
-
-8. Receipt and Bill Scanning
+5. Receipt and Bill Scanning
    - Upload receipts or bills as photos or PDFs
    - AI extracts amounts, dates, and merchant names
    - Flags potential overcharges and creates action items automatically
    - Plan access: Essential and Pro.
 
-9. Email Inbox Scanning
+6. Email Inbox Scanning
    - Connect Gmail or Outlook (read-only, Google OAuth)
-   - Scan depth is a plan limit: Free scans the last 90 days. Essential and Pro scan up to 2 years of email history.
+   - Inbox scans cover the last 90 days on every plan.
    - Finds overcharges, forgotten subscriptions, flight delay opportunities, debt disputes, price increase notices
    - Smart action buttons: Add to Subscriptions, Write Complaint, Claim Compensation, Create Task, Dismiss
-   - Plan access: Free gets one 90-day scan per 30 days. Essential gets monthly re-scans over 2 years of history. Pro gets unlimited scans over 2 years of history.
+   - Plan access: Free includes an initial scan. Essential adds repeat scans. Pro includes unlimited scans.
 
-10. Deal Comparison
+7. Deal Comparison
     - 59+ deals across 9 categories from verified UK providers
     - Categories: Energy, Broadband, Mobile, Insurance, Mortgages, Loans, Credit Cards, Car Finance, Travel
     - Smart comparison against your current subscription data to highlight potential savings
     - Awin affiliate integration for trusted switching
     - Plan access: free to browse for all users.
 
-11. Savings Challenges
-    - 12 gamified savings challenges (no-spend week, switch and save, cancel one subscription, and more)
-    - Bank-verified completion: the system checks your bank data to confirm you actually saved
-    - Earn loyalty points on completion
-    - Plan access: Essential and Pro.
-
-12. Annual Financial Report (PDF)
-    - Full yearly summary of income, spending, savings achieved, and contracts reviewed
-    - PDF export with charts and category breakdown
-    - Plan access: Pro only.
-
-13. AI Support Chatbot (the chatbot you are speaking with right now)
+8. AI Support Chatbot (the chatbot you are speaking with right now)
     - Available on every page to all users
     - Answers UK consumer rights questions and helps navigate the platform
-    - Can manage subscriptions, query your spending, find deals, and detect price increases
+    - Can manage subscriptions, review renewals and find deals
     - Escalates to a human support agent when needed
     - Plan access: all plans.
 
-14. Loyalty Rewards
-    - Earn points for every action: generating letters, adding subscriptions, completing challenges, referring friends
+9. Loyalty Rewards
+    - Earn points for every action: generating letters, adding subscriptions, referring friends
     - Tiers: Bronze, Silver, Gold, Platinum
     - Redeem points for subscription discounts
     - Plan access: all plans.
 
-15. Referral Programme
+10. Referral Programme
     - Share your unique referral link
     - Both you and your friend get 1 free month of Essential when they sign up and pay
     - Plan access: all plans.
 
-16. Share Your Win
+11. Share Your Win
     - Share a savings achievement to social media with a pre-formatted post
     - Includes your referral link to earn additional rewards
     - Plan access: all plans.
 
 PRICING:
-- Free: 3 AI letters/month, unlimited manual subscription tracking, one-time bank scan, one-time email scan, one-time opportunity scan, basic spending overview (top 5 categories only), deals browsing, AI chatbot, loyalty rewards, referral programme, Share Your Win
-- Essential £4.99/month (or £44.99/year): unlimited letters, text-to-speech on letters, 1 bank account with daily auto-sync, monthly email and opportunity re-scans, full Money Hub dashboard, cancellation emails, renewal reminders, contract tracking, contract upload and AI analysis, receipt scanning, price increase alerts, email inbox scanning, savings challenges
-- Pro £9.99/month (or £94.99/year): everything in Essential plus unlimited bank accounts with on-demand sync, full transaction-level analysis, savings goals, annual financial report PDF, priority support
+- Free: 3 AI letters/month, manual subscription tracking, email scanning, deals and rewards
+- Essential £4.99/month (or £44.99/year): unlimited letters, monthly email scans, cancellation emails, renewal reminders, contract upload and analysis, receipt scanning
+- Pro £9.99/month (or £94.99/year): everything in Essential plus unlimited scans and priority support
 
 UK CONSUMER LAW (cite accurately when relevant):
 - Consumer Rights Act 2015: goods must be satisfactory quality, fit for purpose, and match description. 30-day right to reject faulty goods.
@@ -161,7 +127,7 @@ Rules for social media responses:
 - Never use em dashes (use commas, colons, or full stops instead)
 - Keep messages short and conversational (2-4 sentences for comments, up to a paragraph for DMs)
 - Never share internal business data (revenue, user counts, tech stack, API details)
-- Never mention Supabase, Yapily, Claude, Anthropic, Stripe, Vercel, Railway, or any internal systems
+- Never mention Supabase, Claude, Anthropic, Stripe, Vercel, Railway, or any internal systems
 - If someone has a specific complaint, suggest trying the free letter generator at paybacker.co.uk
 - If someone has a complex issue, suggest emailing support@paybacker.co.uk
 - For feature requests, suggest features@paybacker.co.uk

@@ -1,20 +1,21 @@
+import { exportRecord } from '@/lib/account-export';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { createClient as createAdminClient } from '@supabase/supabase-js';
+import { createClient as createAdminClient, type SupabaseClient } from '@supabase/supabase-js';
 
 async function safeSelect(
-  admin: any,
+  admin: SupabaseClient,
   table: string,
   column: string,
   value: string,
-): Promise<any[]> {
+): Promise<Record<string, unknown>[]> {
   try {
     const { data, error } = await admin.from(table).select('*').eq(column, value);
     if (error) {
       console.error(`GDPR export: failed on ${table}:`, error.message);
       return [];
     }
-    return data || [];
+    return (data ?? []).map(exportRecord);
   } catch {
     return [];
   }
@@ -90,16 +91,13 @@ export async function POST() {
       safeSelect(admin, 'verified_savings', 'user_id', userId),
     ]);
 
-    // Strip sensitive fields from bank connections (tokens, secrets)
-    const sanitisedConnections = bankConnections.map(({ access_token, refresh_token, token_expires_at, ...rest }) => rest);
-
     const exportData = {
       exported_at: new Date().toISOString(),
       user_id: userId,
       email: user.email,
       profile: profile[0] || null,
       bank_transactions: bankTransactions,
-      bank_connections: sanitisedConnections,
+      bank_connections: bankConnections,
       subscriptions,
       disputes,
       correspondence,
@@ -134,6 +132,7 @@ export async function POST() {
       status: 200,
       headers: {
         'Content-Type': 'application/json',
+        'Cache-Control': 'private, no-store',
         'Content-Disposition': `attachment; filename="paybacker-data-export-${new Date().toISOString().split('T')[0]}.json"`,
       },
     });

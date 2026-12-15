@@ -14,7 +14,7 @@ export const DEFAULT_LOADER_CAPTIONS: LoaderCaption[] = [
   { icon: '🔎', text: 'Peering into your inbox...' },
   { icon: '🧾', text: 'Reading the small print so you don\u2019t have to...' },
   { icon: '💷', text: 'Sniffing out overpayments...' },
-  { icon: '📬', text: 'Cross-checking subscriptions vs transactions...' },
+  { icon: '📬', text: 'Checking recurring receipts...' },
   { icon: '🧠', text: 'Putting two and two together...' },
   { icon: '✨', text: 'Almost there \u2014 lining up the results...' },
 ];
@@ -60,7 +60,7 @@ interface RotatingCaptionsLoaderProps {
  * RotatingCaptionsLoader
  *
  * Shared loading UI used wherever the user has to wait for a slow operation
- * (email scans, AI letter generation, bank sync, etc.). Cycles through a set
+ * (email scans, AI letter generation, etc.). Cycles through a set
  * of short captions so the user always feels something is happening.
  *
  * Usage:

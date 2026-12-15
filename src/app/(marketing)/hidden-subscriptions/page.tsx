@@ -2,13 +2,13 @@ import { Metadata } from 'next';
 import LandingPage, { LandingPageData } from '@/components/LandingPage';
 
 const data: LandingPageData = {
-  h1: 'Find Hidden Subscriptions Draining Your Bank Account',
-  subtitle: 'The average UK adult pays for 9 active subscriptions but only uses 6 of them, wasting over £312 a year. Paybacker scans your bank account and email inbox to find every subscription, direct debit, and recurring payment you have forgotten about.',
-  badge: 'Free bank scan — no credit card required',
+  h1: 'Find the subscriptions you forgot about',
+  subtitle: 'Scan your email receipts or add services yourself. See the cost of each subscription and decide what to cancel before it renews.',
+  badge: 'Start free with one email inbox',
   heroStat: '£312/yr',
   heroStatLabel: 'average wasted on forgotten subscriptions per UK adult',
   heroStatColor: 'text-purple-400',
-  ctaPrimary: 'Scan My Bank Account Free Now',
+  ctaPrimary: 'Review my subscriptions',
   socialProof: 'UK consumers waste over £25 billion per year on unused subscriptions and forgotten direct debits.',
   legislationTitle: 'Your rights regarding subscription services and direct debits',
   legislationParagraphs: [
@@ -29,13 +29,13 @@ const data: LandingPageData = {
   howItWorks: [
     {
       step: '1',
-      title: 'Connect your bank securely',
-      description: 'Open Banking connection via FCA-regulated Yapily. Read-only access — we never see your login details or have any ability to move money.',
+      title: 'Start with a receipt',
+      description: 'Connect your inbox or enter a subscription by hand. You can edit its price and renewal date.',
     },
     {
       step: '2',
-      title: 'See every subscription',
-      description: 'Paybacker identifies every recurring payment, direct debit, and subscription charge with the company name, monthly amount, and annual cost.',
+      title: 'Check your list',
+      description: 'Review the services found in receipts and add anything missing.',
     },
     {
       step: '3',
@@ -45,8 +45,8 @@ const data: LandingPageData = {
   ],
   faqs: [
     {
-      q: 'Is it safe to connect my bank account?',
-      a: 'Yes. We use Open Banking via Yapily, which is authorised and regulated by the Financial Conduct Authority. We only have read-only access to transaction data. We never see your bank login details and cannot move money. You can revoke access at any time from your bank app.',
+      q: 'Do I need to connect an inbox?',
+      a: 'No. You can track subscriptions manually using the details on your receipts.',
     },
     {
       q: 'What if a company refuses to cancel my subscription?',
@@ -58,21 +58,21 @@ const data: LandingPageData = {
     },
     {
       q: 'How far back does the scan go?',
-      a: 'The bank account scan covers up to 12 months of transaction history via Open Banking. The email inbox scan — available when you connect Gmail or Outlook — covers up to 2 years of receipts, billing confirmations, and subscription notifications.',
+      a: 'Inbox scanning covers up to 90 days on every plan.',
     },
   ],
   finalCtaTitle: 'Find out what you are really paying for',
-  finalCtaSubtitle: 'Scan your bank account for free and see every subscription draining your money.',
+  finalCtaSubtitle: 'Review your subscriptions in one place and choose what to keep.',
 };
 
 export const metadata: Metadata = {
-  title: 'Find Hidden Subscriptions UK | Free Bank Account Scan | Paybacker',
+  title: 'Find hidden subscriptions in your inbox',
   description:
-    'Scan your bank account to find every hidden subscription, direct debit, and forgotten recurring payment. The average UK adult wastes £312/year. Free bank scan — no credit card required.',
+    'Review email receipts or add subscriptions by hand. Track renewals and draft cancellation requests.',
   openGraph: {
-    title: 'Find Hidden Subscriptions UK | Free Bank Account Scan',
+    title: 'Find hidden subscriptions in your inbox',
     description:
-      'Scan your bank account to find every hidden subscription and forgotten recurring payment. Average UK adult wastes £312/year. Free scan — no credit card required.',
+      'Review receipts and spot forgotten subscriptions. Start free without a card.',
     url: 'https://paybacker.co.uk/hidden-subscriptions',
     type: 'website',
     siteName: 'Paybacker',

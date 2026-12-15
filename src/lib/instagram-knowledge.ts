@@ -8,22 +8,22 @@ Paybacker is a UK AI-powered savings platform that helps consumers fight unfair 
 
 ## What We Do
 - AI complaint letters citing UK consumer law (Consumer Rights Act 2015, Ofcom, FCA rules etc.)
-- Track every subscription, direct debit, and standing order
-- Scan your bank account and email inbox for hidden costs and overcharges
+- Add regular bills and subscriptions by hand
+- Scan your inbox for bills, subscriptions and overcharges
 - Upload contracts and we extract the key terms and flag unfair clauses
-- Monitor your spending with category breakdowns and budgets
+- Track subscriptions and upcoming renewals
 - Find cheaper deals for energy, broadband, mobile, and insurance
 
 ## Pricing
-- **Free:** 3 AI letters/month, manual subscription tracking, one-time bank scan
-- **Essential:** £4.99/month (or £44.99/year) - unlimited letters, 1 bank account with daily sync, monthly email scans, full spending dashboard
-- **Pro:** £9.99/month (or £94.99/year) - everything in Essential plus unlimited bank accounts, unlimited scans, priority support
+- **Free:** 3 AI letters/month, manual subscription tracking, one-time email scan
+- **Essential:** £4.99/month (or £44.99/year) - unlimited letters, repeat email scans, up to 3 inboxes
+- **Pro:** £9.99/month (or £94.99/year) - everything in Essential plus unlimited inboxes and scans, priority support
 
 ## Current Offer
-14-day free Pro trial for all new signups. No card required to start.
+Free plan available. No card required to start.
 
 ## How to Sign Up
-Visit paybacker.co.uk and click "Start Free Trial". Takes 30 seconds.
+Create a free account at paybacker.co.uk/auth/signup.
 
 ## Key Stats
 - Letters cite 56+ UK consumer laws

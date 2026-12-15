@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { returnPath } from '../flow';
 import { MarkNav } from '@/app/blog/_shared';
 import '../../(marketing)/styles.css';
 import '../auth.css';
@@ -43,11 +44,7 @@ export default function AcceptTermsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const supabase = createClient();
-  const rawNext = searchParams.get('next');
-  const next =
-    rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//')
-      ? rawNext
-      : '/dashboard';
+  const next = returnPath(searchParams.get('next')) ?? '/dashboard';
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -190,11 +187,6 @@ export default function AcceptTermsPage() {
       <MarkNav />
       <main className="auth-shell">
         <div className="auth-wrap">
-          <Link href="/" className="auth-brand">
-            <span className="pay">Pay</span>
-            <span className="backer">backer</span>
-          </Link>
-
           <div className="auth-head">
             <h1>One quick thing</h1>
             <p>
@@ -237,7 +229,7 @@ export default function AcceptTermsPage() {
                   </label>
                 </div>
 
-                {error && <div className="form-error">{error}</div>}
+                {error && <div className="form-error" role="alert">{error}</div>}
 
                 <button
                   type="submit"

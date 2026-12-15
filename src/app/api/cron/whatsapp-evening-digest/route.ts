@@ -3,34 +3,9 @@
  *
  * ONE consolidated evening message per user, 18:00 UTC daily.
  *
- * Part of the 2026-08-16 WhatsApp cost/fatigue rework. Every noisy cron
- * (income-received, large-debit-alert, budget alerts, whatsapp-alerts,
- * whatsapp-daily-checks) now ENQUEUES a compact one-line item into
- * `whatsapp_alert_queue` with a 'digest:' dedup prefix instead of firing
- * its own individually-billed template. The send facade
- * (src/lib/whatsapp/index.ts) also enqueues anything it defers for quiet
- * hours or the 2-paid-templates-per-day cap.
- *
- * This route drains those rows, groups them per user into ONE sectioned
- * message (Money in / Money out / Budgets / Renewals / Other) and
- * delivers it through the same in-window-free / out-of-window-template
- * mechanism the morning brief uses (`deliverBriefLike`, which wraps the
- * approved single-var `paybacker_pocket_agent_reply` UTILITY template).
- *
- * Guarantees:
- *   - Strictly ONE message per user per run.
- *   - Rows are marked 'sent' or 'failed' — never left pending on success,
- *     so the unique partial index frees the dedup key for tomorrow.
- *   - The digest itself is sent with allowUrgent so the daily cap it
- *     exists to enforce can never suppress it.
- *
- * Single daily digest mode (WHATSAPP_SINGLE_DAILY_DIGEST=1, 2026-10-14):
- * this route SENDS NOTHING. Queued items roll into the next 07:30 morning
- * brief (telegram-morning-summary) so each user gets one WhatsApp message
- * a day. The route still runs as a sweeper: rows belonging to users who
- * no longer have an active Pro WhatsApp session are cancelled so they
- * stop holding dedup keys. Rows queued before the flag was flipped (due
- * 18:00) are picked up by the next morning brief too.
+ * One digest for active Pro members. The old morning job no longer
+ * runs, so this route drains all due digest rows, including deferrals.
+ * Retired items are cancelled without touching users' underlying records.
  *
  * Auth: Bearer CRON_SECRET (CLAUDE.md rule for every cron route).
  */
@@ -44,7 +19,7 @@ import {
 } from '@/lib/whatsapp/alert-queue';
 import { deliverBriefLike } from '@/lib/whatsapp/morning-brief';
 import { isProPocketAgentEligible } from '@/lib/telegram/eligibility';
-import { isSingleDailyDigestEnabled } from '@/lib/whatsapp/daily-digest';
+import { isRetiredAlert } from '@/lib/whatsapp/retired-alerts';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -83,7 +58,6 @@ export async function POST(request: NextRequest) {
 
 async function run() {
   const sb = getAdmin();
-  const singleDaily = isSingleDailyDigestEnabled();
   const nowIso = new Date().toISOString();
 
   const { data: due, error } = await sb
@@ -105,9 +79,19 @@ async function run() {
 
   // Group by user — strictly one message each.
   const byUser = new Map<string, QueuedDigestRow[]>();
+  const retiredIds: string[] = [];
   for (const row of due as QueuedDigestRow[]) {
+    if (isRetiredAlert(row)) {
+      retiredIds.push(row.id);
+      continue;
+    }
     if (!byUser.has(row.user_id)) byUser.set(row.user_id, []);
     byUser.get(row.user_id)!.push(row);
+  }
+
+  await markRows(sb, retiredIds, 'cancelled');
+  if (!byUser.size) {
+    return NextResponse.json({ ok: true, sent: 0, cancelled: retiredIds.length, failed: 0 });
   }
 
   const userIds = Array.from(byUser.keys()).slice(0, MAX_USERS_PER_RUN);
@@ -136,7 +120,7 @@ async function run() {
   );
 
   let sent = 0;
-  let cancelled = 0;
+  let cancelled = retiredIds.length;
   let failed = 0;
   let items = 0;
 
@@ -151,11 +135,6 @@ async function run() {
       !!phone &&
       !!profile &&
       isProPocketAgentEligible(profile as Parameters<typeof isProPocketAgentEligible>[0]);
-
-    if (singleDaily && eligible) {
-      // Delivered inside tomorrow's morning brief instead.
-      continue;
-    }
 
     if (!eligible) {
       // No active Pro WhatsApp session any more — retire the rows rather
@@ -209,12 +188,12 @@ async function run() {
   }
 
   console.log(
-    `[whatsapp-evening-digest] mode=${singleDaily ? 'single_daily_sweep' : 'evening'} users=${userIds.length} items=${items} sent=${sent} cancelled=${cancelled} failed=${failed}`,
+    `[whatsapp-evening-digest] mode=evening users=${userIds.length} items=${items} sent=${sent} cancelled=${cancelled} failed=${failed}`,
   );
 
   return NextResponse.json({
     ok: true,
-    mode: singleDaily ? 'single_daily_sweep' : 'evening',
+    mode: 'evening',
     users: userIds.length,
     items,
     sent,

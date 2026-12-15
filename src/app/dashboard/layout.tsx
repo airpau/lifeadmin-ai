@@ -3,7 +3,7 @@
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import DashboardLoading from './loading';
 import TrialBanner from '@/components/TrialBanner';
 import ConnectionHealthBanner from '@/components/ConnectionHealthBanner';
 import DashboardShell, { type UserSummary } from '@/components/dashboard/DashboardShell';
@@ -16,6 +16,7 @@ type Tier = PlanTier;
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const supabase = createClient();
+  const [authFailed, setAuthFailed] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [firstName, setFirstName] = useState<string | null>(null);
@@ -26,9 +27,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   useEffect(() => {
     const loadUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { data: { user }, error } = await supabase.auth.getUser();
       if (!user) {
-        router.push('/auth/login');
+        if (error && (error.name === 'AuthRetryableFetchError' || (error.status ?? 0) >= 500)) {
+          setAuthFailed(true);
+          return;
+        }
+        router.replace('/auth/login');
         return;
       }
       setUserEmail(user.email || null);
@@ -88,9 +93,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           // User already has consent recorded — safe to clear.
           sessionStorage.removeItem('pb_pending_consent');
         }
-      } catch {
-        // JSON.parse error → payload is corrupt, safe to remove.
-        sessionStorage.removeItem('pb_pending_consent');
+      } catch (error) {
+        // Storage can be unavailable, and a failed update should be retried.
+        if (error instanceof SyntaxError) {
+          try { sessionStorage.removeItem('pb_pending_consent'); } catch { /* private mode */ }
+        }
       }
 
       // Founder signup notification for OAuth users.
@@ -198,32 +205,27 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         /* sessionStorage unavailable — fall through, profile tier renders */
       }
     };
-    loadUser();
+    void loadUser().catch(() => setAuthFailed(true));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
-    router.push('/');
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    router.replace('/');
     router.refresh();
   };
 
   if (!authChecked) {
     return (
-      <div className="shell-v2">
-        <div
-          style={{
-            minHeight: '100vh',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Loader2
-            aria-label="Loading"
-            style={{ width: 28, height: 28, animation: 'spin 1s linear infinite' }}
-          />
-        </div>
+      <div className="shell-v2 grid place-items-center px-4">
+        {authFailed ? (
+          <section className="dash-state" role="alert">
+            <h2>We couldn’t check your sign-in</h2>
+            <p>Check your connection and try again.</p>
+            <button type="button" className="cta" onClick={() => window.location.reload()}>Try again</button>
+          </section>
+        ) : <DashboardLoading />}
       </div>
     );
   }

@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -21,6 +22,7 @@ import { isPlanTier } from '@/lib/tier-rank';
  * 4. Returns the bank's authorisation URL for the frontend to redirect to
  */
 export async function GET(request: NextRequest) {
+  if (isRetiredApi('/api/auth/yapily')) return retiredResponse();
   const supabase = await createClient();
   const {
     data: { user },

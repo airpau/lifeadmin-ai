@@ -148,6 +148,9 @@ const respondToTicket: ToolDef = {
       'cron job', 'deployment', 'git', 'github', 'docker', 'dockerfile',
     ];
     const msgLower = args.message.toLowerCase();
+    if (/money[ _-]*hub|open[ _-]*banking|(?:connect|link|sync|scan)\w*.{0,30}\bbanks?\b|bank (?:account )?(?:connect|sync|link|feed|scan)/i.test(msgLower)) {
+      return 'BLOCKED: Recommend manual subscription entry or an optional inbox scan instead.';
+    }
     const leaked = blockedTerms.filter(term => msgLower.includes(term));
     if (leaked.length > 0) {
       return `BLOCKED: Response contains sensitive internal terms (${leaked.join(', ')}). Rewrite without mentioning any internal systems, tech stack, APIs, or tools. Only discuss user-facing features.`;

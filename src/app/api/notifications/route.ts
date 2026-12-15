@@ -1,3 +1,4 @@
+import { visibleNotifications } from '@/lib/notifications/visible';
 /**
  * GET /api/notifications
  *
@@ -26,10 +27,7 @@ export async function GET(request: NextRequest) {
   const limitRaw = Number(url.searchParams.get('limit') ?? '30');
   const limit = Math.min(Math.max(Number.isFinite(limitRaw) ? limitRaw : 30, 1), 100);
 
-  let query = supabase
-    .from('user_notifications')
-    .select('id, type, title, body, link_url, dispute_id, metadata, read_at, created_at')
-    .eq('user_id', user.id);
+  let query = visibleNotifications(supabase, user.id);
 
   if (unreadOnly) {
     query = query.is('read_at', null);

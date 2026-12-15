@@ -1,5 +1,5 @@
 /**
- * IP-based sliding-window rate limiter backed by Supabase.
+ * IP-based fixed-window rate limiter backed by Supabase.
  *
  * Privacy-first: raw IPs are SHA-256 hashed before storage so we never
  * persist identifiable addresses. Designed for Vercel serverless —
@@ -59,55 +59,21 @@ export async function checkIpRateLimit(
 
   const sb = admin();
 
-  // Upsert-increment: try insert with count=1, or increment on conflict.
-  const { error: upsertError } = await sb
-    .from('api_rate_limits')
-    .upsert(
-      {
-        ip_hash: ipHash,
-        route,
-        window_start: windowStart.toISOString(),
-        request_count: 1,
-      },
-      {
-        onConflict: 'ip_hash,route,window_start',
-        ignoreDuplicates: false,
-      },
-    );
+  // One atomic increment per request, including concurrent calls.
+  const { data: currentCount, error } = await sb.rpc('increment_rate_limit', {
+    p_ip_hash: ipHash,
+    p_route: route,
+    p_window_start: windowStart.toISOString(),
+  });
 
-  if (upsertError) {
-    console.error('[rate-limit] upsert failed', upsertError.message);
-    // Fail open — don't block users because of a DB blip
+  if (error || !Number.isSafeInteger(currentCount) || currentCount < 1) {
+    console.error('[rate-limit] counter unavailable', error?.code);
+    // Preserve the existing outage behaviour for public forms.
     return { allowed: true, remaining: maxRequests, resetAt, retryAfterMs: 0 };
   }
 
-  // Increment the counter atomically via RPC-style update (no atomic inc
-  // in Supabase REST, but the upsert above inserts 1; we then increment).
-  const { data: current } = await sb
-    .from('api_rate_limits')
-    .select('request_count')
-    .eq('ip_hash', ipHash)
-    .eq('route', route)
-    .eq('window_start', windowStart.toISOString())
-    .single();
-
-  const currentCount = current?.request_count ?? 1;
-
   if (currentCount > maxRequests) {
     return { allowed: false, remaining: 0, resetAt, retryAfterMs };
-  }
-
-  // Increment
-  const { error: incError } = await sb
-    .from('api_rate_limits')
-    .update({ request_count: currentCount + 1 })
-    .eq('ip_hash', ipHash)
-    .eq('route', route)
-    .eq('window_start', windowStart.toISOString());
-
-  if (incError) {
-    console.error('[rate-limit] increment failed', incError.message);
-    return { allowed: true, remaining: maxRequests - currentCount, resetAt, retryAfterMs: 0 };
   }
 
   const remaining = Math.max(0, maxRequests - currentCount);

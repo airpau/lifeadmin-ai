@@ -186,8 +186,7 @@ export default function McpSettingsPage() {
           </div>
           <h2 className="text-xl font-bold text-slate-900 mb-2">Pro feature</h2>
           <p className="text-slate-600 mb-6">
-            The Paybacker Assistant lets a desktop AI app read your transactions, subscriptions,
-            budgets and net worth. It&rsquo;s available on the Pro plan.
+            The Paybacker Assistant lets a desktop AI app read your subscriptions and open disputes. It&rsquo;s available on the Pro plan.
           </p>
           <Link
             href="/dashboard/upgrade"
@@ -213,7 +212,7 @@ export default function McpSettingsPage() {
         </h1>
         <p className="text-slate-600 mt-1 text-sm max-w-2xl">
           Connect a desktop AI assistant to your Paybacker account so you can ask about
-          your transactions, subscriptions, budgets and disputes in natural language.
+          your subscriptions and disputes in natural language.
         </p>
       </div>
 
@@ -227,7 +226,7 @@ export default function McpSettingsPage() {
             </div>
             <span className="text-sm font-medium text-slate-900">Read your data</span>
             <span className="text-xs text-slate-600">
-              Transactions, subscriptions, budget, net worth and open disputes
+              Tracked subscriptions and open disputes
             </span>
           </div>
           <div className="flex flex-col items-start gap-2">
@@ -236,7 +235,7 @@ export default function McpSettingsPage() {
             </div>
             <span className="text-sm font-medium text-slate-900">Ask in English</span>
             <span className="text-xs text-slate-600">
-              &ldquo;What did I spend on food last month?&rdquo; &mdash; your assistant queries Paybacker directly
+              &ldquo;Which subscriptions renew next?&rdquo; &mdash; your assistant queries Paybacker directly
             </span>
           </div>
           <div className="flex flex-col items-start gap-2">
@@ -344,7 +343,7 @@ export default function McpSettingsPage() {
             </li>
             <li>
               Click Add, then ask Claude{' '}
-              <span className="italic">&ldquo;what are my Paybacker account balances?&rdquo;</span>
+              <span className="italic">&ldquo;which disputes are still open in Paybacker?&rdquo;</span>
             </li>
           </ol>
         ) : setupTab === 'ChatGPT' ? (

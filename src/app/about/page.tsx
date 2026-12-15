@@ -1,5 +1,7 @@
+import SocialLinks from '@/components/SocialLinks';
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { MarkNav } from '../blog/_shared';
 import type { CSSProperties } from 'react';
 import './styles.css';
 
@@ -35,42 +37,6 @@ export const metadata: Metadata = {
 type CSSVarProperties = CSSProperties & Record<`--${string}`, string | number>;
 
 const SIGNUP_HREF = '/auth/signup';
-const SIGNIN_HREF = '/auth/login';
-
-function MarkNav({ active }: { active: 'About' | 'Pricing' | 'Blog' | 'Careers' }) {
-  const links: ReadonlyArray<readonly [typeof active, string]> = [
-    ['About', '/about'],
-    ['Pricing', '/pricing'],
-    ['Blog', '/blog'],
-    ['Careers', '/careers'],
-  ];
-  return (
-    <div className="nav-shell">
-      <nav className="nav-pill" aria-label="Primary">
-        <Link className="nav-logo" href="/">
-          <span className="pay">Pay</span>
-          <span className="backer">backer</span>
-        </Link>
-        <div className="nav-links">
-          {links.map(([label, href]) => (
-            <Link
-              key={label}
-              href={href}
-              className={active === label ? 'is-active' : undefined}
-              aria-current={active === label ? 'page' : undefined}
-            >
-              {label}
-            </Link>
-          ))}
-        </div>
-        <div className="nav-cta-row">
-          <Link className="nav-signin" href={SIGNIN_HREF}>Sign in</Link>
-          <Link className="nav-start" href={SIGNUP_HREF}>Start Free</Link>
-        </div>
-      </nav>
-    </div>
-  );
-}
 
 function MarkFoot() {
   return (
@@ -90,7 +56,7 @@ function MarkFoot() {
           <div className="footer-col">
             <h5>Product</h5>
             <Link href="/dashboard/complaints">Disputes Centre</Link>
-            <Link href="/dashboard/money-hub">Money Hub</Link>
+            <Link href="/check">Free case check</Link>
             <Link href="/dashboard">Pocket Agent</Link>
             <Link href="/deals">Deals</Link>
             <Link href="/tools">Free tools</Link>
@@ -115,11 +81,7 @@ function MarkFoot() {
           <div className="footer-col">
             <h5>Connect</h5>
             <div className="footer-socials" style={{ marginBottom: 14 }}>
-              <a href="https://x.com/PaybackerUK" aria-label="X" target="_blank" rel="noopener noreferrer">𝕏</a>
-              <a href="https://www.instagram.com/paybacker.co.uk/" aria-label="Instagram" target="_blank" rel="noopener noreferrer">◎</a>
-              <a href="https://www.facebook.com/profile.php?id=61579563073310" aria-label="Facebook" target="_blank" rel="noopener noreferrer">f</a>
-              <a href="https://www.tiktok.com/@paybacker.co.uk" aria-label="TikTok" target="_blank" rel="noopener noreferrer">♪</a>
-              <a href="https://www.linkedin.com/company/112575954/" aria-label="LinkedIn" target="_blank" rel="noopener noreferrer">in</a>
+              <SocialLinks />
             </div>
             <a href="mailto:hello@paybacker.co.uk">hello@paybacker.co.uk</a>
           </div>
@@ -175,7 +137,7 @@ const VALUES: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     'Your data stays in the UK',
-    'Read-only bank sync via Yapily (FCA-authorised). ICO registered. We never sell, rent, or train models on your transactions. Export or delete everything in one click.',
+    'You can enter details manually, choose which inboxes to connect and disconnect them in settings.',
   ],
   [
     'Small money matters',
@@ -201,7 +163,7 @@ export default function AboutPage() {
           <span className="eyebrow">
             About · Paybacker LTD · Launched March 2026
             <span className="eyebrow-dot" aria-hidden="true"> · </span>
-            <span className="eyebrow-trust">ICO registered · FCA-authorised via Yapily</span>
+            <span className="eyebrow-trust">ICO registered · UK company</span>
           </span>
           <h1
             style={{
@@ -543,7 +505,7 @@ export default function AboutPage() {
             >
               <span>🇬🇧 UK-registered &amp; UK-hosted</span>
               <span>·</span>
-              <span>FCA-authorised bank sync via Yapily</span>
+              <span>Optional inbox scanning</span>
               <span>·</span>
               <span>ICO registered</span>
               <span>·</span>

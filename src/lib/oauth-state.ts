@@ -40,6 +40,7 @@ interface StatePayload {
   n: string; // nonce
   iat: number; // issued at, ms since epoch
   p: OAuthStatePurpose;
+  onboarding?: true;
 }
 
 export type OAuthStateFailure =
@@ -54,7 +55,7 @@ export type OAuthStateFailure =
   | 'no_secret';
 
 export type OAuthStateResult =
-  | { ok: true; userId: string }
+  | { ok: true; userId: string; onboarding?: true }
   | { ok: false; reason: OAuthStateFailure };
 
 let warnedFallback = false;
@@ -96,6 +97,7 @@ export function createOAuthState(
   userId: string,
   purpose: OAuthStatePurpose,
   now: number = Date.now(),
+  onboarding = false,
 ): { state: string; nonce: string } | null {
   const key = signingKey();
   if (!key) {
@@ -104,6 +106,8 @@ export function createOAuthState(
   }
   const nonce = randomBytes(16).toString('base64url');
   const payload: StatePayload = { u: userId, n: nonce, iat: now, p: purpose };
+  // Carry a single signed flag, never a caller-supplied return URL.
+  if (onboarding) payload.onboarding = true;
   const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   return { state: `${body}.${sign(body, key)}`, nonce };
 }
@@ -157,6 +161,7 @@ export function verifyOAuthState(
   if (!opts.sessionUserId || payload.u !== opts.sessionUserId) {
     return { ok: false, reason: 'user_mismatch' };
   }
+  if (payload.onboarding === true) return { ok: true, userId: payload.u, onboarding: true };
   return { ok: true, userId: payload.u };
 }
 

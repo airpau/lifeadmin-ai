@@ -1,49 +1,4 @@
-/**
- * Paybacker Assistant — per-user MCP server over streamable HTTP.
- *
- * Deployed at https://paybacker.co.uk/api/mcp/v1
- *
- * WHY THIS EXISTS
- *
- * There were already two MCP surfaces and neither let a user connect
- * Claude to their OWN money:
- *
- *   /api/mcp              founder/ops server. One static MCP_BEARER_TOKEN,
- *                         30 tools, can write. Not per-user, and not
- *                         something to hand a customer.
- *   packages/paybacker-mcp  the right tools (accounts, transactions,
- *                         subscriptions, budget, net worth, disputes),
- *                         but stdio ONLY and never published to npm, so
- *                         `npx -y @paybacker/mcp` 404s. A cloud connector
- *                         has nothing to reach.
- *
- * Meanwhile the underlying REST routes under /api/mcp/* are already
- * HTTPS, already authenticated with a per-user `pbk_` token, and already
- * Pro-gated. The only missing piece was an MCP transport in front of
- * them. That is all this is.
- *
- * CLAUDE.md lists "Paybacker Assistant (MCP integration)" as a Pro
- * feature; this is the surface that actually delivers it.
- *
- * DESIGN
- *
- * Every tool proxies to its existing REST route with the caller's own
- * bearer token, rather than re-implementing the query. That keeps ONE
- * implementation of each shape, so a fix to the REST route (the account
- * masking, the deleted_at filter, the dedupe_key field) reaches the MCP
- * surface for free and the two can never drift.
- *
- * Auth is checked once at the transport so an invalid or non-Pro token
- * fails on the first call rather than on the first tool. The bearer is
- * then passed through to the internal calls, which authenticate again.
- * That is deliberate: it means there is no privileged internal path that
- * skips the Pro gate, and no way for a bug here to widen access.
- *
- * READ ONLY. Every tool is a GET. Nothing here can move money, change a
- * category, cancel a subscription or touch a dispute. That is the whole
- * point of it being safe to hand to a cloud connector.
- */
-
+/** Per-user, read-only Paybacker Assistant. Each tool uses the caller’s own token. */
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -55,7 +10,7 @@ export const runtime = 'nodejs';
 const SERVER_NAME = 'paybacker-assistant';
 const SERVER_VERSION = '1.0.0';
 /** Keep in sync with the server.tool(...) registrations below. */
-const TOOL_COUNT = 12;
+const TOOL_COUNT = 7;
 
 function appBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL || 'https://paybacker.co.uk').replace(/\/$/, '');
@@ -116,37 +71,8 @@ function createAssistantServer(bearer: string): McpServer {
   );
 
   server.tool(
-    'get_accounts',
-    'Lists the user\'s connected bank accounts with institution, masked reference, account type and latest known balance. Check balance_class before totalling anything: "liability" accounts are credit cards and loans, which are debt rather than money, and must not be added to cash. Check balance_scope too — "connection" means the balance is shared across every account on that connection rather than being that account\'s own.',
-    {
-      include_inactive: z
-        .boolean()
-        .optional()
-        .describe('Include archived connections. Defaults to false.'),
-    },
-    async ({ include_inactive }) =>
-      callRest('/api/mcp/accounts', { include_inactive }, bearer),
-  );
-
-  server.tool(
-    'get_transactions',
-    'Lists bank transactions, newest first. amount_gbp is signed: negative is money out, positive is money in. Use account_ref to restrict to one account when a connection carries several, otherwise a business current account and its credit cards come back mixed together.',
-    {
-      since: z.string().optional().describe('ISO date, inclusive lower bound (YYYY-MM-DD).'),
-      until: z.string().optional().describe('ISO date, inclusive upper bound (YYYY-MM-DD).'),
-      category: z.string().optional().describe('Filter to one spending category, e.g. energy.'),
-      account_ref: z
-        .string()
-        .optional()
-        .describe('Masked account reference from get_accounts, e.g. ••••Xrvw.'),
-      limit: z.number().min(1).max(500).optional().describe('Default 100, maximum 500.'),
-    },
-    async (args) => callRest('/api/mcp/transactions', args, bearer),
-  );
-
-  server.tool(
     'get_subscriptions',
-    'Lists tracked subscriptions and recurring payments with amount, billing cycle, category and next billing date. Note these are TRACKED, not necessarily reflected in the spending totals, so a subscription can exist here without a matching categorised transaction.',
+    'Lists tracked subscriptions and recurring payments with amount, billing cycle, category and next billing date.',
     {
       include_dismissed: z
         .boolean()
@@ -158,20 +84,6 @@ function createAssistantServer(bearer: string): McpServer {
   );
 
   server.tool(
-    'get_budget_summary',
-    'Returns the current budget position: limits per category, spend against each, and how much is left.',
-    {},
-    async () => callRest('/api/mcp/budget', {}, bearer),
-  );
-
-  server.tool(
-    'get_net_worth_snapshot',
-    'Returns the latest net worth snapshot: assets, liabilities and the resulting position.',
-    {},
-    async () => callRest('/api/mcp/net-worth', {}, bearer),
-  );
-
-  server.tool(
     'get_open_disputes',
     'Lists bill disputes and complaints with their status, the merchant, and where each has got to.',
     {
@@ -179,18 +91,6 @@ function createAssistantServer(bearer: string): McpServer {
       limit: z.number().min(1).max(200).optional(),
     },
     async (args) => callRest('/api/mcp/disputes', args, bearer),
-  );
-
-  server.tool(
-    'search_transactions',
-    'Free-text search across transaction descriptions and merchant names. Use this for "what did I pay British Gas" style questions rather than pulling every transaction and filtering.',
-    {
-      q: z.string().min(1).max(80).describe('Search text.'),
-      since: z.string().optional().describe('ISO date lower bound.'),
-      until: z.string().optional().describe('ISO date upper bound.'),
-      limit: z.number().min(1).max(200).optional(),
-    },
-    async (args) => callRest('/api/mcp/search', args, bearer),
   );
 
   server.tool(

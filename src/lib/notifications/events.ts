@@ -114,31 +114,22 @@ export interface EventMeta {
  * (if connected). Critical events default WhatsApp = true because
  * users on WhatsApp opted in expecting urgent stuff to come through.
  */
+export const RETIRED_EVENTS = new Set<string>([
+  'income_received', 'budget_alert', 'unused_subscription', 'overcharge_detected',
+  'money_received', 'large_upcoming_bill', 'unusual_charge', 'payday_summary',
+  'payment_received', 'payment_outgoing', 'dd_warning',
+]);
+
 export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'price_increase',
     label: 'Price hike detected',
-    description: 'When a recurring bill (council tax, energy, insurance etc.) goes up by 5%+.',
+    description: 'Your inbox or saved documents show an increase in a recurring bill.',
     defaultEmail: true, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
     allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
     group: 'alerts',
     scheduleKind: 'system',
     critical: true,
-  },
-  {
-    event: 'income_received',
-    label: 'Money received',
-    description: 'A salary, refund, transfer-in, or other income has landed in one of your connected accounts. Emma-style "Good news" buzz. Paid plans only.',
-    // Telegram + WhatsApp + push by default — short positive nudges
-    // that only need a buzz on the user's preferred Pocket Agent.
-    // Email defaults OFF so we don't clog the inbox with one mail per
-    // credit. WhatsApp default false because per-message cost adds up
-    // fast on high-frequency events; users can flip it on if they want.
-    defaultEmail: false, defaultTelegram: true, defaultWhatsapp: false, defaultPush: true,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'alerts',
-    scheduleKind: 'system',
-    proOnly: true,
   },
   {
     event: 'dispute_reply',
@@ -181,38 +172,9 @@ export const EVENT_CATALOG: EventMeta[] = [
     defaultLeadTimeDays: [30, 14, 7],
   },
   {
-    event: 'budget_alert',
-    label: 'Budget alerts',
-    description: "You've hit 80% or 100% of a budget category.",
-    defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'alerts',
-    scheduleKind: 'threshold',
-  },
-  {
-    event: 'unused_subscription',
-    label: 'Unused subscription',
-    description: "Subscriptions you haven't used in 30+ days.",
-    defaultEmail: true, defaultTelegram: true, defaultWhatsapp: false, defaultPush: false,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'alerts',
-    scheduleKind: 'cron',
-    defaultCron: '0 7 * * 1',
-  },
-  {
     event: 'savings_milestone',
     label: 'Savings milestones',
     description: 'Hit £100 / £500 / £1,000 / £5,000 saved through Paybacker.',
-    defaultEmail: true, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'alerts',
-    scheduleKind: 'system',
-    critical: true,
-  },
-  {
-    event: 'overcharge_detected',
-    label: 'Overcharge detected',
-    description: 'A duplicate or anomalous charge has landed on your account.',
     defaultEmail: true, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
     allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
     group: 'alerts',
@@ -231,39 +193,12 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'money_recovered',
     label: 'Money recovered',
-    description: 'A refund or settlement has hit your account from one of your active disputes.',
+    description: 'A refund or settlement was recorded for one of your disputes.',
     defaultEmail: true, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
     allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
     group: 'alerts',
     scheduleKind: 'system',
     critical: true,
-  },
-  {
-    event: 'money_received',
-    label: 'Money received',
-    description: 'A credit (salary, customer payment, refund) has landed in a connected account.',
-    defaultEmail: false, defaultTelegram: true, defaultWhatsapp: false, defaultPush: true,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'alerts',
-    scheduleKind: 'threshold',
-  },
-  {
-    event: 'large_upcoming_bill',
-    label: 'Large upcoming bill',
-    description: 'A scheduled payment over your configured threshold is due soon.',
-    defaultEmail: false, defaultTelegram: true, defaultWhatsapp: false, defaultPush: true,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'alerts',
-    scheduleKind: 'threshold',
-  },
-  {
-    event: 'unusual_charge',
-    label: 'Unusual charge',
-    description: 'A bank charge that is significantly higher than the merchant\'s usual amount.',
-    defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'alerts',
-    scheduleKind: 'system',
   },
   {
     event: 'support_reply',
@@ -278,7 +213,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'weekly_digest',
     label: 'Weekly digest',
-    description: 'Weekly recap of spending, savings and what you actioned.',
+    description: 'Weekly summary of subscriptions and dispute activity.',
     defaultEmail: true, defaultTelegram: false, defaultWhatsapp: true, defaultPush: false,
     allowedChannels: ['email', 'telegram', 'whatsapp'],
     group: 'summaries',
@@ -288,7 +223,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'monthly_recap',
     label: 'Monthly recap',
-    description: 'End-of-month financial summary.',
+    description: 'Monthly summary of subscriptions and disputes.',
     defaultEmail: true, defaultTelegram: true, defaultWhatsapp: false, defaultPush: false,
     allowedChannels: ['email', 'telegram', 'whatsapp'],
     group: 'summaries',
@@ -298,7 +233,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'morning_summary',
     label: 'Morning briefing (7:30am)',
-    description: 'Daily morning Pocket Agent briefing — spending, renewals, disputes.',
+    description: 'Start your day with subscription renewals and dispute updates.',
     defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: false,
     allowedChannels: ['telegram', 'whatsapp', 'push'],
     group: 'summaries',
@@ -309,23 +244,12 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'evening_summary',
     label: 'Evening recap (5pm)',
-    description: 'End-of-day spending recap.',
+    description: 'End-of-day summary of subscriptions and disputes.',
     defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: false,
     allowedChannels: ['telegram', 'whatsapp', 'push'],
     group: 'summaries',
     scheduleKind: 'cron',
     defaultCron: '0 17 * * *',
-    proOnly: true,
-  },
-  {
-    event: 'payday_summary',
-    label: 'Payday summary',
-    description: 'Income matched to upcoming bills the day after payday.',
-    defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: false,
-    allowedChannels: ['telegram', 'whatsapp', 'push'],
-    group: 'summaries',
-    scheduleKind: 'cron',
-    defaultCron: '0 9 * * *',
     proOnly: true,
   },
   {
@@ -341,7 +265,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'targeted_deal',
     label: 'Category offers',
-    description: 'Offers in categories you already spend in.',
+    description: 'Offers for your subscription categories.',
     defaultEmail: true, defaultTelegram: false, defaultWhatsapp: false, defaultPush: false,
     allowedChannels: ['email', 'telegram', 'whatsapp'],
     group: 'marketing',
@@ -351,7 +275,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'daily_digest',
     label: 'Daily digest',
-    description: 'Daily consolidated alert: price hikes, switching deals, and personalised savings opportunities.',
+    description: 'A daily roundup of switching deals and potential savings on tracked subscriptions.',
     defaultEmail: true, defaultTelegram: false, defaultWhatsapp: false, defaultPush: false,
     allowedChannels: ['email', 'telegram', 'whatsapp'],
     group: 'marketing',
@@ -361,7 +285,7 @@ export const EVENT_CATALOG: EventMeta[] = [
   {
     event: 'reconnect_required',
     label: 'Reconnect needed',
-    description: 'A bank or email connection has expired and needs reauthorisation.',
+    description: 'An email connection has expired. Reconnect it to keep scanning your inbox.',
     defaultEmail: true, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
     allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
     group: 'service',
@@ -426,33 +350,6 @@ export const EVENT_CATALOG: EventMeta[] = [
     scheduleKind: 'cron',
     defaultCron: '0 9 * * 1',
     proOnly: true,
-  },
-  {
-    event: 'payment_received',
-    label: 'Payment received',
-    description: 'A credit (salary, refund, transfer-in) lands in a connected account.',
-    defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'alerts',
-    scheduleKind: 'threshold',
-  },
-  {
-    event: 'payment_outgoing',
-    label: 'Large outgoing payment',
-    description: 'A debit clears that is over your configured "notify me" threshold.',
-    defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'alerts',
-    scheduleKind: 'threshold',
-  },
-  {
-    event: 'dd_warning',
-    label: 'Upcoming direct debit',
-    description: 'A direct debit is about to leave your account in the next 24-72h.',
-    defaultEmail: false, defaultTelegram: true, defaultWhatsapp: true, defaultPush: true,
-    allowedChannels: ['email', 'telegram', 'whatsapp', 'push'],
-    group: 'reminders',
-    scheduleKind: 'system',
   },
   {
     event: 'welcome',

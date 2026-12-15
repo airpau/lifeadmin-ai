@@ -1,3 +1,4 @@
+import { isRetiredAlert } from '@/lib/whatsapp/retired-alerts';
 /**
  * Phase 2 release cron — sends WhatsApp alerts that were deferred to the user's
  * preferred hour once that hour arrives. Runs hourly.
@@ -49,7 +50,7 @@ export async function GET(req: NextRequest) {
   const sb = admin();
   const { data: due, error } = await sb
     .from('whatsapp_alert_queue')
-    .select('id, user_id, event_type, payload')
+    .select('id, user_id, event_type, template_name, payload')
     .eq('status', 'pending')
     .lte('release_after', new Date().toISOString())
     // Leave digest-destined rows for /api/cron/whatsapp-evening-digest.
@@ -70,6 +71,10 @@ export async function GET(req: NextRequest) {
   let failed = 0;
   for (const row of due) {
     try {
+      if (isRetiredAlert(row)) {
+        await sb.from('whatsapp_alert_queue').update({ status: 'cancelled' }).eq('id', row.id);
+        continue;
+      }
       await sendNotification(sb, {
         userId: row.user_id as string,
         event: row.event_type as NotificationEventType,

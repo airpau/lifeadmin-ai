@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createClient as createAdmin } from '@supabase/supabase-js';
@@ -74,6 +75,7 @@ function getAdmin() {
  * Body: { connectionId?: string } — omit to sync all active connections
  */
 export async function POST(request: NextRequest) {
+  if (isRetiredApi('/api/bank/sync-now')) return retiredResponse();
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
 

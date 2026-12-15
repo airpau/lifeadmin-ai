@@ -205,15 +205,6 @@ const generateComplaintWithContext: ChatTool = {
       .eq('id', userId)
       .single();
 
-    // Pull recent transactions for this provider
-    const { data: recentTx } = await admin
-      .from('bank_transactions')
-      .select('amount, description, timestamp')
-      .eq('user_id', userId)
-      .ilike('description', `%${args.provider_name}%`)
-      .order('timestamp', { ascending: false })
-      .limit(5);
-
     const context: any = {
       provider: args.provider_name,
       issue: args.issue,
@@ -241,16 +232,8 @@ const generateComplaintWithContext: ChatTool = {
       };
     }
 
-    if (recentTx && recentTx.length > 0) {
-      context.recent_payments = recentTx.map(tx => ({
-        amount: `£${Math.abs(parseFloat(String(tx.amount))).toFixed(2)}`,
-        date: new Date(tx.timestamp).toLocaleDateString('en-GB'),
-        description: tx.description,
-      }));
-    }
-
     return {
-      message: 'I have gathered your subscription details, profile information, and recent payment history. Use this context to write the complaint letter in the Complaints section of your dashboard for a fully formatted, legally referenced letter.',
+      message: 'I have gathered your subscription details and profile information. Use this context to write the complaint letter in the Complaints section of your dashboard for a fully formatted, legally referenced letter.',
       context,
       action: `Go to your Complaints page and describe: "${args.issue}". Your details will be auto-filled.`,
       complaints_url: `https://paybacker.co.uk/dashboard/complaints?company=${encodeURIComponent(args.provider_name)}&issue=${encodeURIComponent(args.issue)}${args.desired_outcome ? `&outcome=${encodeURIComponent(args.desired_outcome)}` : ''}`,
@@ -291,7 +274,7 @@ const getScannerOpportunities: ChatTool = {
 
     if (error) return { error: error.message };
     if (!data || data.length === 0) {
-      return { message: 'No pending opportunities found. Connect your bank account or run an email scan to detect savings opportunities.' };
+      return { message: 'No pending opportunities found. Run an inbox scan to detect savings opportunities.' };
     }
 
     const totalPotential = data.reduce((sum, t) => sum + (parseFloat(String(t.disputed_amount)) || 0), 0);
@@ -369,130 +352,9 @@ const getContractAlerts: ChatTool = {
   },
 };
 
-const detectPriceIncreases: ChatTool = {
-  name: 'detect_price_increases',
-  description:
-    'Check if any of your recurring payments have increased in price recently. Use when the user asks "have any of my bills gone up?", "price increases?", "am I paying more than before?", "any hidden price rises?".',
-  input_schema: {
-    type: 'object' as const,
-    properties: {},
-    required: [],
-  },
-  handler: async (_args: Record<string, never>, userId: string) => {
-    const admin = getAdmin();
-
-    const { data: alerts, error } = await admin
-      .from('price_increase_alerts')
-      .select('merchant_normalized, old_amount, new_amount, increase_pct, annual_impact, old_date, new_date, status')
-      .eq('user_id', userId)
-      .eq('status', 'active')
-      .order('annual_impact', { ascending: false });
-
-    if (error) return { error: error.message };
-    if (!alerts || alerts.length === 0) {
-      return { message: 'No price increases detected on your recurring payments. We check daily after your bank syncs.' };
-    }
-
-    const totalAnnualImpact = alerts.reduce((sum, a) => sum + parseFloat(String(a.annual_impact)), 0);
-
-    return {
-      price_increases: alerts.map(a => ({
-        merchant: a.merchant_normalized,
-        old_amount: `£${parseFloat(String(a.old_amount)).toFixed(2)}`,
-        new_amount: `£${parseFloat(String(a.new_amount)).toFixed(2)}`,
-        increase: `${a.increase_pct}%`,
-        annual_impact: `£${parseFloat(String(a.annual_impact)).toFixed(2)}/year`,
-      })),
-      count: alerts.length,
-      total_annual_impact: `£${totalAnnualImpact.toFixed(2)}/year`,
-      message: `Found ${alerts.length} price increase${alerts.length !== 1 ? 's' : ''} costing you £${totalAnnualImpact.toFixed(2)} more per year. You can write a complaint letter or find a better deal for any of these.`,
-    };
-  },
-};
-
-const manageChallenges: ChatTool = {
-  name: 'manage_challenges',
-  description:
-    'List active savings challenges, check progress, or see available challenges. Use when the user asks "what challenges do I have?", "how are my challenges going?", "any challenges I can start?", "check my challenge progress".',
-  input_schema: {
-    type: 'object' as const,
-    properties: {
-      action: {
-        type: 'string',
-        description: 'What to do: "list" (show active + available), "progress" (check active challenge progress)',
-      },
-    },
-    required: [],
-  },
-  handler: async (args: { action?: string }, userId: string) => {
-    const admin = getAdmin();
-
-    // Get user's active challenges with template data
-    const { data: userChallenges } = await admin
-      .from('user_challenges')
-      .select('id, status, started_at, completed_at, template:challenge_templates(name, description, type, duration_days, reward_points, icon)')
-      .eq('user_id', userId)
-      .order('created_at', { ascending: false });
-
-    const active = (userChallenges || []).filter(uc => uc.status === 'active');
-    const completed = (userChallenges || []).filter(uc => uc.status === 'completed');
-
-    // Get available templates
-    const usedIds = new Set((userChallenges || []).filter(uc => uc.status === 'active' || uc.status === 'completed').map(uc => (uc as any).template_id));
-    const { data: templates } = await admin
-      .from('challenge_templates')
-      .select('id, name, description, type, duration_days, reward_points, icon')
-      .eq('active', true);
-
-    const available = (templates || []).filter(t => !usedIds.has(t.id));
-
-    const result: any = {
-      active_challenges: active.map(uc => {
-        const t = uc.template as any;
-        const startedAt = new Date(uc.started_at);
-        const now = new Date();
-        const daysElapsed = Math.floor((now.getTime() - startedAt.getTime()) / (24 * 60 * 60 * 1000));
-        return {
-          id: uc.id,
-          name: t?.name,
-          type: t?.type,
-          icon: t?.icon,
-          reward_points: t?.reward_points,
-          days_elapsed: daysElapsed,
-          duration_days: t?.duration_days,
-          days_remaining: t?.duration_days ? Math.max(0, t.duration_days - daysElapsed) : null,
-        };
-      }),
-      completed_count: completed.length,
-      total_points_from_challenges: completed.reduce((sum, uc) => sum + ((uc.template as any)?.reward_points || 0), 0),
-      available_count: available.length,
-      available_challenges: available.slice(0, 5).map(t => ({
-        name: t.name,
-        icon: t.icon,
-        type: t.type,
-        reward_points: t.reward_points,
-        duration: t.duration_days ? `${t.duration_days} days` : 'One-time action',
-      })),
-      challenges_url: 'https://paybacker.co.uk/dashboard/rewards',
-    };
-
-    if (active.length > 0) {
-      result.message = `You have ${active.length} active challenge${active.length !== 1 ? 's' : ''}. ${available.length} more available to start.`;
-    } else if (available.length > 0) {
-      result.message = `No active challenges. ${available.length} challenges available to start. Visit your Rewards page to begin.`;
-    } else {
-      result.message = 'You have completed all available challenges. Check back soon for new ones!';
-    }
-
-    return result;
-  },
-};
-
 export const crossTabTools: ChatTool[] = [
   findDeals,
   generateComplaintWithContext,
   getScannerOpportunities,
   getContractAlerts,
-  detectPriceIncreases,
-  manageChallenges,
 ];

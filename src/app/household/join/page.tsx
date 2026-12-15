@@ -95,13 +95,13 @@ function JoinInner() {
       <h1 className="mb-2 text-xl font-semibold text-slate-900">Accept your Household seat</h1>
       <p className="mb-4 text-sm leading-relaxed text-slate-600">
         You have been given a seat on someone else&rsquo;s Paybacker Household plan.
-        Accepting unlocks unlimited dispute letters, unlimited bank and email
-        connections, the Money Hub and the Pocket Agent, at no cost to you.
+        Accepting unlocks unlimited dispute letters, unlimited email
+        connections and the Pocket Agent, at no cost to you.
       </p>
       <p className="mb-6 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
         <strong>Your money stays private.</strong> Your account is completely
         separate from everyone else on the plan. They cannot see your accounts,
-        transactions, budgets or disputes, and you cannot see theirs. The only
+        subscriptions, documents or disputes, and you cannot see theirs. The only
         thing shared is the bill.
       </p>
 

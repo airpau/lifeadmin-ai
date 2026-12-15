@@ -7,9 +7,7 @@
  *
  * Used by:
  *   - api/gmail/scan   (instead of fire-and-forget immediate send)
- *   - cron/telegram-price-increase-detection  (non-urgent increases ≤ £20/mo)
- *   - cron/telegram-alerts  (non-urgent detected issues)
- *   - cron/telegram-evening-summary  (flushes queue once per day)
+ *   - cron/telegram-alerts (queue new reminders and send pending items once daily)
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -42,8 +40,6 @@ const ALERT_EMOJI: Record<string, string> = {
   subscription_detected: '🟢',
   deal_available:        '🟢',
   contract_expiring:     '🔴',
-  budget_overrun:        '🔴',
-  unused_subscription:   '🔵',
   dispute_response:      '📩',
 };
 
@@ -76,10 +72,6 @@ export function buildAlertLine(a: {
       return `${emoji} ${provider} — cheaper deal${a.amount_change ? `, save ${fmt(Math.abs(a.amount_change))}/mo` : ''}`;
     case 'contract_expiring':
       return `${emoji} ${provider} — contract expiring soon`;
-    case 'budget_overrun':
-      return `${emoji} ${provider} — budget exceeded by ${fmt(a.amount_change ?? 0)}`;
-    case 'unused_subscription':
-      return `${emoji} ${provider} — not used in 60+ days (${fmt(a.amount ?? 0)}/mo)`;
     case 'dispute_response':
       return `${emoji} ${provider} — supplier response received`;
     default:
@@ -180,6 +172,7 @@ export async function queueTelegramAlert(
   supabase: SupabaseClient,
   params: PendingAlertParams,
 ): Promise<boolean> {
+  if (!Object.hasOwn(ALERT_EMOJI, params.alertType)) return false;
   const { error } = await supabase
     .from('telegram_pending_alerts')
     .insert({
@@ -209,7 +202,7 @@ export async function queueTelegramAlert(
 /**
  * Flush all pending alerts for a user into a single batched digest message.
  * Marks all flushed alerts as status='sent'.
- * Called by the evening summary cron once per day.
+ * Called by the daily Telegram alerts job.
  *
  * Single alert  → direct message with full action buttons.
  * Multiple alerts → numbered list + number buttons to expand each item.
@@ -227,6 +220,7 @@ export async function sendBatchedDigest(
     .select('*')
     .eq('user_id', userId)
     .eq('status', 'pending')
+    .in('alert_type', Object.keys(ALERT_EMOJI))
     .order('queued_at', { ascending: true })
     .limit(10);
 

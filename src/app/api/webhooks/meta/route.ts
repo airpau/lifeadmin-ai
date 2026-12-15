@@ -140,7 +140,7 @@ async function generateReply(anthropic: Anthropic, type: string, message: string
     max_tokens: 200,
     system: `${prompts[type] || prompts.facebook_comment}
 
-Paybacker is a UK consumer rights platform. Free AI complaint letters citing UK law. Bank scanning. 59+ deals. Subscription tracking.
+Paybacker is a UK consumer rights platform. Free AI complaint letters citing UK law. Inbox scans, deals and manual subscription tracking. Only discuss these current product features.
 
 Rules: Never use em dashes. Never share revenue, user counts, or technical details. If spam, respond SKIP. Keep it natural, not corporate.`,
     messages: [{ role: 'user', content: `Message: "${message}"\n\nReply (or SKIP if spam):` }],

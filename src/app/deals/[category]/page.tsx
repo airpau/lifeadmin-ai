@@ -135,13 +135,13 @@ export default async function CategoryDealsPage({ params }: { params: Promise<{ 
             </div>
             <h2>Get personalised {label} recommendations</h2>
             <p className="sub">
-              Connect your bank account and Paybacker will analyse your actual bills, alert
+              Connect your email inbox and Paybacker will analyse your bills, alert
               you before contracts renew, and show you the best deals based on what you
               really pay.
             </p>
             <div className="tick-row">
               <span><CheckCircle className="h-4 w-4" aria-hidden="true" /> Free to start</span>
-              <span><CheckCircle className="h-4 w-4" aria-hidden="true" /> Bank-level security</span>
+              <span><CheckCircle className="h-4 w-4" aria-hidden="true" /> Optional inbox access</span>
               <span><CheckCircle className="h-4 w-4" aria-hidden="true" /> Renewal alerts at 30, 14, 7 days</span>
             </div>
             <Link href="/auth/signup" className="btn-mint">

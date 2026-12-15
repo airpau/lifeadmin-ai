@@ -103,8 +103,8 @@ export default function Page() {
         },
       ]}
       cta={{
-        title: 'Paybacker finds these automatically from your bank feed.',
-        body: 'You typed this list from memory, and the ones you forgot are the ones costing you the most. Connect your bank read-only and Paybacker pulls out every recurring payment, spots the ones that quietly rose, flags renewals before they hit, and drafts the cancellation email citing the right law. Free plan, no card needed, and the connection is read-only.',
+        title: 'Find the receipts you missed.',
+        body: 'Add subscriptions by hand or review your email receipts. Track renewals, check for price rises and draft a complaint if a charge looks wrong.',
       }}
     disclaimer={MONEY_DISCLAIMER}
     />

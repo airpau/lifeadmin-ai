@@ -5,6 +5,7 @@ import { PLAN_LIMITS, getEffectiveTier } from '@/lib/plan-limits';
 import { createOAuthState, setOAuthNonceCookie } from '@/lib/oauth-state';
 
 export async function GET(request: NextRequest) {
+  const onboarding = request.nextUrl.searchParams.get('from') === 'onboarding';
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
@@ -21,7 +22,8 @@ export async function GET(request: NextRequest) {
       .from('email_connections')
       .select('id')
       .eq('user_id', user.id)
-      .eq('status', 'active');
+      .eq('status', 'active')
+      .is('archived_at', null);
     const count = existing?.length ?? 0;
     if (count >= maxEmails) {
       const errorCopy =
@@ -40,8 +42,9 @@ export async function GET(request: NextRequest) {
   }
 
   // Signed state + nonce cookie, verified in the callback (CSRF protection).
-  const signed = createOAuthState(user.id, 'gmail');
+  const signed = createOAuthState(user.id, 'gmail', Date.now(), onboarding);
   if (!signed) {
+    if (onboarding) return NextResponse.redirect(new URL('/onboarding?error=gmail_auth_failed', request.url));
     return NextResponse.redirect(
       new URL(`/dashboard/profile?error=${encodeURIComponent('Gmail connection is temporarily unavailable. Please try again later.')}`, request.url),
     );

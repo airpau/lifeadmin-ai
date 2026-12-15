@@ -33,6 +33,7 @@ export interface SuppressionFingerprint {
 export async function buildPriceAlertSuppressor(
   supabase: SupabaseClient,
   userId: string,
+  eligibleAlertIds?: ReadonlySet<string>,
 ): Promise<(candidate: SuppressionFingerprint) => boolean> {
   const sinceIso = new Date(
     Date.now() - DISMISSED_SUPPRESSION_DAYS * 24 * 60 * 60 * 1000,
@@ -40,7 +41,7 @@ export async function buildPriceAlertSuppressor(
 
   const { data: existing } = await supabase
     .from('price_increase_alerts')
-    .select('merchant_normalized, old_amount, new_amount, status, created_at')
+    .select('id, merchant_normalized, old_amount, new_amount, status, created_at')
     .eq('user_id', userId)
     .in('status', ['active', 'dismissed', 'actioned']);
 
@@ -48,6 +49,7 @@ export async function buildPriceAlertSuppressor(
   const recentFingerprints = new Set<string>();
 
   for (const row of existing ?? []) {
+    if (eligibleAlertIds && !eligibleAlertIds.has(row.id)) continue;
     const merchant = String(row.merchant_normalized ?? '').toLowerCase().trim();
     if (!merchant) continue;
     if (row.status === 'active') {

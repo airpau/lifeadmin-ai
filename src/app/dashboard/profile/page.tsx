@@ -4,13 +4,11 @@
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
-import { User, Mail, CreditCard, TrendingUp, Clock, CheckCircle2, AlertCircle, Trash2, Pencil, Save, MapPin, FileText, Loader2, Sparkles, Download, Lock, X, Eye, EyeOff, ChevronRight } from 'lucide-react';
+import { User, Mail, CreditCard, TrendingUp, Clock, CheckCircle2, AlertCircle, Trash2, Pencil, Save, MapPin, Loader2, Sparkles, Download, Lock, X, Eye, EyeOff } from 'lucide-react';
 import Link from 'next/link';
 import { formatGBP } from '@/lib/format';
-import FinancialReport from '@/components/reports/FinancialReport';
 import { NotificationsManager } from '@/components/profile/NotificationsManager';
 import { WhatsAppAlertsCard } from '@/components/profile/WhatsAppAlertsCard';
-import type { AnnualReportData, OnDemandReportData } from '@/lib/report-generator';
 import { isAtLeastEssential, isAtLeastPro, TIER_PRICE_GBP } from '@/lib/tier-rank';
 import { normalizeTier, tierDisplayName } from '@/lib/tier-utils';
 
@@ -103,7 +101,7 @@ function ProfileStatsSection({ supabase, fallbackRecovered }: { supabase: Return
 }
 
 function ConnectedAccountsSection({ supabase, searchParams }: { supabase: ReturnType<typeof createClient>, searchParams: URLSearchParams }) {
-  const [bankConns, setBankConns] = useState<Array<{ id: string; bank_name: string | null; status: string; connected_at: string; account_display_names: string[] | null }>>([]);
+  const [emailError, setEmailError] = useState('');
   const [emailConns, setEmailConns] = useState<Array<{ id: string; email_address: string; provider_type: string; status: string }>>([]);
   const [loaded, setLoaded] = useState(false);
   const [showConnectModal, setShowConnectModal] = useState(false);
@@ -118,26 +116,25 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
     if (searchParams.get('connect_email') === 'true') {
       setShowConnectModal(true);
       // clean up URL
-      const newUrl = window.location.pathname;
+      const newUrl = new URL(window.location.href);
+      newUrl.searchParams.delete('connect_email');
+      newUrl.searchParams.set('tab', 'accounts');
       window.history.replaceState({}, '', newUrl);
     }
 
     const load = async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) { setLoaded(true); return; }
-      const [banks, emails] = await Promise.all([
-        supabase.from('bank_connections').select('id, bank_name, status, connected_at, account_display_names').eq('user_id', user.id),
-        supabase.from('email_connections').select('id, email_address, provider_type, status').eq('user_id', user.id),
-      ]);
-      setBankConns(banks.data || []);
+      const emails = await supabase.from('email_connections')
+        .select('id, email_address, provider_type, status').eq('user_id', user.id)
+        .in('status', ['active', 'needs_reauth', 'expired']);
+      if (emails.error) setEmailError('Couldn’t load your email accounts. Please try again.');
       setEmailConns(emails.data || []);
       setLoaded(true);
     };
     load();
   }, [supabase, searchParams]);
 
-  const activeBanks = bankConns.filter(b => b.status === 'active');
-  const activeEmails = emailConns.filter(e => e.status === 'active');
 
   const detectProvider = (email: string): { name: string; note?: string } => {
     const domain = email.split('@')[1]?.toLowerCase();
@@ -188,7 +185,7 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
       // Reload emails
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        const { data: emails } = await supabase.from('email_connections').select('id, email_address, provider_type, status').eq('user_id', user.id);
+        const { data: emails } = await supabase.from('email_connections').select('id, email_address, provider_type, status').eq('user_id', user.id).in('status', ['active', 'needs_reauth', 'expired']);
         setEmailConns(emails || []);
       }
     } catch (err: any) {
@@ -200,18 +197,23 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
 
   const handleDisconnectEmail = async (id: string) => {
     try {
-      await fetch(`/api/email/connections?id=${id}`, { method: 'DELETE' });
+      setEmailError('');
+      const result = await fetch(`/api/email/connections?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!result.ok) throw new Error('Could not disconnect');
       setEmailConns((prev) => prev.filter((c) => c.id !== id));
-    } catch {}
+    } catch {
+      setEmailError('We couldn’t disconnect this email account. Try again.');
+    }
   };
 
   return (
     <div className="bg-white backdrop-blur-sm border border-slate-200/50 rounded-2xl shadow-[--shadow-card] p-8 mb-6">
-      <h2 style={{fontSize:18,fontWeight:700,letterSpacing:"-.01em",margin:"0 0 10px"}}>Connected Accounts & Integrations</h2>
+      <h2 style={{fontSize:18,fontWeight:700,letterSpacing:"-.01em",margin:"0 0 10px"}}>Connected inboxes</h2>
+      {emailError && <p role="alert" className="mb-3 text-sm text-red-700">{emailError}</p>}
       <div className="space-y-4">
         {/* Email */}
         <div className="p-4 bg-slate-50/50 rounded-lg border border-slate-200/50">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-4">
               <div className="w-12 h-12 bg-red-500/10 rounded-lg flex items-center justify-center">
                 <Mail className="h-6 w-6 text-red-400" />
@@ -219,7 +221,7 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
               <div>
                 <h3 className="text-slate-900 font-semibold">Email Accounts</h3>
                 <p className="text-sm text-slate-600">
-                  {emailConns.length > 0
+                  {!loaded ? 'Loading…' : emailConns.length > 0
                     ? `${emailConns.length} email account${emailConns.length !== 1 ? 's' : ''} connected`
                     : 'Scan emails for bills and subscriptions'}
                 </p>
@@ -232,7 +234,7 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
             </div>
           </div>
           {emailConns.length > 0 && (
-            <div className="mt-3 ml-16 space-y-1.5">
+            <div className="mt-3 sm:ml-16 space-y-1.5">
               {emailConns.map(e => (
                 <div key={e.id} className="flex items-center justify-between text-sm pr-2">
                   <div className="flex items-center gap-2 text-sm z-10 w-full min-w-0 pr-4">
@@ -244,56 +246,6 @@ function ConnectedAccountsSection({ supabase, searchParams }: { supabase: Return
                     Disconnect
                   </button>
                 </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Bank */}
-        <div className="p-4 bg-slate-50/50 rounded-lg border border-slate-200/50">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 bg-blue-500/10 rounded-lg flex items-center justify-center">
-                <CreditCard className="h-6 w-6 text-blue-400" />
-              </div>
-              <div>
-                <h3 className="text-slate-900 font-semibold">Bank Accounts</h3>
-                <p className="text-sm text-slate-600">
-                  {activeBanks.length > 0
-                    ? `${activeBanks.reduce((sum, b) => sum + (b.account_display_names?.length || 1), 0)} account${activeBanks.reduce((sum, b) => sum + (b.account_display_names?.length || 1), 0) !== 1 ? 's' : ''} connected`
-                    : 'Automatic transaction categorisation'}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-3">
-              {activeBanks.length > 0 && (
-                <span className="text-sm text-green-400 bg-green-500/10 px-3 py-1 rounded-full border border-green-500/30 flex items-center gap-1.5">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Connected
-                </span>
-              )}
-              <a href="/dashboard/subscriptions?connectBank=true" className="text-sm text-emerald-600 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-200 hover:bg-emerald-500/20 transition-all">
-                {activeBanks.length > 0 ? '+ Add Bank' : 'Connect'}
-              </a>
-            </div>
-          </div>
-          {activeBanks.length > 0 && (
-            <div className="mt-3 ml-16 space-y-1.5">
-              {activeBanks.map(b => (
-                (b.account_display_names && b.account_display_names.length > 0)
-                  ? b.account_display_names.map((name, i) => (
-                    <div key={`${b.id}-${i}`} className="flex items-center gap-2 text-sm">
-                      <div className="w-1.5 h-1.5 rounded-full bg-green-400" />
-                      <span className="text-slate-700">{b.bank_name || 'Bank'}</span>
-                      <span className="text-slate-500">·</span>
-                      <span className="text-slate-600">{name}</span>
-                    </div>
-                  ))
-                  : (
-                    <div key={b.id} className="flex items-center gap-2 text-sm">
-                      <div className="w-1.5 h-1.5 rounded-full bg-green-400" />
-                      <span className="text-slate-700">{b.bank_name || 'Bank Account'}</span>
-                    </div>
-                  )
               ))}
             </div>
           )}
@@ -470,12 +422,6 @@ export default function ProfilePage() {
   const [pendingChange, setPendingChange] = useState<{ type: string; tier?: string; date: string } | null>(null);
   const [renewalDate, setRenewalDate] = useState<string | null>(null);
   const [billingMessage, setBillingMessage] = useState<string | null>(null);
-  const [reportData, setReportData] = useState<AnnualReportData | OnDemandReportData | null>(null);
-  const [reportType, setReportType] = useState<'annual' | 'on_demand' | 'sample'>('sample');
-  const [reportLoading, setReportLoading] = useState(false);
-  const [reportError, setReportError] = useState<string | null>(null);
-  const [savedReports, setSavedReports] = useState<Array<{ id: string; report_type: string; year: number; month: number | null; created_at: string }>>([]);
-  const [showReport, setShowReport] = useState(false);
   const [telegramLinked, setTelegramLinked] = useState<boolean | null>(null);
   const [whatsappLinked, setWhatsappLinked] = useState<boolean | null>(null);
   const [whatsappCanUse, setWhatsappCanUse] = useState<boolean | null>(null);
@@ -584,6 +530,11 @@ export default function ProfilePage() {
   // Surface the email-connection cap the OAuth routes redirected us for,
   // then strip the param so a refresh doesn't re-show the banner.
   useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'profile' || tab === 'accounts' || tab === 'notifications' || tab === 'subscription' || tab === 'privacy') {
+      setSection(tab);
+    }
+    if (searchParams.get('connect_email') === 'true') setSection('accounts');
     if (searchParams.get('email_limit_reached') === '1') {
       setEmailLimitReached(true);
       setSection('accounts');
@@ -707,63 +658,6 @@ export default function ProfilePage() {
     }
   };
 
-  const fetchSavedReports = async () => {
-    try {
-      const res = await fetch('/api/reports');
-      const data = await res.json();
-      if (data.reports) setSavedReports(data.reports);
-    } catch {
-      // Silently fail
-    }
-  };
-
-  const handleGenerateReport = async (type: 'annual' | 'on_demand') => {
-    setReportLoading(true);
-    setReportError(null);
-    try {
-      const res = await fetch('/api/reports/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, year: new Date().getFullYear() }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setReportError(data.error || 'Failed to generate report');
-        return;
-      }
-      // Annual reports are saved server-side — open the full report page
-      // so the user lands on the rich renderer instead of the inline card.
-      if (type === 'annual' && data.reportId) {
-        router.push(`/dashboard/profile/report?id=${data.reportId}`);
-        return;
-      }
-      setReportData(data.data);
-      setReportType(type);
-      setShowReport(true);
-      if (type === 'annual') fetchSavedReports();
-    } catch {
-      setReportError('Failed to generate report');
-    } finally {
-      setReportLoading(false);
-    }
-  };
-
-  // Fetch saved reports for Pro users. Per CLAUDE.md, paid tiers are
-  // only demoted by explicit webhook-driven statuses; past_due /
-  // unpaid / incomplete are Stripe retry states and must still count
-  // as Pro so the user doesn't lose access while their card retries.
-  useEffect(() => {
-    const tier = profile?.subscription_tier;
-    const status = profile?.subscription_status ?? '';
-    const terminated = ['canceled', 'cancelled', 'expired', 'incomplete_expired'].includes(status);
-    // isAtLeastPro, not === 'pro' — saved reports are a Pro entitlement that
-    // Household also carry.
-    const isPro = isAtLeastPro(tier) && !terminated;
-    if (profile && isPro) {
-      fetchSavedReports();
-    }
-  }, [profile]);
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -831,7 +725,7 @@ export default function ProfilePage() {
 
   const SECTIONS: { k: 'profile' | 'accounts' | 'subscription' | 'notifications' | 'privacy' | 'danger'; t: string }[] = [
     { k: 'profile', t: 'Profile' },
-    { k: 'accounts', t: 'Connected accounts' },
+    { k: 'accounts', t: 'Email accounts' },
     { k: 'subscription', t: 'Subscription' },
     { k: 'notifications', t: 'Notifications' },
     { k: 'privacy', t: 'Privacy & data' },
@@ -1172,10 +1066,10 @@ export default function ProfilePage() {
                     : effectiveTier === 'free'
                     ? '3 letters/month, one-time scans. Upgrade for unlimited access.'
                     : effectiveTier === 'essential'
-                    ? 'Unlimited letters, daily bank sync, full spending dashboard.'
+                    ? 'Unlimited letters, inbox scans and renewal reminders.'
                     : effectiveTier === 'household'
                     ? 'Everything in Pro, for up to 4 people. Each person has their own private login.'
-                    : 'Everything in Essential plus unlimited bank accounts and priority support.'}
+                    : 'Everything in Essential plus CSV downloads and priority support.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 justify-end">
@@ -1212,109 +1106,6 @@ export default function ProfilePage() {
       {section === 'accounts' && (<>
       {/* Connected Accounts */}
       <ConnectedAccountsSection supabase={supabase} searchParams={searchParams} />
-      </>)}
-
-      {section === 'subscription' && (<>
-      {/* Financial Reports */}
-      <div className="bg-white backdrop-blur-sm border border-slate-200/50 rounded-2xl shadow-[--shadow-card] p-8 mb-6">
-        <h2 style={{fontSize:18,fontWeight:700,letterSpacing:"-.01em",margin:"0 0 10px"}}>
-          <FileText className="h-5 w-5 text-emerald-600" />
-          Financial Reports
-        </h2>
-
-        {/* Show the button for paid tiers and let /api/reports/generate
-            enforce the Pro gate server-side. The client tier read can
-            drift when a user upgrades and the React state hasn't
-            refetched, which produced the "Generate Annual Report says
-            Upgrade to Pro even though I AM Pro" bug Paul reported
-            2026-04-27. The API uses getUserPlan() which is the
-            authoritative source. If a paying-but-not-Pro user clicks,
-            the 403 surfaces via reportError and the upgrade prompt
-            renders just below. */}
-        {effectiveTier !== 'free' ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap gap-3">
-              <button
-                onClick={() => handleGenerateReport('annual')}
-                disabled={reportLoading}
-                className="flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-emerald-500 hover:from-emerald-500 hover:to-emerald-600 text-slate-900 font-semibold px-5 py-2.5 rounded-xl transition-all disabled:opacity-50"
-              >
-                {reportLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-                {reportLoading ? 'Generating...' : 'Generate Annual Report'}
-              </button>
-              <button
-                onClick={() => handleGenerateReport('on_demand')}
-                disabled={reportLoading}
-                className="flex items-center gap-2 cta-ghost font-semibold px-5 py-2.5 rounded-xl transition-all disabled:opacity-50"
-              >
-                Quick Summary
-              </button>
-            </div>
-
-            {reportError && (
-              <p className="text-sm text-red-400">{reportError}</p>
-            )}
-
-            {/* Saved reports list */}
-            {savedReports.length > 0 && (
-              <div>
-                <h3 className="text-sm font-semibold text-slate-700 mb-2">Saved Reports</h3>
-                <div className="space-y-2">
-                  {savedReports.map((r) => (
-                    <Link
-                      key={r.id}
-                      href={`/dashboard/profile/report?id=${r.id}`}
-                      className="flex items-center justify-between p-3 bg-slate-50/50 rounded-lg border border-slate-200/50 hover:bg-slate-100/70 hover:border-slate-300/60 transition-all group"
-                    >
-                      <div className="flex items-center gap-3">
-                        <FileText className="h-4 w-4 text-emerald-600" />
-                        <div>
-                          <p className="text-slate-900 text-sm font-medium capitalize">
-                            {r.report_type === 'annual' ? '12-Month Financial Report' : 'Summary Report'}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {new Date(r.created_at).toLocaleDateString('en-GB', {
-                              day: 'numeric',
-                              month: 'long',
-                              year: 'numeric',
-                            })}
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-slate-700 transition-all" />
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Report display */}
-            {showReport && reportData && (
-              <div className="mt-4 pt-4 border-t border-slate-200/50">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-lg font-semibold text-slate-900">
-                    {reportType === 'annual' ? 'Annual Report' : 'Financial Summary'}
-                  </h3>
-                  <button
-                    onClick={() => setShowReport(false)}
-                    className="text-sm text-slate-600 hover:text-slate-900 transition-all"
-                  >
-                    Close
-                  </button>
-                </div>
-                <FinancialReport data={reportData} type={reportType} />
-              </div>
-            )}
-          </div>
-        ) : (
-          <div>
-            <p className="text-slate-600 text-sm mb-4">
-              Personalised annual financial reports are a Pro feature. Upgrade to unlock spending analysis, savings tracking and PDF export.
-            </p>
-            <FinancialReport type="sample" />
-          </div>
-        )}
-      </div>
       </>)}
 
       {/* Legal links — always visible */}
@@ -1420,7 +1211,7 @@ export default function ProfilePage() {
           Download My Data
         </h2>
         <p className="text-slate-600 text-sm mb-6">
-          Download a copy of all your Paybacker data in JSON format — profile, transactions,
+          Download a copy of all your Paybacker data in JSON format — profile,
           subscriptions, disputes, and more. This is your right under GDPR Article 20.
         </p>
         <button

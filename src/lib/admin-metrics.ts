@@ -3,12 +3,6 @@
  * /dashboard/admin Overview tab and the upcoming Business Costs tab.
  *
  * History (28 Apr 2026):
- *  - Bank-connection counter was filtering `status = 'active'`, but the
- *    Yapily migration (20260402050000) bulk-flipped every existing
- *    TrueLayer row to `status = 'expired_legacy'`. Production users
- *    are still connected via TrueLayer (Yapily is gated on approval —
- *    see CLAUDE.md memory). The correct counter is "any non-deleted
- *    connection that isn't permanently revoked" across all providers.
  *  - MRR was using stale prices (£9.99 essential / £19.99 pro).
  *    Authoritative pricing is TIER_PRICE_GBP in src/lib/tier-rank.ts:
  *      Essential:   £4.99 / mo  or £44.99 / yr  (yearly ≈ £3.75/mo eqv)
@@ -54,29 +48,6 @@ export interface DealHealthSummary {
 }
 
 const STALE_THRESHOLD_MS = 30 * 24 * 60 * 60 * 1000;
-
-/**
- * Count active bank connections across all providers (TrueLayer +
- * Yapily). A connection counts as active if it hasn't been hard-
- * deleted and isn't `revoked`. We deliberately keep `expired_legacy`
- * and `expired`/`token_expired` — those are still real connections
- * with real transaction history, just needing a re-auth.
- */
-export async function getActiveBankConnectionCount(
-  supabase: SupabaseClient,
-): Promise<number> {
-  const { count, error } = await supabase
-    .from('bank_connections')
-    .select('id', { count: 'exact', head: true })
-    .is('deleted_at', null)
-    .neq('status', 'revoked');
-
-  if (error) {
-    console.error('[admin-metrics] bank connection count error', error);
-    return 0;
-  }
-  return count ?? 0;
-}
 
 /**
  * Compute B2C MRR from `profiles.subscription_tier`. See file header

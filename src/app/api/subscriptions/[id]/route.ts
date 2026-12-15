@@ -1,8 +1,24 @@
+import { trackerRow, validSubscriptionDetails } from '@/lib/subscriptions/tracker';
+import { cancellationSavings, subscriptionTotals } from '@/lib/subscriptions/billing';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { awardPoints } from '@/lib/loyalty';
-import { learnFromCorrection, normalisePattern } from '@/lib/learning-engine';
+import { learnFromCorrection } from '@/lib/learning-engine';
 import { logAlertInteraction } from '@/lib/alert-interactions';
+
+async function getTotals(supabase: Awaited<ReturnType<typeof createClient>>, userId: string) {
+  const { data, error } = await supabase.from('subscriptions')
+    .select('provider_name, category, amount, billing_cycle, detection_status')
+    .eq('user_id', userId)
+    .eq('status', 'active')
+    .is('dismissed_at', null)
+    .is('archived_at', null);
+  if (error) {
+    console.error('[subscriptions] total unavailable:', error.message);
+    return null;
+  }
+  return subscriptionTotals(data);
+}
 
 export async function PATCH(
   request: NextRequest,
@@ -18,6 +34,11 @@ export async function PATCH(
 
     const { id } = await params;
     const body = await request.json();
+    if (!body || !validSubscriptionDetails(body, true)) {
+      return NextResponse.json({ error: 'Invalid provider, amount or billing cycle' }, { status: 400 });
+    }
+    if (body.provider_name !== undefined) body.provider_name = body.provider_name.trim();
+    if (body.amount !== undefined) body.amount = Number(body.amount);
 
     // Allowlist: only permit these fields to be updated (prevent mass assignment)
     const ALLOWED_FIELDS = new Set([
@@ -26,7 +47,7 @@ export async function PATCH(
       'contract_term_months', 'auto_renews', 'early_exit_fee', 'provider_type',
       'current_tariff', 'alerts_enabled', 'alert_before_days', 'contract_end_source',
       'status', 'needs_review', 'notes', 'dismissed_at', 'cancelled_at',
-      'money_saved', 'subcategory',
+      'subcategory',
     ]);
     const sanitisedBody: Record<string, unknown> = {};
     for (const key of Object.keys(body)) {
@@ -35,9 +56,7 @@ export async function PATCH(
       }
     }
 
-    // A user confirming a row ("Yes, it's mine") or restoring one the
-    // bank detector hid is final: record it so the daily re-check never
-    // overrides the user. Only these two fixed values can be written.
+    // A user confirming or restoring a subscription makes it visible again.
     // "I don't recognise this" also sends needs_review:false, together
     // with status 'flagged'; that is NOT a confirmation.
     const userConfirmed =
@@ -52,21 +71,34 @@ export async function PATCH(
     }
 
     // Fetch original before update (for learning)
-    const { data: original } = await supabase
+    const { data: original, error: lookupError } = await supabase
       .from('subscriptions')
-      .select('provider_name, category, bank_description')
+      .select('provider_name, category, amount, billing_cycle, status')
       .eq('id', id)
       .eq('user_id', user.id)
-      .single();
+      .maybeSingle();
+    if (lookupError) throw lookupError;
+    if (!original) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    const runUpdate = (fields: Record<string, unknown>) =>
-      supabase
+    // Only the request that actually transitions this row can credit a saving.
+    // Derive it from the stored terms, never an amount supplied by the browser.
+    const cancelling = body.status === 'cancelled';
+    if (cancelling && original.status === 'cancelled') {
+      const totals = await getTotals(supabase, user.id);
+      return NextResponse.json({ id, status: 'cancelled', subscription_totals: totals, alreadyCancelled: true });
+    }
+    const savings = cancellationSavings(original);
+    if (cancelling) sanitisedBody.money_saved = savings.monthly;
+
+    const runUpdate = (fields: Record<string, unknown>) => {
+      const update = supabase
         .from('subscriptions')
         .update(fields)
         .eq('id', id)
-        .eq('user_id', user.id)
-        .select()
-        .single();
+        .eq('user_id', user.id);
+      if (cancelling) update.eq('status', original.status);
+      return update.select().maybeSingle();
+    };
 
     let { data, error } = await runUpdate({ ...sanitisedBody, ...detectionFields });
     // detection_* columns arrive with migration 20261014120000; until it
@@ -80,11 +112,11 @@ export async function PATCH(
     }
 
     if (error) throw error;
-    if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!data) return NextResponse.json({ error: 'Subscription changed. Refresh and try again.' }, { status: 409 });
 
     // Subscription marked cancelled → log as an 'acted' interaction
     // on the unused_subscription / subscription alert track.
-    if (body.status === 'cancelled' && original) {
+    if (cancelling) {
       void logAlertInteraction({
         userId: user.id,
         alertType: 'subscription',
@@ -111,114 +143,46 @@ export async function PATCH(
     }
 
     // Award loyalty points and track savings when subscription is cancelled
-    if (body.status === 'cancelled' && original) {
-      // Award 15 loyalty points
-      awardPoints(user.id, 'subscription_cancelled', {
+    if (cancelling) {
+      await awardPoints(user.id, 'subscription_cancelled', {
         provider: data.provider_name,
         amount: data.amount,
       }).catch(err => console.error('Failed to award cancel points:', err));
 
-      // Calculate annual saving and add to total_money_recovered on profile
-      const monthlySaving = body.money_saved || (
-        data.billing_cycle === 'yearly' ? data.amount / 12
-        : data.billing_cycle === 'quarterly' ? data.amount / 3
-        : data.amount
-      );
-      if (monthlySaving > 0) {
-        const annualSaving = monthlySaving * 12;
-        supabase.from('profiles')
-          .select('total_money_recovered')
-          .eq('id', user.id)
-          .single()
-          .then(({ data: profile }) => {
-            const current = parseFloat(profile?.total_money_recovered || '0');
-            supabase.from('profiles')
-              .update({ total_money_recovered: current + annualSaving })
-              .eq('id', user.id)
-              .then(({ error: saveErr }) => {
-                if (saveErr) console.error('Failed to update money recovered:', saveErr);
-                else console.log(`Money recovered updated: +${annualSaving.toFixed(2)}/yr for ${data.provider_name}`);
-              });
-          });
-      }
-    }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // Subscription ↔ Money Hub category unity
-    //
-    // When a user corrects a subscription's category, we must:
-    //   (1) update the cross-user self-learning merchant_rules via the
-    //       canonical learning-engine (confidence scoring, amount ranges)
-    //   (2) propagate that correction into money_hub_category_overrides AND
-    //       retroactively into every matching bank_transactions row, so the
-    //       Money Hub "spending by category" totals move immediately.
-    //
-    // (2) is done inside a SECURITY DEFINER Postgres RPC
-    // (apply_subscription_category_correction — migration 20260417000000)
-    // so the three writes are atomic and respect per-transaction overrides.
-    //
-    // Both promises are AWAITED — on Vercel's serverless runtime, fire-and-
-    // forget .then() chains are killed when the response returns, which is
-    // why this sync was previously silently failing.
-    // ─────────────────────────────────────────────────────────────────────
-    if (original) {
-      const categoryChanged = Boolean(
-        body.category && body.category !== original.category
-      );
-      const providerNameChanged = Boolean(
-        body.provider_name && body.provider_name !== original.provider_name
-      );
-
-      if (categoryChanged || providerNameChanged) {
-        const newCategory: string = body.category || data.category || 'other';
-        const providerName: string = data.provider_name;
-        const rawName: string = original.bank_description || original.provider_name;
-        const rawNameNormalised = normalisePattern(rawName);
-
-        try {
-          await Promise.all([
-            // (1) Self-learning rule (cross-user, confidence-scored)
-            learnFromCorrection({
-              rawName,
-              displayName: providerName,
-              category: newCategory,
-              userId: user.id,
-            }),
-            // (2) Propagate to Money Hub (only when the category changed —
-            //     a rename alone should not reclassify spending)
-            categoryChanged
-              ? supabase.rpc('apply_subscription_category_correction', {
-                  p_user_id: user.id,
-                  p_subscription_id: id,
-                  p_new_category: newCategory,
-                  p_raw_name: rawName,
-                  p_raw_name_normalised: rawNameNormalised,
-                  p_provider_name: providerName,
-                }).then(({ data: rpcData, error: rpcErr }) => {
-                  if (rpcErr) throw rpcErr;
-                  console.log('[subs.patch] category unity RPC:', rpcData);
-                  return rpcData;
-                })
-              : Promise.resolve(null),
-          ]);
-        } catch (syncErr: any) {
-          // We deliberately DO NOT fail the PATCH response — the subscription
-          // update itself succeeded. Money Hub unity failures are logged so
-          // Morgan (CTO agent) can pick them up via the executive_reports
-          // pipeline, and the next cron run of auto_categorise_transactions
-          // will pick up the override regardless.
-          console.error('[subs.patch] category sync failed:', syncErr?.message || syncErr);
+      // Await the write before the next bulk cancellation reads this total.
+      // A failed read must never reset the profile's running total to zero.
+      if (savings.annual > 0) {
+        const { data: profile, error: profileError } = await supabase.from('profiles')
+          .select('total_money_recovered').eq('id', user.id).single();
+        if (profileError) {
+          console.error('Failed to read recovered total:', profileError.message);
+        } else {
+          const current = Number(profile.total_money_recovered ?? 0);
+          const { error: saveError } = await supabase.from('profiles')
+            .update({ total_money_recovered: Number((current + savings.annual).toFixed(2)) })
+            .eq('id', user.id);
+          if (saveError) console.error('Failed to update recovered total:', saveError.message);
         }
       }
     }
 
-    // If status changed to cancelled, return updated totals
-    if (body.status === 'cancelled') {
-      const { data: totals } = await supabase.rpc('get_subscription_total', { p_user_id: user.id });
-      return NextResponse.json({ ...data, subscription_totals: totals });
+    if ((body.category && body.category !== original.category) ||
+        (body.provider_name && body.provider_name !== original.provider_name)) {
+      await learnFromCorrection({
+        rawName: original.provider_name,
+        displayName: data.provider_name,
+        category: data.category || 'other',
+        userId: user.id,
+      }).catch(() => console.warn('Could not learn provider category'));
     }
 
-    return NextResponse.json(data);
+    // If status changed to cancelled, return updated totals
+    if (body.status === 'cancelled') {
+      const totals = await getTotals(supabase, user.id);
+      return NextResponse.json({ ...trackerRow(data), subscription_totals: totals });
+    }
+
+    return NextResponse.json(trackerRow(data));
   } catch (error: any) {
     console.error('Error updating subscription:', error);
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -247,13 +211,19 @@ export async function DELETE(
 
     const { id } = await params;
 
-    // Use RPC for dismiss — returns updated subscription totals
-    const { data: totals, error } = await supabase.rpc('dismiss_subscription', {
-      p_user_id: user.id,
-      p_subscription_id: id,
-    });
-
+    // Preserve the existing soft-dismissal behaviour, without calculating
+    // the result against historical transaction data.
+    const { data: existing, error: lookupError } = await supabase.from('subscriptions')
+      .select('status').eq('user_id', user.id).eq('id', id).maybeSingle();
+    if (lookupError) throw lookupError;
+    if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    const { data: dismissed, error } = await supabase.from('subscriptions')
+      .update({ dismissed_at: new Date().toISOString(), ...(existing.status === 'active' ? { status: 'cancelled' } : {}) })
+      .eq('user_id', user.id).eq('id', id).eq('status', existing.status)
+      .select('id').maybeSingle();
     if (error) throw error;
+    if (!dismissed) return NextResponse.json({ error: 'Subscription changed. Refresh and try again.' }, { status: 409 });
+    const totals = await getTotals(supabase, user.id);
 
     void logAlertInteraction({
       userId: user.id,

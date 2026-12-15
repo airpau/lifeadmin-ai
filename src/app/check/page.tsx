@@ -21,7 +21,7 @@ import '../blog/styles.css';
  * same pattern as the rest of the marketing surface.
  */
 
-const TITLE = 'Free UK case check: how strong is your complaint? | Paybacker';
+const TITLE = 'Free UK case check: how strong is your complaint?';
 const DESCRIPTION =
   'Describe your UK consumer problem and see how strong your case looks, which UK laws and regulator rules apply with a link to every official source, and a complete draft complaint letter. Free, no account, no email required.';
 

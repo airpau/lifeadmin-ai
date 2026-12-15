@@ -77,13 +77,6 @@ function formatDate(iso: string | null): string | null {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-/**
- * The privacy statement. Rendered on the owner view AND the member view,
- * because both sides need to believe it: the owner is about to invite
- * their partner, and the member is about to connect their bank on someone
- * else's subscription. It is a plain statement of how the schema works,
- * not a marketing line — see src/lib/household.ts.
- */
 function PrivacyNote() {
   return (
     <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
@@ -93,8 +86,7 @@ function PrivacyNote() {
           <p className="font-semibold text-emerald-900">Everyone&rsquo;s money stays private</p>
           <p className="mt-1 leading-relaxed text-emerald-800">
             Each person on the plan has their own separate Paybacker account.
-            Nobody can see anyone else&rsquo;s bank accounts, transactions,
-            budgets, subscriptions or disputes, and that includes whoever pays
+            Nobody can see anyone else&rsquo;s emails, subscriptions or disputes, and that includes whoever pays
             the bill. The only thing shared is the subscription itself.
           </p>
         </div>
@@ -301,9 +293,7 @@ export default function HouseholdSettingsPage() {
           </div>
 
           <p className="text-sm leading-relaxed text-slate-600">
-            You get everything Pro includes at no cost to you: unlimited AI
-            dispute letters, unlimited bank and email connections, the Money
-            Hub, export and the Pocket Agent on WhatsApp and Telegram.
+            Your membership includes Pro features such as unlimited dispute letters, CSV downloads and Pocket Agent on WhatsApp and Telegram.
           </p>
 
           {/* No controls, deliberately. Only the owner manages seats — a

@@ -34,15 +34,15 @@
 
   --color-ink-primary: #0B1220;
   --color-ink-secondary: #4B5563;
-  --color-ink-tertiary: #6B7280;
+  --color-ink-tertiary: #535F70;
   --color-on-ink: #F3F4F6;
   --color-on-ink-dim: #9CA3AF;
 
   --color-accent-mint: #34D399;
-  --color-accent-mint-deep: #059669;
+  --color-accent-mint-deep: #047450;
   --color-accent-mint-wash: #ECFBF3;
   --color-accent-orange: #F59E0B;
-  --color-accent-orange-deep: #D97706;
+  --color-accent-orange-deep: #A64A06;
 
   --color-divider-light: #E5E7EB;
   --color-divider-ink: #1F2A44;
@@ -127,4 +127,28 @@ body {
   select {
     font-size: 16px;
   }
+}
+
+/* Shared header for consumer pages using the marketing wordmark. */
+:is(.m-v2-root, .m-blog-root, .m-how-root, .m-land-root, .m-pricing-root, .m-about-root, .m-careers-root) .nav-shell .nav-pill {
+  width: min(1176px, calc(100% - 48px));
+  justify-content: space-between;
+  box-shadow: 0 6px 28px #0b27300c;
+}
+:is(.m-v2-root, .m-blog-root, .m-how-root, .m-land-root, .m-pricing-root, .m-about-root, .m-careers-root) .nav-shell .nav-logo {
+  font-size: 21px; font-weight: 760; letter-spacing: -.045em;
+}
+@media (max-width: 560px) {
+  :is(.m-v2-root, .m-blog-root, .m-how-root, .m-land-root, .m-pricing-root, .m-about-root, .m-careers-root) .nav-shell .nav-pill {
+    width: calc(100% - 24px); gap: 4px; padding: 6px 6px 6px 16px;
+  }
+  :is(.m-v2-root, .m-blog-root, .m-how-root, .m-land-root, .m-pricing-root, .m-about-root, .m-careers-root) .nav-shell .nav-signin { display: none; }
+  :is(.m-v2-root, .m-blog-root, .m-how-root, .m-land-root, .m-pricing-root, .m-about-root, .m-careers-root) .nav-shell .nav-start {
+    padding: 10px 12px; font-size: 13px;
+  }
+}
+
+@media (max-width: 960px) {
+  body:has(#cookie-notice) button[aria-label="Open chat"] { display: none; }
+  body:has(#cookie-notice) { padding-bottom: 180px; }
 }

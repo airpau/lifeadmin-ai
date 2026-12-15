@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { readDraft, forgetDraft } from '@/lib/check/draft';
 import {
   FileText, Sparkles, Download, Copy, CheckCircle, CheckCircle2, Clock, History,
   RotateCcw, RefreshCw, X, ThumbsUp, Pencil, Volume2, Loader2,
@@ -1392,6 +1393,11 @@ function DisputeDetail({ disputeId, onBack }: { disputeId: string; onBack: () =>
 // ============================================================
 function NewDisputeForm({ onCreated, onCancel }: { onCreated: (id: string) => void; onCancel: () => void }) {
   const searchParams = useSearchParams();
+  // React may run initialisers twice. Only clear the draft after the form mounts.
+  const [draft] = useState(() => searchParams.get('draft') === '1' ? readDraft(searchParams.get('type')) : null);
+  useEffect(() => {
+    if (searchParams.get('draft') === '1') forgetDraft();
+  }, [searchParams]);
   const autoLaunch = !!(searchParams.get('alertId') && searchParams.get('company') && searchParams.get('issue'));
   const [formData, setFormData] = useState(() => {
     // Resolve issue_type: ?type= > ?category= (aliased) > sessionStorage pb_preview_letter > default
@@ -1416,10 +1422,10 @@ function NewDisputeForm({ onCreated, onCancel }: { onCreated: (id: string) => vo
     }
     return {
       issue_type: resolvedType || 'complaint',
-      provider_name: searchParams.get('company') || '',
-      issue_summary: searchParams.get('issue') || '',
-      desired_outcome: searchParams.get('outcome') || (autoLaunch ? 'Reverse the price increase or allow me to exit my contract without penalty' : ''),
-      disputed_amount: searchParams.get('amount') || '',
+      provider_name: searchParams.get('company') || draft?.provider || '',
+      issue_summary: searchParams.get('issue') || draft?.issue || '',
+      desired_outcome: searchParams.get('outcome') || draft?.outcome || (autoLaunch ? 'Reverse the price increase or allow me to exit my contract without penalty' : ''),
+      disputed_amount: searchParams.get('amount') || draft?.amount || '',
       account_number: '',
       alert_id: searchParams.get('alertId') || '',
     };
@@ -1428,7 +1434,7 @@ function NewDisputeForm({ onCreated, onCancel }: { onCreated: (id: string) => vo
   const [generating, setGenerating] = useState(false);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
   const [contractFile, setContractFile] = useState<File | null>(null);
-  const [incidentDate, setIncidentDate] = useState('');
+  const [incidentDate, setIncidentDate] = useState(draft?.incidentDate || '');
   const [previousContact, setPreviousContact] = useState('');
   const [uploadedBillContext, setUploadedBillContext] = useState<string | null>(null);
   const [uploadedBillName, setUploadedBillName] = useState<string | null>(null);

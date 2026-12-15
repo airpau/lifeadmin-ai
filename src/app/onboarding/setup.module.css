@@ -1,0 +1,45 @@
+.shell {
+  min-height: 100dvh;
+  padding: 0 20px 96px;
+  color: #0b1728;
+  background: radial-gradient(ellipse at 50% 0%, #ddf6ec, transparent 60%), #f8faf9;
+}
+.shell header, .shell main { margin: auto; }
+.shell header, .footer, .inbox > div, .steps { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.shell header { max-width: 1080px; padding: 24px 0; }
+.shell header > a:first-child { font-size: 22px; font-weight: 750; letter-spacing: -.04em; }
+.shell header span { color: #047857; }
+.shell header > a:last-child, .primary, .inbox a, .inbox h2, .steps li { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.shell main { max-width: 570px; margin-top: clamp(18px, 6vh, 68px); }
+.shell :is(a, button):focus-visible { outline: 3px solid #047857; outline-offset: 4px; }
+.shell :is(button, a) { cursor: pointer; }
+.steps { list-style: none; margin: 0 auto 22px; padding: 0; max-width: 470px; }
+.steps li { color: #566779; }
+.steps span { display: grid; place-items: center; width: 26px; height: 26px; background: #fff; border-radius: 50%; }
+.steps li[aria-current] { color: #0b1728; }
+.steps li[aria-current] span { background: #0b1728; color: white; }
+.panel { padding: clamp(22px, 5vw, 40px); background: white; border: 1px solid #dbe6e1; border-radius: 22px; box-shadow: 0 12px 48px #1d443610; }
+.panel h1 { font-size: clamp(25px, 4vw, 32px); font-weight: 700; letter-spacing: -.04em; line-height: 1.15; }
+.panel p, .choice span { color: #506174; line-height: 1.55; font-size: 15px; margin: 10px 0 24px; }
+.panel .alert { background: #fff0ee; padding: 12px; border-radius: 8px; color: #91251b; }
+.icon { color: #047857; width: 38px; height: 38px; margin-bottom: 20px; }
+.choice, .inbox { border: 1px solid #d8e4e1; border-radius: 14px; padding: 18px; margin-top: 14px; }
+.choice { width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; background: #f0fcf6; text-align: left; }
+.choice svg, .inbox h2 svg { color: #047857; }
+.choice span { margin: 2px 0 0; display: block; font-size: 14px; }
+.inbox h2 { font-size: 16px; font-weight: 700; }
+.inbox p { font-size: 14px; margin: 6px 0 14px; }
+.inbox a { flex: 1; justify-content: center; min-height: 44px; border: 1px solid #d8e4e1; border-radius: 10px; }
+.choice:hover, .inbox a:hover { background: #def8eb; border-color: #047857; }
+.footer { margin-top: 22px; font-size: 14px; font-weight: 600; flex-wrap: wrap; }
+.footer button { min-height: 44px; }
+.footer button:hover, .shell header a:last-child:hover { text-decoration: underline; }
+.primary { padding: 12px 18px; border-radius: 24px; color: #082b22; background: #34d399; }
+.primary:hover { background: #2ac78d; }
+@media (max-width: 490px) {
+  .shell { padding-inline: 14px; }
+  .steps { justify-content: space-around; }
+  .steps li { flex-direction: column; font-size: 12px; gap: 5px; }
+  .choice, .inbox { padding: 14px; }
+  .shell header > a:last-child { font-size: 12px; }
+}

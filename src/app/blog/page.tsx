@@ -1,3 +1,4 @@
+import { isCurrentPost } from '@/lib/blog-availability';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
@@ -130,7 +131,7 @@ async function fetchDynamicPosts(): Promise<Post[]> {
       .abortSignal(controller.signal);
     clearTimeout(timeout);
     if (!data) return [];
-    return data.map((p, i): Post => {
+    return data.filter(isCurrentPost).map((p, i): Post => {
       const g = GRADIENTS[i % GRADIENTS.length];
       return {
         title: p.title,

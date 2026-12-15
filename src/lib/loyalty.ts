@@ -14,10 +14,7 @@ export const POINT_VALUES: Record<string, { points: number; description: string;
   // AUTO-TRACKED - these fire when the user takes the action
   complaint_generated: { points: 10, description: 'Generated a complaint letter', trackable: true },
   cancellation_email: { points: 5, description: 'Generated a cancellation email', trackable: true },
-  bank_connected: { points: 25, description: 'Connected a bank account', trackable: true },
-  bank_synced: { points: 5, description: 'Synced bank transactions', trackable: true },
   deal_clicked: { points: 2, description: 'Explored a deal', trackable: true },
-  first_scan: { points: 20, description: 'Completed first bank scan', trackable: true },
 
   // USER-CONFIRMED - user marks subscription as cancelled in tracker
   subscription_cancelled: { points: 15, description: 'Confirmed a cancellation', trackable: true },
@@ -27,7 +24,6 @@ export const POINT_VALUES: Record<string, { points: number; description: string;
   letter_won: { points: 25, description: 'Complaint letter resulted in a win', trackable: true },
   email_connected: { points: 30, description: 'Connected your email inbox', trackable: true },
   opportunity_engaged: { points: 5, description: 'Engaged with opportunity scanner', trackable: true },
-  money_hub_onboarded: { points: 15, description: 'Completed Money Hub onboarding', trackable: true },
 
   // STREAK BONUSES (awarded automatically by streak logic)
   streak_bonus_3: { points: 15, description: '3-month active streak bonus', trackable: true },
@@ -82,8 +78,6 @@ export const BADGES: Array<{
     check: (ctx) => ctx.eventType === 'cancellation_email' && ctx.eventCount.cancellation_email >= 10 },
 
   // Connection milestones
-  { id: 'bank_connected', name: 'Money Detective', description: 'Connect your first bank account', emoji: '🔍',
-    check: (ctx) => ctx.eventType === 'bank_connected' },
   { id: 'email_connected', name: 'Inbox Raider', description: 'Connect your email inbox', emoji: '📧',
     check: (ctx) => ctx.eventType === 'email_connected' },
 
@@ -369,7 +363,7 @@ export async function checkPointsExpiry(userId: string): Promise<boolean> {
   <div style="background:linear-gradient(180deg,#0f172a 0%,#1a1f35 100%);padding:32px;">
     <h1 style="color:#fff;font-size:22px;margin:0 0 12px;">Your points expire in 30 days</h1>
     <p style="color:#94a3b8;font-size:14px;line-height:1.7;">Hi ${profile.first_name || 'there'}, you have <strong style="color:#f59e0b;">${userPoints.balance} points</strong> that will expire if you do not earn any new points in the next 30 days.</p>
-    <p style="color:#94a3b8;font-size:14px;">Earn points by generating a complaint letter, connecting your bank, or exploring deals.</p>
+    <p style="color:#94a3b8;font-size:14px;">Earn points by generating a complaint letter, reviewing subscriptions, or exploring deals.</p>
     <a href="https://paybacker.co.uk/dashboard/rewards" style="display:inline-block;margin-top:16px;background:#f59e0b;color:#0f172a;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:700;">Keep Your Points</a>
   </div>
   <div style="background:#0f172a;padding:20px 32px;border-top:1px solid #1e293b;">
@@ -547,8 +541,8 @@ export async function getLoyaltyStatus(userId: string): Promise<{
     tierInfo: LOYALTY_TIERS[tier],
     currentStreak: pointsRes.data?.current_streak || 0,
     longestStreak: pointsRes.data?.longest_streak || 0,
-    badges: badgesRes.data || [],
-    recentEvents: eventsRes.data || [],
+    badges: (badgesRes.data || []).filter(b => b.badge_id !== 'bank_connected'),
+    recentEvents: (eventsRes.data || []).filter(e => !['bank_connected', 'bank_synced', 'first_scan', 'money_hub_onboarded'].includes(e.event_type)),
   };
 }
 

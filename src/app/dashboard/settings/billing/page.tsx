@@ -24,8 +24,8 @@ interface ProfileRow {
 // map would render "undefined/undefined" on the current-plan card.
 const TIER_COPY: Record<Tier, { price: string; cadence: string; include: string }> = {
   free: { price: '£0', cadence: '/forever', include: '3 letters/mo · manual tracker · one-time scans' },
-  essential: { price: '£4.99', cadence: '/month', include: 'Unlimited letters · 1 bank + 1 email · daily auto-sync' },
-  pro: { price: '£9.99', cadence: '/month', include: 'Unlimited banks + emails · priority support · export + MCP' },
+  essential: { price: '£4.99', cadence: '/month', include: 'Unlimited letters · email scanning · renewal reminders' },
+  pro: { price: '£9.99', cadence: '/month', include: 'Email scanning · priority support · CSV downloads · MCP' },
   household: { price: '£19.99', cadence: '/month', include: 'Everything in Pro, for up to 4 people · each with their own private login' },
 };
 

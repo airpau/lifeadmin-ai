@@ -1,5 +1,7 @@
 'use client';
 
+import { mentionsRetiredFeature } from '@/lib/retired-features';
+
 import { useEffect, useState, useRef } from 'react';
 import {
   Gift, Star, Trophy, Crown, Loader2, Check, Clock, Copy, Share2,
@@ -62,13 +64,12 @@ const redemptionEmojis: Record<string, string> = {
 
 // All 19 badges with unlock conditions for display
 const ALL_BADGES = [
-  { id: 'first_letter', name: 'Bill Fighter', emoji: '🥊', description: 'Generate your first complaint letter', action: '/dashboard/complaints' },
-  { id: 'five_letters', name: 'Serial Complainer', emoji: '⚡', description: 'Generate 5 complaint letters', action: '/dashboard/complaints' },
-  { id: 'twenty_letters', name: 'Consumer Champion', emoji: '🏆', description: 'Generate 20 complaint letters', action: '/dashboard/complaints' },
+  { id: 'first_letter', name: 'Bill Fighter', emoji: '🥊', description: 'Generate your first complaint letter', action: '/dashboard/disputes' },
+  { id: 'five_letters', name: 'Serial Complainer', emoji: '⚡', description: 'Generate 5 complaint letters', action: '/dashboard/disputes' },
+  { id: 'twenty_letters', name: 'Consumer Champion', emoji: '🏆', description: 'Generate 20 complaint letters', action: '/dashboard/disputes' },
   { id: 'first_cancellation', name: 'Subscription Slayer', emoji: '✂️', description: 'Cancel your first subscription', action: '/dashboard/subscriptions' },
   { id: 'ten_cancellations', name: 'Cut The Cord', emoji: '🔥', description: 'Cancel 10 subscriptions', action: '/dashboard/subscriptions' },
-  { id: 'bank_connected', name: 'Money Detective', emoji: '🔍', description: 'Connect your first bank account', action: '/dashboard/subscriptions' },
-  { id: 'email_connected', name: 'Inbox Raider', emoji: '📧', description: 'Connect your email inbox', action: '/dashboard/profile?connect_email=true' },
+  { id: 'email_connected', name: 'Inbox Raider', emoji: '📧', description: 'Connect your email inbox', action: '/dashboard/profile?tab=accounts' },
   { id: 'first_referral', name: 'Word Spreader', emoji: '📣', description: 'Refer your first friend', action: '#referrals' },
   { id: 'five_referrals', name: 'Paybacker Ambassador', emoji: '🌟', description: 'Refer 5 friends', action: '#referrals' },
   { id: 'streak_3', name: 'On A Roll', emoji: '🎯', description: '3-month active streak', action: '#streaks' },
@@ -77,7 +78,7 @@ const ALL_BADGES = [
   { id: 'silver_tier', name: 'Silver Status', emoji: '🥈', description: 'Reach Silver tier', action: '#tiers' },
   { id: 'gold_tier', name: 'Gold Status', emoji: '🥇', description: 'Reach Gold tier', action: '#tiers' },
   { id: 'platinum_tier', name: 'Platinum Elite', emoji: '💎', description: 'Reach Platinum tier', action: '#tiers' },
-  { id: 'first_claim', name: 'Money Back', emoji: '💰', description: 'Claim your first compensation', action: '/dashboard/complaints' },
+  { id: 'first_claim', name: 'Money Back', emoji: '💰', description: 'Claim your first compensation', action: '/dashboard/disputes' },
   { id: 'points_500', name: 'High Earner', emoji: '📈', description: 'Earn 500 lifetime points', action: '#earn' },
   { id: 'points_2000', name: 'Power User', emoji: '⭐', description: 'Earn 2,000 lifetime points', action: '#earn' },
   { id: 'points_5000', name: 'Elite Member', emoji: '🚀', description: 'Earn 5,000 lifetime points', action: '#earn' },
@@ -86,14 +87,10 @@ const ALL_BADGES = [
 const EARN_ACTIONS = [
   { action: 'Generate a complaint letter', points: 10, emoji: '📄' },
   { action: 'Generate a cancellation email', points: 5, emoji: '✉️' },
-  { action: 'Connect a bank account', points: 25, emoji: '🏦' },
-  { action: 'Complete first bank scan', points: 20, emoji: '📊' },
-  { action: 'Sync bank transactions', points: 5, emoji: '🔄' },
   { action: 'Explore a deal', points: 2, emoji: '🔗' },
   { action: 'Confirm a cancellation', points: 15, emoji: '✅' },
   { action: 'Complete your profile', points: 20, emoji: '👤' },
   { action: 'Connect your email inbox', points: 30, emoji: '📧' },
-  { action: 'Complete Money Hub onboarding', points: 15, emoji: '📱' },
   { action: 'Switch via an affiliate deal', points: 50, emoji: '💰' },
   { action: 'Refer a friend who signs up', points: 100, emoji: '👥' },
   { action: 'Refer a friend who subscribes', points: 200, emoji: '🌟' },
@@ -249,7 +246,7 @@ export default function RewardsPage() {
     }
   });
 
-  const earnedCount = data.badges.length;
+  const earnedCount = ALL_BADGES.filter(badge => earnedBadgeIds.has(badge.id)).length;
   const totalBadges = ALL_BADGES.length;
   const subscribedReferrals = referrals?.totalSubscribed ?? 0;
   const pendingReferrals = referrals?.pendingUpgrades ?? 0;
@@ -377,7 +374,7 @@ export default function RewardsPage() {
       <div className="bg-white border border-slate-200/50 rounded-2xl shadow-sm p-6 mb-8">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold text-slate-900">Badges</h2>
-          <span className="text-slate-500 text-sm">{earnedBadgeIds.size} of {ALL_BADGES.length} earned</span>
+          <span className="text-slate-500 text-sm">{earnedCount} of {ALL_BADGES.length} earned</span>
         </div>
         <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
           {ALL_BADGES.map((badge) => {
@@ -604,7 +601,7 @@ export default function RewardsPage() {
             {(showAllHistory ? nonZeroEvents : nonZeroEvents.slice(0, 8)).map((event, i) => (
               <div key={i} className="flex items-center justify-between bg-slate-50/50 rounded-lg px-4 py-2.5 border border-slate-200/50">
                 <div className="flex-1 min-w-0">
-                  <p className="text-slate-900 text-sm truncate">{event.description}</p>
+                  <p className="text-slate-900 text-sm truncate">{mentionsRetiredFeature(event.description || '') ? 'Past activity' : event.description}</p>
                   <p className="text-slate-500 text-xs">
                     {new Date(event.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
                   </p>

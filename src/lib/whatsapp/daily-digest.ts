@@ -205,7 +205,7 @@ export function buildMorningDigestSection(
  *
  *  - No queued items: the brief is returned untouched (null stays null,
  *    so a user with no bank data and nothing queued still gets nothing).
- *  - No brief (user has no bank transactions yet) but items queued: a
+ *  - No brief but items queued: a
  *    digest-only body is returned so the queued alerts are not lost.
  *  - Both: the section goes straight after the brief's header line, so it
  *    survives the 600 char truncation of the template highlights variable.
@@ -258,6 +258,6 @@ export function buildUrgentDebitsBody(items: UrgentDebitItem[]): string {
     `*${items.length} large payments just left your account*`,
     ...lines,
     '',
-    "If any of these doesn't look right, reply DISPUTE or check paybacker.co.uk/dashboard/money-hub",
+    "If any of these doesn't look right, reply DISPUTE or check paybacker.co.uk/dashboard/disputes",
   ].join('\n');
 }

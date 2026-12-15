@@ -114,7 +114,7 @@ export default function Page() {
       ]}
       cta={{
         title: 'The plan is the easy part. Finding the monthly amount is the hard part.',
-        body: 'Most households have more spare money than they think, sitting in forgotten subscriptions, contracts that quietly rose, and bills that were simply wrong. Paybacker reads your bank feed, finds it, and writes the letters that get it back. Free plan, no card needed.',
+        body: 'Add subscriptions by hand or review your email receipts. Track renewals, check for price rises and draft a complaint if a charge looks wrong.',
       }}
     disclaimer={MONEY_DISCLAIMER}
     />

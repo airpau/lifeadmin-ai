@@ -18,6 +18,8 @@
  */
 
 import Link from 'next/link';
+import { rememberDraft, signupForDraft } from '@/lib/check/draft';
+import { checkAmount, isIncidentDate } from '@/lib/check/validation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CHECK_CATEGORIES,
@@ -84,12 +86,6 @@ const MARK: Record<Signal['status'], string> = {
   warning: '!',
 };
 
-const DRAFT_LINES = [
-  'Reading what you told us',
-  'Matching it against the verified statute index',
-  'Composing the letter with the citations we can prove',
-];
-
 export default function CheckClient() {
   const [categoryId, setCategoryId] = useState<string>('');
   const [providerName, setProviderName] = useState('');
@@ -105,10 +101,11 @@ export default function CheckClient() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<CheckResult | null>(null);
-  const [draftStage, setDraftStage] = useState(0);
+  const [choosing, setChoosing] = useState(true);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const [copied, setCopied] = useState(false);
 
-  const topRef = useRef<HTMLDivElement | null>(null);
+  const topRef = useRef<HTMLElement>(null);
 
   const category: CheckCategory | null = useMemo(
     () => CHECK_CATEGORIES.find((c) => c.id === categoryId) ?? null,
@@ -124,27 +121,36 @@ export default function CheckClient() {
   // from `useSearchParams` instead would opt the whole route out of
   // static rendering, which we want to keep for an SEO surface. The URL
   // is an external system being read once on mount, which is the
-  // documented legitimate use of an effect, so the cascading-render rule
-  // is suppressed deliberately here rather than worked around.
+  // appropriate time to read the category.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const wanted = params.get('category');
     if (!wanted || !CHECK_CATEGORIES.some((c) => c.id === wanted)) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCategoryId(wanted);
+    setChoosing(false);
   }, []);
 
   const scrollTop = useCallback(() => {
     if (typeof window === 'undefined') return;
     const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    topRef.current?.focus({ preventScroll: true });
     topRef.current?.scrollIntoView({ behavior: prefersReduced ? 'auto' : 'smooth', block: 'start' });
   }, []);
 
   const pickCategory = (id: string) => {
+    if (id !== categoryId) setEvidenceIds([]);
     setCategoryId(id);
-    setEvidenceIds([]);
+    setChoosing(false);
+    window.requestAnimationFrame(scrollTop);
     setError(null);
   };
+
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.focus({ preventScroll: true });
+      errorRef.current?.scrollIntoView({ block: 'center' });
+    }
+  }, [error]);
 
   const toggleEvidence = (id: string) => {
     setEvidenceIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -162,11 +168,20 @@ export default function CheckClient() {
       setError('Tell us a little more about what happened, at least a sentence.');
       return;
     }
+    if (checkAmount(amount) === 'invalid') {
+      setError('Enter a positive amount under £1 million, for example £24.50.');
+      return;
+    }
+    if (incidentDate && !isIncidentDate(incidentDate)) {
+      setError('Enter a valid date no later than today.');
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
       const res = await fetch('/api/check', {
         method: 'POST',
+        signal: AbortSignal.timeout(20000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           categoryId: category.id,
@@ -180,42 +195,31 @@ export default function CheckClient() {
           evidenceIds,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.strength || typeof data.letter !== 'string') {
         setError(typeof data?.error === 'string' ? data.error : 'Something went wrong. Please try again.');
-        setLoading(false);
         return;
       }
       setResult(data as CheckResult);
       setStep(2);
-      setLoading(false);
       window.setTimeout(scrollTop, 30);
     } catch {
       setError('We could not reach the checker. Check your connection and try again.');
+    } finally {
       setLoading(false);
     }
   };
 
-  // Step 3 reveal. The letter text is already in hand from the single
-  // API call, so this is presentation only, not a second request.
   const revealLetter = () => {
+    setError(null);
+    setCopied(false);
     setStep(3);
-    setDraftStage(0);
-    window.setTimeout(scrollTop, 30);
-    const prefersReduced =
-      typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) {
-      setDraftStage(DRAFT_LINES.length + 1);
-      return;
-    }
-    DRAFT_LINES.forEach((_, i) => {
-      window.setTimeout(() => setDraftStage(i + 1), 360 * (i + 1));
-    });
-    window.setTimeout(() => setDraftStage(DRAFT_LINES.length + 1), 360 * (DRAFT_LINES.length + 1));
+    window.requestAnimationFrame(scrollTop);
   };
 
   const copyLetter = async () => {
     if (!result) return;
+    setError(null);
     try {
       await navigator.clipboard.writeText(result.letter);
       setCopied(true);
@@ -225,57 +229,32 @@ export default function CheckClient() {
     }
   };
 
-  const signupHref = useMemo(() => {
-    if (!category) return '/auth/signup?from=check';
-    const params = new URLSearchParams({
-      from: 'check',
-      type: category.letterType,
-      issue: description.slice(0, 300),
-    });
-    return `/auth/signup?${params.toString()}`;
-  }, [category, description]);
-
+  const signupHref = signupForDraft('check', category?.letterType ?? 'complaint');
   const carryIntent = () => {
-    if (typeof window === 'undefined' || !category) return;
-    try {
-      sessionStorage.setItem(
-        'pb_homepage_letter_intent',
-        JSON.stringify({
-          type: category.letterType,
-          issue: description.slice(0, 1200),
-          provider: providerName,
-          amount,
-          source: 'check',
-        }),
-      );
-    } catch {
-      /* private mode, ignore */
-    }
+    if (!category) return;
+    const parsedAmount = checkAmount(amount);
+    rememberDraft({
+      type: category.letterType,
+      issue: description.trim(),
+      provider: providerName.trim(),
+      amount: typeof parsedAmount === 'number' ? String(parsedAmount) : '',
+      outcome: desiredOutcome.trim() || category.defaultOutcome,
+      incidentDate,
+    });
   };
-
-  const letterReady = draftStage > DRAFT_LINES.length;
 
   return (
     <main className="chk-main">
-      <div className="chk-wrap" ref={topRef}>
+      <div className="chk-wrap">
         {/* ---------- Hero ---------- */}
         <section className="chk-hero">
           <span className="eyebrow">Free case check, no account</span>
-          <h1>Check your case against the actual UK law in about a minute.</h1>
-          <p className="chk-dek">
-            Tell us what happened. We will tell you how strong your case looks, which UK
-            rules apply and where each one comes from, and draft the letter. Free to read,
-            free to copy, no email required.
-          </p>
-          <div className="chk-hero-badges">
-            <span className="chk-badge is-mint">Citations retrieved, never generated</span>
-            <span className="chk-badge">Official sources only</span>
-            <span className="chk-badge">No sign-up to see the letter</span>
-          </div>
+          <h1>Check your complaint</h1>
+          <p className="chk-dek">Describe what happened. See how strong your case looks, review the UK rules that apply and get a draft letter to copy.</p>
         </section>
 
         {/* ---------- Stepper ---------- */}
-        <nav className="chk-steps" aria-label="Progress">
+        <nav className="chk-steps" aria-label="Progress" ref={topRef} tabIndex={-1}>
           {['Your case', 'What the law says', 'Your letter'].map((label, i) => {
             const n = (i + 1) as 1 | 2 | 3;
             const cls = step === n ? 'is-active' : step > n ? 'is-done' : '';
@@ -292,7 +271,7 @@ export default function CheckClient() {
         </nav>
 
         {error ? (
-          <p className="chk-error" role="alert">
+          <p className="chk-error" ref={errorRef} tabIndex={-1} role="alert">
             {error}
           </p>
         ) : null}
@@ -301,18 +280,21 @@ export default function CheckClient() {
         {step === 1 ? (
           <form onSubmit={handleSubmit}>
             <section className="chk-card">
+              {category && !choosing ? (
+                <div className="chk-selection">
+                  <h2>{category.label}</h2>
+                  <button type="button" disabled={loading} onClick={() => { setChoosing(true); setError(null); }}>Change category</button>
+                </div>
+              ) : (
+              <>
               <h2>What kind of problem is it?</h2>
-              <p className="chk-sub">
-                Pick the closest fit. This decides which part of the verified law index we
-                search, so it matters more than it looks.
-              </p>
-              <div className="chk-cat-grid" role="radiogroup" aria-label="Dispute category">
+              <p className="chk-sub">Choose the closest match to find relevant rules and evidence.</p>
+              <div className="chk-cat-grid" role="group" aria-label="Dispute category">
                 {CHECK_CATEGORIES.map((c) => (
                   <button
                     key={c.id}
                     type="button"
-                    role="radio"
-                    aria-checked={categoryId === c.id}
+                    aria-pressed={categoryId === c.id}
                     className={`chk-cat ${categoryId === c.id ? 'is-selected' : ''}`}
                     onClick={() => pickCategory(c.id)}
                   >
@@ -321,10 +303,12 @@ export default function CheckClient() {
                   </button>
                 ))}
               </div>
+              </>
+              )}
             </section>
 
-            {category ? (
-              <section className="chk-card">
+            {category && !choosing ? (
+              <fieldset className="chk-card" disabled={loading}>
                 <h2>What happened?</h2>
                 <p className="chk-sub">
                   Plain English is fine. Dates, amounts and what they said back are the
@@ -456,12 +440,13 @@ export default function CheckClient() {
                   </p>
                 </fieldset>
 
+                {description.trim().length < 10 && <p className="chk-hint" id="chk-minimum">Describe the problem in at least 10 characters to continue.</p>}
                 <div className="chk-actions">
                   <button type="submit" className="chk-btn chk-btn-primary" disabled={!canSubmit}>
                     {loading ? 'Checking your case…' : 'Check my case →'}
                   </button>
                 </div>
-              </section>
+              </fieldset>
             ) : null}
           </form>
         ) : null}
@@ -489,7 +474,6 @@ export default function CheckClient() {
                     Complete, and yours to send. No account needed to read or copy it.
                   </p>
                 </div>
-                {letterReady ? (
                   <button
                     type="button"
                     className={`chk-copy ${copied ? 'is-done' : ''}`}
@@ -497,31 +481,13 @@ export default function CheckClient() {
                   >
                     {copied ? '✓ Copied' : 'Copy letter'}
                   </button>
-                ) : null}
               </div>
-
-              {letterReady ? (
-                <>
                   <div className="chk-letter">{result.letter}</div>
                   <p className="chk-hint" style={{ marginTop: 12 }}>
                     Replace [Your name] and the reference before you send it. Email it to the
                     provider&rsquo;s complaints address and keep the sent copy.
                   </p>
-                </>
-              ) : (
-                <div className="chk-drafting" aria-live="polite">
-                  {DRAFT_LINES.map((line, i) => (
-                    <div key={line} className={`chk-draft-line ${draftStage > i ? 'is-on' : ''}`}>
-                      <span className="chk-draft-dot" aria-hidden="true" />
-                      {line}
-                    </div>
-                  ))}
-                </div>
-              )}
             </section>
-
-            {letterReady ? (
-              <>
                 <ConvertPanel
                   result={result}
                   signupHref={signupHref}
@@ -532,6 +498,7 @@ export default function CheckClient() {
                     type="button"
                     className="chk-btn chk-btn-ghost"
                     onClick={() => {
+                      setError(null);
                       setStep(2);
                       window.setTimeout(scrollTop, 30);
                     }}
@@ -539,8 +506,6 @@ export default function CheckClient() {
                     ← Back to the law and next steps
                   </button>
                 </div>
-              </>
-            ) : null}
           </>
         ) : null}
 
@@ -797,7 +762,7 @@ function ConvertPanel({
   const { category } = result;
   return (
     <section className="chk-convert">
-      <h2>The letter is the easy part. The next eight weeks are not.</h2>
+      <h2>Track what happens next</h2>
       <p>
         Keep the draft above. It is yours, free, whether or not you ever make an account.
         What an account adds is everything that happens after you hit send.
@@ -832,12 +797,11 @@ function ConvertPanel({
         </li>
       </ul>
       <Link className="chk-btn chk-btn-primary" href={signupHref} onClick={onCarry}>
-        Create a free account and track this dispute →
+        Create an account to continue your draft →
       </Link>
       <p className="chk-kept">
-        Free tier, no card. You keep 100% of anything you get back, we never take a cut of a
-        settlement. And nothing you typed into this checker was stored: create the account
-        and we will carry your answers across so you do not type them twice.
+        Continue in this tab within 30 minutes to keep your description and bill details.
+        Your reference number stays out of the saved draft. Review everything before sending.
       </p>
     </section>
   );

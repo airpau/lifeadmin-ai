@@ -4,23 +4,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import UpgradePrompt from '@/components/UpgradePrompt';
-import OnboardingFlow from '@/components/onboarding/OnboardingFlow';
 import UpgradeTrigger from '@/components/UpgradeTrigger';
 import PlanLimitsBanner from '@/components/PlanLimitsBanner';
 import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import {
-  CreditCard, FileText, Building2, CheckCircle, CheckCircle2,
-  Loader2, AlertTriangle, Clock, Sparkles, PiggyBank, TrendingUp, Tag,
-  Mail, ScanSearch, ChevronDown, ChevronUp, Trash2,
+  CreditCard, FileText, Plus, CheckCircle, CalendarClock,
+  Loader2, AlertTriangle, Clock, BadgePoundSterling, TrendingUp, Tag,
+  Mail, ScanSearch, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { formatGBP } from '@/lib/format';
+import { mentionsRetiredFeature } from '@/lib/retired-features';
 import PriceIncreaseCard from '@/components/alerts/PriceIncreaseCard';
 import SavingsHero from '@/components/dashboard/SavingsHero';
 import ConnectionHub from '@/components/dashboard/ConnectionHub';
 import { cleanMerchantName } from '@/lib/merchant-utils';
-import { countActiveSubscriptions } from '@/lib/subscriptions/active-count';
-import BankPickerModal, { connectBankDirect } from '@/components/BankPickerModal';
+import { contractWindow, reviewOpportunity, type ScanOpportunity } from '@/components/dashboard/overview';
+import { subscriptionTotals } from '@/lib/subscriptions/billing';
+import DashboardLoading from './loading';
 import { calculateTotalSavings, parseComparisonDeals, isPriceAlertValid, priceAlertAnnualImpact } from '@/lib/savings-utils';
 import { disputeWinnabilityHook } from '@/lib/category-taxonomy';
 import PendingDisputeLettersCard from '@/components/dashboard/PendingDisputeLettersCard';
@@ -30,18 +31,15 @@ import { normalizeTier, tierDisplayName } from '@/lib/tier-utils';
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
+  const [partialData, setPartialData] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [dealsFailed, setDealsFailed] = useState(false);
+  const [dismissing, setDismissing] = useState<string | null>(null);
   const [dealsLoading, setDealsLoading] = useState(true);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [subscriptionCount, setSubscriptionCount] = useState(0);
   const [monthlySpend, setMonthlySpend] = useState(0);
-  const [, setSpendBreakdown] = useState<{
-    subscriptions_monthly: number; subscriptions_count: number;
-    mortgages_monthly: number; mortgages_count: number;
-    loans_monthly: number; loans_count: number;
-    council_tax_monthly: number; council_tax_count: number;
-  } | null>(null);
   const [complaintsGenerated, setComplaintsGenerated] = useState(0);
-  const [bankConnected, setBankConnected] = useState(false);
   const [expiringContracts, setExpiringContracts] = useState(0);
   const [userTier, setUserTier] = useState('free');
   // Effective tier mirrors `getEffectiveTier(userId)` server-side: stored
@@ -63,13 +61,11 @@ export default function DashboardPage() {
   const [trialExpired, setTrialExpired] = useState(false);
   const [priceAlerts, setPriceAlerts] = useState<any[]>([]);
   const [showAllTasks, setShowAllTasks] = useState(false);
-  const [, setComparisonSaving] = useState(0);
-  const [, setComparisonCount] = useState(0);
   const [comparisonDeals, setComparisonDeals] = useState<Array<{ subscriptionName: string; currentPrice: number; dealProvider: string; dealPrice: number; annualSaving: number; dealUrl: string; category: string }>>([]);
-  const [, setActiveSubscriptions] = useState<any[]>([]);
   const [emailConnected, setEmailConnected] = useState(false);
   const [emailAddress, setEmailAddress] = useState<string | null>(null);
   const [emailLastScanned, setEmailLastScanned] = useState<string | null>(null);
+  const [showAllFindings, setShowAllFindings] = useState(false);
   const [emailScanning, setEmailScanning] = useState(false);
   const [emailScanResults, setEmailScanResults] = useState<number | null>(null);
   const [emailOpportunities, setEmailOpportunities] = useState<any[]>([]);
@@ -83,11 +79,8 @@ export default function DashboardPage() {
   // able to read it and act on it, not have it vanish under them.
   const [scanWindowNotice, setScanWindowNotice] = useState<ScanWindowNoticeData | null>(null);
   const scanFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [showBankPicker, setShowBankPicker] = useState(false);
-  const [bankAccounts, setBankAccounts] = useState<Array<{ id: string; bank_name: string | null; account_display_names: string[] | null; status: string }>>([]);
   const [emailAccounts, setEmailAccounts] = useState<Array<{ id: string; email_address: string; provider_type: string }>>([]);
   const [connectionsCollapsed, setConnectionsCollapsed] = useState(false);
-  const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
 
   // PRIMARY ACTION FILTER toggles — historically declared lower in the
@@ -103,29 +96,57 @@ export default function DashboardPage() {
   const supabase = createClient();
   const searchParams = useSearchParams();
 
-  const potentialSavings = calculateTotalSavings(comparisonDeals, priceAlerts);
+  const potentialSavings = calculateTotalSavings(
+    comparisonDeals,
+    priceAlerts.filter(alert => alert.dispute_classification === 'disputable'),
+  );
 
-  // Disconnect bank function
-  const disconnectBank = async (connectionId: string, bankName: string) => {
-    if (!confirm(`Disconnect ${bankName || 'this bank'}? This will stop syncing transactions.`)) return;
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(timeout);
+  }, [toast]);
+
+  const dismissOpportunity = async (finding: ScanOpportunity) => {
+    if (dismissing) return;
+    setDismissing(finding.id);
     try {
-      setDisconnectingId(connectionId);
-      const res = await fetch('/api/bank/disconnect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ connectionId }),
-      });
-      if (res.ok) {
-        // Remove from local state optimistically
-        setBankAccounts(bankAccounts.filter(b => b.id !== connectionId));
-        setToast({ message: `${bankName || 'Bank'} disconnected`, type: 'success' });
-      } else {
-        setToast({ message: 'Failed to disconnect bank', type: 'error' });
+      const response = await fetch(
+        finding.legacyTask ? '/api/tasks/dismiss' : `/api/email-scan-findings/${encodeURIComponent(finding.id)}/action`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(finding.legacyTask ? { taskId: finding.id } : { action: 'dismissed' }),
+        },
+      );
+      if (!response.ok) throw new Error('Dismissal failed');
+      setEmailOpportunities(prev => prev.filter(item => item.id !== finding.id));
+      setEmailScanResults(prev => prev === null ? null : Math.max(0, prev - 1));
+      if (finding.legacyTask) {
+        setPendingTasks(prev => prev.flatMap(task => {
+          if (!task._groupIds?.includes(finding.id)) return [task];
+          const remaining = task._groupIds.filter((id: string) => id !== finding.id);
+          return remaining.length ? [{ ...task, id: remaining[0], _groupIds: remaining, _groupCount: remaining.length }] : [];
+        }));
       }
     } catch {
-      setToast({ message: 'Failed to disconnect bank', type: 'error' });
+      setToast({ message: 'Couldn’t dismiss this finding. Try again.', type: 'error' });
     } finally {
-      setDisconnectingId(null);
+      setDismissing(null);
+    }
+  };
+
+  const updatePriceAlert = async (id: string, status: 'dismissed' | 'actioned') => {
+    try {
+      const response = await fetch('/api/price-alerts', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, status }),
+      });
+      if (!response.ok) throw new Error('Update failed');
+      setPriceAlerts(prev => prev.filter(alert => alert.id !== id));
+    } catch {
+      setToast({ message: 'Couldn’t update this alert. Try again.', type: 'error' });
     }
   };
 
@@ -140,17 +161,6 @@ export default function DashboardPage() {
       }
     };
   }, []);
-
-  // Auto-open the bank picker when arriving with ?connect_bank=1.
-  // Used by the onboarding wizard (and anywhere else that wants to
-  // deep-link straight into the Yapily institution picker) so callers
-  // never have to hit /api/auth/yapily without an institutionId, which
-  // returns a 400 JSON error.
-  useEffect(() => {
-    if (searchParams.get('connect_bank') === '1') {
-      setShowBankPicker(true);
-    }
-  }, [searchParams]);
 
   useEffect(() => {
     if (searchParams.get('signup') === '1') {
@@ -270,23 +280,20 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const fetchData = async () => {
-      let hasBankConnection = false;
-      let hasStoredAlerts = false;
-
       // Start deals loading in parallel immediately (non-blocking).
       // The IIFE result is intentionally not awaited — UI updates happen
       // via the setComparison*/setDealsLoading calls inside the closure.
       void (async () => {
         try {
           const compRes = await fetch('/api/subscriptions/compare?all=1', { method: 'GET' });
-          if (compRes.ok) {
+          if (!compRes.ok) setDealsFailed(true);
+          else {
             const compData = await compRes.json();
             const { saving: filteredSaving, count: filteredCount, deals: dealsList } = parseComparisonDeals(compData);
             const compared = compData.subscriptionsCompared || 0;
             // Throttle the POST refresh — it re-runs comparison-engine
             // (external API calls) and is the slow step on dashboard load.
-            // Only allow one refresh per 6 hours unless the cache is
-            // genuinely empty.
+            // No eligible subscriptions means there is nothing to compare.
             const REFRESH_COOLDOWN_MS = 6 * 60 * 60 * 1000;
             // Scope the cooldown key to the current user — Codex P2 #313:
             // shared devices (family laptop, internet cafe) shouldn't
@@ -297,60 +304,63 @@ export default function DashboardPage() {
             let lastRefreshAt = 0;
             try { lastRefreshAt = Number(localStorage.getItem(cooldownKey) || '0'); } catch { /* private mode */ }
             const cooldownActive = Date.now() - lastRefreshAt < REFRESH_COOLDOWN_MS;
-            const cacheEmpty = compared === 0 || filteredCount === 0;
-            const shouldRefresh = cacheEmpty || (
-              !cooldownActive && (
-                (compared > 0 && filteredCount < compared * 0.5) ||
-                (compared > 20 && filteredSaving < 500)
-              )
+            const shouldRefresh = compared > 0 && !cooldownActive && (
+              filteredCount < compared * 0.5 || (compared > 20 && filteredSaving < 500)
             );
+            setComparisonDeals(dealsList);
             if (shouldRefresh) {
-              // Render cached results immediately so the user sees
-              // numbers right away, then update in place once the POST
-              // refresh comes back. Avoids a 5-15s blank state while
-              // comparison-engine talks to external APIs.
-              setComparisonSaving(filteredSaving);
-              setComparisonCount(filteredCount);
-              setComparisonDeals(dealsList);
-              const r = await fetch('/api/subscriptions/compare', { method: 'POST' });
-              if (r.ok) {
-                try { localStorage.setItem(cooldownKey, String(Date.now())); } catch { /* ignore */ }
-                const freshData = await r.json();
-                const { saving: freshSaving, count: freshCount, deals: freshDeals } = parseComparisonDeals(freshData);
-                setComparisonSaving(freshSaving);
-                setComparisonCount(freshCount);
-                if (freshDeals.length > 0) setComparisonDeals(freshDeals);
+              const response = await fetch('/api/subscriptions/compare', { method: 'POST' });
+              if (response.ok) {
+                const { deals } = parseComparisonDeals(await response.json());
+                try { localStorage.setItem(cooldownKey, String(Date.now())); } catch { /* private mode */ }
+                setComparisonDeals(deals);
               } else {
-                setComparisonSaving(filteredSaving);
-                setComparisonCount(filteredCount);
-                setComparisonDeals(dealsList);
+                setDealsFailed(true);
               }
-            } else {
-              setComparisonSaving(filteredSaving);
-              setComparisonCount(filteredCount);
-              setComparisonDeals(dealsList);
             }
           }
-        } catch {} // Non-critical
+        } catch { setDealsFailed(true); }
         finally { setDealsLoading(false); }
       })();
 
       try {
         const { data: { user } } = await supabase.auth.getUser();
-        if (!user) { setLoading(false); return; }
+        if (!user) { setLoadFailed(true); return; }
 
-        const [profile, subs, tasks, banks, userTasks] = await Promise.all([
+        const { start, end } = contractWindow();
+        const [
+          profile, subs, disputes, userTasks, email, findings,
+          contracts, alerts,
+        ] = await Promise.all([
           supabase.from('profiles').select('subscription_tier, total_money_recovered, founding_member, founding_member_expires, subscription_status, stripe_subscription_id, trial_ends_at, trial_converted_at, trial_expired_at').eq('id', user.id).maybeSingle(),
-          supabase.from('subscriptions').select('provider_name, amount, billing_cycle, contract_end_date, status')
+          supabase.from('subscriptions').select('provider_name, amount, billing_cycle, contract_end_date, category, category_normalized, provider_type, status, detection_status, archived_at, dismissed_at')
             .eq('user_id', user.id).eq('status', 'active').is('dismissed_at', null),
           supabase.from('disputes').select('id', { count: 'exact', head: true })
-            .eq('user_id', user.id).neq('status', 'resolved').neq('status', 'dismissed'),
-          supabase.from('bank_connections').select('id, bank_name, account_display_names, status')
-            .eq('user_id', user.id).neq('status', 'disconnected'),
+            .eq('user_id', user.id).neq('status', 'dismissed'),
           supabase.from('tasks').select('id, title, description, type, provider_name, disputed_amount, status, created_at, priority, snooze_until')
             .eq('user_id', user.id).eq('status', 'pending_review')
             .order('created_at', { ascending: false }).limit(50),
+          supabase.from('email_connections').select('id, email_address, provider_type, status, last_scanned_at')
+            .eq('user_id', user.id).eq('status', 'active'),
+          supabase.from('email_scan_findings').select('*').eq('user_id', user.id)
+            .neq('finding_type', 'bank_gap').in('status', ['new', 'pending']).order('created_at', { ascending: false }).limit(30),
+          supabase.from('contract_extractions').select('id', { count: 'exact', head: true })
+            .eq('user_id', user.id).gte('contract_end_date', start).lte('contract_end_date', end),
+          fetch('/api/price-alerts').then(async response => {
+            if (!response.ok) throw new Error('Price alerts unavailable');
+            const { alerts } = await response.json();
+            return { data: alerts, error: false };
+          }).catch(() => ({ data: [], error: true })),
         ]);
+        // Supabase reports failed reads in the response, not as rejections.
+        // Avoid presenting missing subscriptions or disputes as genuine zeroes.
+        if (profile.error || subs.error || disputes.error) {
+          setLoadFailed(true);
+          return;
+        }
+        if (userTasks.error || email.error || findings.error || contracts.error || alerts.error) {
+          setPartialData(true);
+        }
 
         const storedTier = profile.data?.subscription_tier || 'free';
         setUserTier(storedTier);
@@ -365,16 +375,9 @@ export default function DashboardPage() {
           && !profile.data?.trial_converted_at
           && !profile.data?.trial_expired_at;
         setEffectiveTier(onboardingTrialActive ? 'pro' : storedTier);
-        hasBankConnection = (banks.data || []).length > 0;
-        setBankConnected(hasBankConnection);
-        setBankAccounts(banks.data || []);
 
         // Check email connection (Gmail or IMAP)
-        const { data: emailConns } = await supabase
-          .from('email_connections')
-          .select('id, email_address, provider_type, status, last_scanned_at')
-          .eq('user_id', user.id)
-          .eq('status', 'active');
+        const emailConns = email.data;
         if (emailConns && emailConns.length > 0) {
           setEmailConnected(true);
           setEmailAddress(emailConns[0].email_address);
@@ -401,32 +404,14 @@ export default function DashboardPage() {
         // which verifies the user server-side and uses the service-role
         // client. Mirrors the active-session predicates in
         // src/lib/pocket-agent/dispatch.ts.
-        try {
-          const res = await fetch('/api/pocket-agent/connection-status', {
-            cache: 'no-store',
-          });
-          if (res.ok) {
-            const data = await res.json();
-            setPocketAgentConnected({
-              telegram: Boolean(data?.telegram),
-              whatsapp: Boolean(data?.whatsapp),
-            });
-          } else {
-            setPocketAgentConnected({ telegram: false, whatsapp: false });
-          }
-        } catch {
-          setPocketAgentConnected({ telegram: false, whatsapp: false });
-        }
+        void fetch('/api/pocket-agent/connection-status', { cache: 'no-store' })
+          .then(response => response.ok ? response.json() : null)
+          .then(data => {
+            if (data) setPocketAgentConnected({ telegram: Boolean(data.telegram), whatsapp: Boolean(data.whatsapp) });
+          })
+          .catch(() => { /* Connection unknown, keep the optional prompt hidden. */ });
 
-        // Load saved email scan opportunities from the centralised email_scan_findings table
-        const { data: scanFindings } = await supabase
-          .from('email_scan_findings')
-          .select('*')
-          .eq('user_id', user.id)
-          .in('status', ['new', 'reviewing'])
-          .order('created_at', { ascending: false })
-          .limit(30);
-
+        const scanFindings = findings.data;
         if (scanFindings && scanFindings.length > 0) {
           const mapped = scanFindings.map((f: any) => {
             const meta = f.metadata || {};
@@ -459,10 +444,11 @@ export default function DashboardPage() {
             .order('created_at', { ascending: false })
             .limit(30);
           if (savedOpps && savedOpps.length > 0) {
-            const mapped = savedOpps.map((t: any) => {
+            const mapped = savedOpps.filter(t => !mentionsRetiredFeature([t.title, t.description].join(' '))).map((t: any) => {
               const parsed = (() => { try { return JSON.parse(t.description || '{}'); } catch { return {}; } })();
               return {
-                id: parsed.id || t.id,
+                id: t.id,
+                legacyTask: true,
                 type: parsed.type || 'opportunity',
                 category: parsed.category || 'other',
                 title: t.title || parsed.title || 'Opportunity',
@@ -493,19 +479,14 @@ export default function DashboardPage() {
             setTrialExpired(true);
           }
         }
-        setComplaintsGenerated(tasks.count || 0);
-        // Filter out Paybacker's own transactions, then collapse near-duplicates
-        // (same provider + same type) into one row showing the group size.
-        // A single bank-sync run can fan out 20+ identical "review" tasks
-        // for the same merchant (one per matching transaction) — these
-        // were drowning the action-items card.
+        setComplaintsGenerated(disputes.count ?? 0);
         // Also drop tasks that are snoozed (snooze_until > now) — bot
         // sets this via snooze_task; they reappear automatically once
         // the date passes. Surface the count separately so the user
         // knows how many are hidden.
         const nowMs = Date.now();
         const allRaw = (userTasks.data || []).filter((t: any) =>
-          !((t.provider_name || '').toLowerCase().includes('paybacker'))
+          !((t.provider_name || '').toLowerCase().includes('paybacker')) && !mentionsRetiredFeature([t.title, t.description].join(' '))
         );
         const snoozedCount = allRaw.filter((t: any) =>
           t.snooze_until && new Date(t.snooze_until).getTime() > nowMs
@@ -530,86 +511,19 @@ export default function DashboardPage() {
           new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
         ));
 
-        // potentialSavings is calculated downstream from comparisonDeals
-        // + priceAlerts via calculateTotalSavings — single source of truth.
-        const subsList = subs.data || [];
-        // Single source of truth for "active subscriptions" — dedupe +
-        // finance-strip handled by shared helper so every page agrees.
-        setSubscriptionCount(countActiveSubscriptions(subsList));
-        setActiveSubscriptions(subsList);
+        const summary = subscriptionTotals(subs.data);
+        setSubscriptionCount(summary.subscriptions_count);
+        setMonthlySpend(summary.subscriptions_monthly);
 
-        // Calculate monthly spend via RPC for consistency with subscriptions page
-        const { data: subTotal } = await supabase.rpc('get_subscription_total', { p_user_id: user.id });
-        if (subTotal) {
-          setMonthlySpend(subTotal.subscriptions_monthly ?? 0);
-          setSpendBreakdown(subTotal);
-        } else {
-          // Fallback: client-side calculation
-          const monthly = subsList.reduce((sum, s) => {
-            const amt = parseFloat(String(s.amount)) || 0;
-            if (s.billing_cycle === 'yearly') return sum + amt / 12;
-            if (s.billing_cycle === 'quarterly') return sum + amt / 3;
-            return sum + amt;
-          }, 0);
-          setMonthlySpend(monthly);
-        }
-
-        // Count contracts expiring within 30 days (subscriptions + vault extractions)
-        const now = new Date();
-        const thirtyDays = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-        const expiringSubs = subsList.filter(s =>
-          s.contract_end_date &&
-          new Date(s.contract_end_date) >= now &&
-          new Date(s.contract_end_date) <= thirtyDays
-        ).length;
-
-        const { count: vaultExpiringCount } = await supabase
-          .from('contract_extractions')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', user.id)
-          .not('contract_end_date', 'is', null)
-          .gte('contract_end_date', now.toISOString().split('T')[0])
-          .lte('contract_end_date', thirtyDays.toISOString().split('T')[0]);
-
-        setExpiringContracts(expiringSubs + (vaultExpiringCount || 0));
-
-        // Fetch active price increase alerts for display
-        const { data: priceAlertData } = await supabase
-          .from('price_increase_alerts')
-          .select('*')
-          .eq('user_id', user.id)
-          .eq('status', 'active')
-          .order('annual_impact', { ascending: false });
-        setPriceAlerts(priceAlertData || []);
-
-        // Check if ANY alerts exist (active, dismissed, or actioned) to prevent
-        // re-running detection when all alerts have been dismissed by the user.
-        const { count: anyAlertsCount } = await supabase
-          .from('price_increase_alerts')
-          .select('id', { count: 'exact', head: true })
-          .eq('user_id', user.id)
-          .in('status', ['active', 'dismissed', 'actioned']);
-        hasStoredAlerts = (anyAlertsCount || 0) > 0;
-
-      } catch (error) {
-        console.error('Error fetching dashboard data:', error);
+        const expiringSubs = subs.data.filter(row => !row.archived_at && row.detection_status !== 'dismissed_by_system'
+          && row.contract_end_date >= start && row.contract_end_date <= end);
+        setExpiringContracts(expiringSubs.length + (contracts.count ?? 0));
+        setPriceAlerts(alerts.data ?? []);
+      } catch {
+        setLoadFailed(true);
+        return;
       } finally {
         setLoading(false);
-      }
-
-      // On-demand price increase detection: if the user has bank data but no
-      // stored alerts yet, run detection immediately rather than waiting for
-      // the 8 AM daily cron. Deduplication in the endpoint prevents double inserts.
-      if (hasBankConnection && !hasStoredAlerts) {
-        try {
-          const detectRes = await fetch('/api/price-alerts/detect', { method: 'POST' });
-          if (detectRes.ok) {
-            const detectData = await detectRes.json();
-            if (detectData.alerts?.length > 0) {
-              setPriceAlerts(detectData.alerts);
-            }
-          }
-        } catch {} // Non-critical
       }
     };
     fetchData();
@@ -704,14 +618,14 @@ export default function DashboardPage() {
           .from('email_scan_findings')
           .select('*')
           .eq('user_id', authUser.id)
-          .in('status', ['new', 'reviewing'])
+          .neq('finding_type', 'bank_gap').in('status', ['new', 'pending'])
           .order('created_at', { ascending: false })
           .limit(30),
         supabase
           .from('email_scan_findings')
           .select('id', { count: 'exact', head: true })
           .eq('user_id', authUser.id)
-          .in('status', ['new', 'reviewing']),
+          .neq('finding_type', 'bank_gap').in('status', ['new', 'pending']),
         supabase
           .from('email_connections')
           .select('id, email_address, provider_type, last_scanned_at')
@@ -754,7 +668,7 @@ export default function DashboardPage() {
       if (refreshedTasks) {
         const nowMs = Date.now();
         const allRaw = refreshedTasks.filter((t: any) =>
-          !((t.provider_name || '').toLowerCase().includes('paybacker'))
+          !((t.provider_name || '').toLowerCase().includes('paybacker')) && !mentionsRetiredFeature([t.title, t.description].join(' '))
         );
         const snoozedCount = allRaw.filter((t: any) =>
           t.snooze_until && new Date(t.snooze_until).getTime() > nowMs
@@ -852,14 +766,17 @@ export default function DashboardPage() {
 
 
 
-  if (loading) {
+  if (loading) return <DashboardLoading />;
+  if (loadFailed) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="h-8 w-8 text-emerald-600 animate-spin" />
-      </div>
+      <section className="dash-state" role="alert">
+        <AlertTriangle aria-hidden="true" size={28} />
+        <h2>We couldn’t load your overview</h2>
+        <p>Check your connection and try again to see your latest figures.</p>
+        <button type="button" className="cta" onClick={() => window.location.reload()}>Try again</button>
+      </section>
     );
   }
-
 
   // ─── Derived: build Action Centre rows from real data ──────────────────
   // Maps price-increase alerts + comparison deals into a single, sorted feed
@@ -903,15 +820,10 @@ export default function DashboardPage() {
       amountClass: 'neg' as const,
       amountLabel: `+${formatGBP(impact)}/yr cost`,
       impact,
-      // Non-disputable rises still need a destination that explains itself.
-      // Landing on a bare /dashboard/money-hub left the user with no idea why
-      // they'd been sent there, so carry the merchant and the old→new prices
-      // through to Regular Payments, which acknowledges them and highlights
-      // the matching card.
       ctaHref: classification === 'disputable'
-        ? `/dashboard/complaints?company=${encodeURIComponent(merchant)}&issue=${encodeURIComponent(`price increase from £${Number(a.old_amount).toFixed(2)} to £${Number(a.new_amount).toFixed(2)}`)}&amount=${impact}&alertId=${a.id}&new=1`
-        : `/dashboard/money-hub/payments?merchant=${encodeURIComponent(merchant)}&from=${Number(a.old_amount).toFixed(2)}&to=${Number(a.new_amount).toFixed(2)}`,
-      ctaLabel: classification === 'disputable' ? 'Start dispute' : 'View payment',
+        ? `/dashboard/disputes?company=${encodeURIComponent(merchant)}&issue=${encodeURIComponent(`price increase from £${Number(a.old_amount).toFixed(2)} to £${Number(a.new_amount).toFixed(2)}`)}&amount=${impact}&alertId=${a.id}&new=1`
+        : '/dashboard/documents',
+      ctaLabel: classification === 'disputable' ? 'Start dispute' : 'View documents',
       classification,
       hook,
     };
@@ -986,9 +898,6 @@ export default function DashboardPage() {
   // computations threw on a transient data shape — fewer hooks ran on
   // that render, more on the next, and React aborted hydration.
   const actionRowsTop = showAllActions ? primaryActions : primaryActions.slice(0, 5);
-  // Total count includes everything the user can see (primary + track-only +
-  // unknown), so the headline pill matches what's actually on screen.
-  const totalActions = primaryActions.length + trackOnlyRows.length + unknownDisputeRows.length;
   // Combined count also folds in email-scanner findings and pending tasks so
   // the Action Centre pill can't say "0 ITEMS" while 30 email opps + 26 tasks
   // sit immediately below. The £ headline still gates on price-detector data
@@ -1030,58 +939,16 @@ export default function DashboardPage() {
   const greeting =
     hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 
-  const ChecklistRow = ({
-    done,
-    label,
-    action,
-  }: {
-    done: boolean;
-    label: string;
-    action: React.ReactNode;
-  }) => (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 10,
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        {done ? (
-          <CheckCircle2 className="h-4 w-4" style={{ color: 'var(--mint-deep)' }} />
-        ) : (
-          <div
-            style={{
-              width: 16,
-              height: 16,
-              borderRadius: '50%',
-              border: '1.5px solid var(--divider)',
-            }}
-          />
-        )}
-        <span style={{ color: done ? 'var(--text-3)' : 'var(--text)', textDecoration: done ? 'line-through' : 'none' }}>
-          {label}
-        </span>
-      </div>
-      {action}
-    </div>
-  );
-
-  // The ConnectionHub is the single, prominent "connect your stuff"
-  // surface at the top of the overview. While it is visible, the other
-  // setup nudges (Next-up banner's bank/email steps, OnboardingFlow's
-  // bank card, the right-rail Connections card's connect buttons) stand
-  // down so a fresh user sees ONE clear call to action, not a pile-up
-  // of three banners all saying "connect a bank".
-  const connectionHubVisible = !bankConnected || !emailConnected;
+  const showSetup = !emailConnected && subscriptionCount === 0;
 
   return (
-    <div>
-      {/* ─── Page title row ─────────────────────────────────────────────
-          First thing on the page: who you are, what's waiting, and the
-          primary actions — including "Connect bank", which users
-          previously had to scroll to the bottom of the page to find. */}
+    <div className="dash-overview">
+      {(partialData || dealsFailed) && (
+        <div role="status" className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          Some updates are unavailable. Your totals may be incomplete.
+          <button type="button" className="underline" onClick={() => window.location.reload()}>Try again</button>
+        </div>
+      )}
       <div className="page-title-row">
         <div>
           <h1 className="page-title">{greeting} 👋</h1>
@@ -1096,28 +963,23 @@ export default function DashboardPage() {
             ) : combinedActions > 0 ? (
               <>
                 You have{' '}
-                <strong style={{ color: 'var(--mint-deep)' }}>
+                <strong style={{ color: '#047857' }}>
                   {combinedActions} action{combinedActions === 1 ? '' : 's'}
                   {potentialSavings > 0 ? ` worth ${formatGBP(potentialSavings)}/yr` : ''}
                 </strong>{' '}
                 waiting. Start with the biggest wins.
               </>
             ) : (
-              <>Your financial snapshot and quick actions.</>
+              <>Your bills, disputes and savings at a glance.</>
             )}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div className="dash-quick-links">
           <Link className="cta-ghost" href="/dashboard/export">Export data</Link>
-          <Link className="cta-ghost" href="/dashboard/subscriptions">Review subs</Link>
-          <button
-            className="cta"
-            onClick={() => { if (!connectBankDirect()) setShowBankPicker(true); }}
-            title="Connect a bank account via secure Open Banking"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          >
-            <Building2 className="h-4 w-4" /> Connect bank
-          </button>
+          <Link className="cta-ghost" href="/dashboard/disputes?new=1">Write a letter</Link>
+          <Link className="cta" href="/dashboard/subscriptions?new=1">
+            <Plus aria-hidden="true" /> Add a bill
+          </Link>
         </div>
       </div>
 
@@ -1130,53 +992,29 @@ export default function DashboardPage() {
           <div className="k-val">{subscriptionCount}</div>
           <div className="k-delta">{formatGBP(monthlySpend)}/mo</div>
         </Link>
-        <Link href="/dashboard/complaints" className="kpi-card" style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
+        <Link href="/dashboard/disputes" className="kpi-card" style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
           <div className="k-label"><FileText className="h-3.5 w-3.5" /> Disputes</div>
           <div className="k-val">{complaintsGenerated}</div>
-          <div className="k-delta">Filed</div>
+          <div className="k-delta">Tracked</div>
         </Link>
-        <div className="kpi-card">
-          <div className="k-label"><PiggyBank className="h-3.5 w-3.5" /> Potential savings</div>
-          <div className="k-val green">{formatGBP(potentialSavings)}</div>
-          <div className="k-delta">Per year</div>
-        </div>
-        {bankConnected ? (
-          <Link href="/dashboard/money-hub" className="kpi-card" style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}>
-            <div className="k-label"><Building2 className="h-3.5 w-3.5" /> Bank</div>
-            <div className="k-val">
-              {bankAccounts.some((b) => b.status === 'active') ? 'Connected' : 'Expired'}
-            </div>
-            <div className="k-delta">
-              {bankAccounts.some((b) => b.status === 'active')
-                ? `${bankAccounts.length} bank${bankAccounts.length === 1 ? '' : 's'} linked`
-                : 'Needs reconnect'}
-            </div>
-          </Link>
-        ) : (
-          <button
-            onClick={() => { if (!connectBankDirect()) setShowBankPicker(true); }}
-            className="kpi-card"
-            style={{ display: 'block', textAlign: 'left', cursor: 'pointer', color: 'inherit' }}
-          >
-            <div className="k-label"><Building2 className="h-3.5 w-3.5" /> Bank</div>
-            <div className="k-val">Not set</div>
-            <div className="k-delta">Connect a bank to unlock alerts →</div>
-          </button>
-        )}
+        <a className="kpi-card" href="#action-centre">
+          <div className="k-label"><BadgePoundSterling className="h-3.5 w-3.5" /> Potential savings</div>
+          <div className="k-val green">
+            {dealsLoading ? '…' : dealsFailed && !potentialSavings ? '—' : formatGBP(potentialSavings)}
+          </div>
+          <div className="k-delta">{dealsFailed ? 'Partial estimate' : 'Per year'}</div>
+        </a>
+        <Link href="/dashboard/contracts" className="kpi-card">
+          <div className="k-label"><CalendarClock aria-hidden="true" /> Contracts ending</div>
+          <div className="k-val">{expiringContracts}</div>
+          <div className="k-delta">Next 30 days</div>
+        </Link>
       </div>
 
+      {showSetup && <ConnectionHub />}
       <PlanLimitsBanner />
       <SavingsHero />
-      {userTier === 'free' && <UpgradePrompt variant="banner" />}
-
-      {connectionHubVisible && (
-        <ConnectionHub
-          bankConnected={bankConnected}
-          emailConnected={emailConnected}
-          activeBankCount={bankAccounts.filter((b) => b.status === 'active').length}
-          onConnectBank={() => setShowBankPicker(true)}
-        />
-      )}
+      {effectiveTier === 'free' && !showSetup && <UpgradePrompt variant="banner" />}
 
       {syncMessage && (
         <div
@@ -1219,7 +1057,7 @@ export default function DashboardPage() {
               Your free Pro trial has ended
             </p>
             <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--text-2)' }}>
-              Upgrade to keep unlimited letters, daily bank sync, spending intelligence, and all Pro features. Your data is safe.
+              Upgrade to keep unlimited letters, inbox scans and renewal reminders.
             </p>
           </div>
           <Link href="/pricing" className="cta">Upgrade now →</Link>
@@ -1245,7 +1083,7 @@ export default function DashboardPage() {
             <Clock className="h-4 w-4" style={{ color: 'var(--mint-deep)' }} />
             <p style={{ margin: 0, fontSize: 13, color: 'var(--text)' }}>
               Pro trial ends in{' '}
-              <strong style={{ color: 'var(--mint-deep)' }}>
+              <strong style={{ color: '#047857' }}>
                 {trialDaysLeft} day{trialDaysLeft !== 1 ? 's' : ''}
               </strong>
               . Upgrade to keep all features.
@@ -1255,20 +1093,10 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <OnboardingFlow
-        hasLetter={complaintsGenerated > 0}
-        bankConnected={bankConnected}
-        subscriptionCount={subscriptionCount}
-        tier={userTier}
-        // The hub above already owns the bank CTA while it's visible —
-        // suppress OnboardingFlow's bank card so we never show two
-        // "connect a bank" banners at once. Its letter step still shows.
-        suppressBankStep={connectionHubVisible}
-      />
-
       {/* ─── Hero Action Centre ─────────────────────────────────────── */}
       <div
         className="card"
+        id="action-centre"
         style={{
           padding: 0,
           overflow: 'hidden',
@@ -1310,12 +1138,11 @@ export default function DashboardPage() {
             </div>
             <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, letterSpacing: '-.015em' }}>
               {dealsLoading
-                ? 'Crunching cheaper-alternatives + price alerts…'
-                : dealRows.length === 0 &&
-                    disputeRows.length === 0 &&
-                    emailOpportunities.length === 0 &&
-                    pendingTasks.length === 0
-                  ? 'No actions waiting — you\'re all caught up.'
+                ? 'Checking deals and price alerts…'
+                : combinedActions === 0
+                  ? partialData || dealsFailed ? 'Some checks are still outstanding' : 'No actions waiting'
+                  : primaryActions.length === 0 && (trackOnlyRows.length || unknownDisputeRows.length)
+                    ? 'Review recent price changes'
                   : dealRows.length > 0 || disputeRows.length > 0
                     ? `${formatGBP(potentialSavings)} of potential savings`
                     // No deals/disputes to render in this card — emails/tasks
@@ -1337,13 +1164,16 @@ export default function DashboardPage() {
                   ? `${dealRows.length} cheaper deal${dealRows.length === 1 ? '' : 's'} found across your subscriptions`
                   : disputeRows.length > 0
                     ? `${disputeRows.length} price rise${disputeRows.length === 1 ? '' : 's'} detected — disputable under UK consumer law`
+                    : trackOnlyRows.length || unknownDisputeRows.length
+                      ? 'Check what changed before deciding what to do.'
                     : emailOpportunities.length > 0 && pendingTasks.length > 0
                       ? `${emailOpportunities.length} email finding${emailOpportunities.length === 1 ? '' : 's'} · ${pendingTasks.length} task${pendingTasks.length === 1 ? '' : 's'} pending`
                       : emailOpportunities.length > 0
                         ? `${emailOpportunities.length} email finding${emailOpportunities.length === 1 ? '' : 's'} from your inbox scan`
                         : pendingTasks.length > 0
                           ? `${pendingTasks.length} task${pendingTasks.length === 1 ? '' : 's'} pending — pick up where you left off`
-                          : 'Connect a bank account to start finding savings.'}
+                          : dealsLoading || partialData || dealsFailed ? null
+                          : subscriptionCount ? 'We’ll flag new savings here.' : 'Add a subscription to compare prices.'}
             </p>
           </div>
         </div>
@@ -1357,7 +1187,9 @@ export default function DashboardPage() {
                 fontSize: 13,
               }}
             >
-              {emailOpportunities.length > 0 || pendingTasks.length > 0 ? (
+              {dealsLoading ? null : trackOnlyRows.length || unknownDisputeRows.length ? (
+                <a className="cta-ghost" href="#price-alerts">View price alerts</a>
+              ) : emailOpportunities.length > 0 || pendingTasks.length > 0 ? (
                 // The Action Centre's own list (deals + disputes) is empty,
                 // but emails/tasks exist further down. Headline already
                 // points the user there; this microcopy reinforces it so
@@ -1370,20 +1202,14 @@ export default function DashboardPage() {
                       : 'Action Items'
                 } to act on the ${combinedActions} item${combinedActions === 1 ? '' : 's'} above.`
               ) : (
-                <>Ready to find your first saving? Connect a bank account to scan transactions for forgotten subscriptions and silent price rises — we&apos;ll flag every one automatically.</>
+                <Link className="cta-ghost" href="/dashboard/subscriptions">Review subscriptions</Link>
               )}
             </div>
           ) : (
-            actionRowsTop.map((r, i) => (
+            actionRowsTop.map(r => (
               <div
                 key={r.key}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 14,
-                  padding: '14px 0',
-                  borderTop: i ? '1px solid #D1FAE5' : '0',
-                }}
+                className="dash-action"
               >
                 <div
                   style={{
@@ -1507,7 +1333,7 @@ export default function DashboardPage() {
                     </div>
                   ))}
                   <p style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 8, fontStyle: 'italic' }}>
-                    Council tax, mortgage rate changes, HMRC, loan repayments, parking and statutory fees follow contractual or legal terms — they can&apos;t be challenged via a consumer-rights letter. We&apos;re tracking them so you can see them in your spending picture.
+                    Council tax, mortgage rate changes, HMRC, loan repayments, parking and statutory fees follow contractual or legal terms — they can&apos;t be challenged via a consumer-rights letter. You can still review changes to these bills.
                   </p>
                 </div>
               )}
@@ -1519,104 +1345,6 @@ export default function DashboardPage() {
       {/* ─── Two-column body ───────────────────────────────────────── */}
       <div className="overview-grid">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-          {/* Next-up banner — surfaces the single most important
-              missing-setup step at the top of the main column, where
-              it's visible on first scroll. The full "Get the most out
-              of Paybacker" checklist still lives on the right rail,
-              but on phones the rail stacks *below* the main column —
-              without this banner, a fresh user on iPhone has to scroll
-              past 1200px of widgets before they see their first
-              setup cue. Only renders while any core step is missing.
-              De-dup with the ConnectionHub: while the hub is visible
-              (any connection missing) it owns the bank/email CTAs, so
-              this banner suppresses those steps entirely and only
-              surfaces its remaining step — "write your first letter" —
-              once BOTH connections are done. */}
-          {!connectionHubVisible && complaintsGenerated === 0 && (() => {
-            const nextStep = { label: 'Write your first dispute letter — we\'ll cite the exact UK law', cta: 'Start a letter →', onClick: null as (() => void) | null, href: '/dashboard/complaints' as string | null };
-            return (
-              <div
-                className="card"
-                style={{
-                  background: 'linear-gradient(135deg, var(--mint-wash), #D1FAE5)',
-                  border: '1px solid #86EFAC',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 14,
-                  padding: 16,
-                  minHeight: 68,
-                }}
-              >
-                <div
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 10,
-                    background: '#fff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Sparkles className="h-5 w-5" style={{ color: 'var(--mint-deep)' }} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--mint-deep)', marginBottom: 2 }}>
-                    Next up
-                  </div>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-1)', lineHeight: 1.35 }}>
-                    {nextStep.label}
-                  </div>
-                </div>
-                {nextStep.href ? (
-                  <Link
-                    href={nextStep.href}
-                    style={{
-                      flexShrink: 0,
-                      padding: '10px 14px',
-                      background: 'var(--mint-deep)',
-                      color: '#fff',
-                      borderRadius: 8,
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      textDecoration: 'none',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {nextStep.cta}
-                  </Link>
-                ) : (
-                  <button
-                    onClick={nextStep.onClick!}
-                    style={{
-                      flexShrink: 0,
-                      padding: '10px 14px',
-                      background: 'var(--mint-deep)',
-                      color: '#fff',
-                      borderRadius: 8,
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      border: 'none',
-                      cursor: 'pointer',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {nextStep.cta}
-                  </button>
-                )}
-              </div>
-            );
-          })()}
-
-          {/* Savings Opportunity Widget intentionally removed 2026-04-28.
-              It duplicated what the Action Centre already shows — same
-              deals, different total, surfaced TWICE on the same page.
-              Paul flagged this as deeply confusing for the first thing
-              users see post-login. The Action Centre is now the single
-              "things to act on" surface; the KPI card above shows the
-              total. Better Deals widget = redundant. */}
-
           {/* Price-increase alert list */}
           {priceAlerts.length > 0 && (
             <div id="price-alerts" className="card">
@@ -1629,22 +1357,8 @@ export default function DashboardPage() {
                   <PriceIncreaseCard
                     key={alert.id}
                     alert={alert}
-                    onDismiss={async (id) => {
-                      await fetch('/api/price-alerts', {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ id, status: 'dismissed' }),
-                      });
-                      setPriceAlerts((prev) => prev.filter((a) => a.id !== id));
-                    }}
-                    onAction={async (id) => {
-                      await fetch('/api/price-alerts', {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ id, status: 'actioned' }),
-                      });
-                      setPriceAlerts((prev) => prev.filter((a) => a.id !== id));
-                    }}
+                    onDismiss={id => updatePriceAlert(id, 'dismissed')}
+                    onAction={id => updatePriceAlert(id, 'actioned')}
                   />
                 ))}
               </div>
@@ -1652,15 +1366,15 @@ export default function DashboardPage() {
           )}
 
           {/* Email scanner card */}
-          {emailConnected ? (
-            <div className="card">
+          {(emailConnected || emailOpportunities.length > 0) && (
+            <div className="card" id="email-scanner">
               <h3 style={{ justifyContent: 'space-between' }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                   <Mail className="h-4 w-4" /> Email scanner
                 </span>
                 <button
                   onClick={handleEmailScan}
-                  disabled={emailScanning}
+                  disabled={emailScanning || !emailConnected}
                   className="cta"
                   style={{ fontSize: 12, padding: '7px 11px' }}
                 >
@@ -1675,7 +1389,7 @@ export default function DashboardPage() {
                 {emailScanResults !== null
                   ? emailScanResults === 0
                     ? 'No billing or subscription emails to flag yet.'
-                    : `Found ${emailScanResults} bill${emailScanResults === 1 ? '' : 's'} and subscription${emailScanResults === 1 ? '' : 's'} to review.`
+                    : `Found ${emailScanResults} item${emailScanResults === 1 ? '' : 's'} to review.`
                   : emailAddress
                   ? `Connected: ${emailAddress}${emailLastScanned ? ` · Last scanned ${new Date(emailLastScanned).toLocaleDateString()}` : ''}`
                   : 'Scan your inbox to find bills, overcharges and savings.'}
@@ -1709,7 +1423,7 @@ export default function DashboardPage() {
               <ScanWindowNotice notice={scanWindowNotice} compact />
               {emailOpportunities.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-                  {emailOpportunities.slice(0, 5).map((opp: any, i: number) => (
+                  {emailOpportunities.slice(0, showAllFindings ? undefined : 5).map((opp: any, i: number) => (
                     <div
                       key={opp.id || i}
                       style={{
@@ -1727,51 +1441,19 @@ export default function DashboardPage() {
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: 8 }}>
-                        <button
-                          onClick={async () => {
-                            // P5-4 — route through /api/email-scan-findings/[id]/action so
-                            // the DB trigger fires the outcome with action_type metadata.
-                            setEmailOpportunities((prev) => prev.filter((o: any) => o.id !== opp.id));
-                            setEmailScanResults((prev) => (prev !== null ? prev - 1 : null));
-                            try {
-                              await fetch(`/api/email-scan-findings/${opp.id}/action`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                  action: 'actioned',
-                                  action_type: 'add_to_subscriptions',
-                                }),
-                              });
-                            } catch {}
-                          }}
-                          style={{
-                            background: 'var(--mint-wash)',
-                            border: '1px solid var(--mint-deep)',
-                            color: 'var(--mint-deep)',
-                            cursor: 'pointer',
-                            fontSize: 12,
-                            padding: '4px 8px',
-                            borderRadius: 6,
-                          }}
-                          title="Add to subscriptions"
+                        <Link
+                          className="cta-ghost"
+                          href={reviewOpportunity(opp)}
+                          style={{ fontSize: 12, padding: '6px 10px' }}
+                          aria-label={`Review ${opp.title}`}
                         >
-                          Add
-                        </button>
+                          Review
+                        </Link>
                         <button
-                          onClick={async () => {
-                            setEmailOpportunities((prev) => prev.filter((o: any) => o.id !== opp.id));
-                            setEmailScanResults((prev) => (prev !== null ? prev - 1 : null));
-                            try {
-                              await fetch(`/api/email-scan-findings/${opp.id}/action`, {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ action: 'dismissed' }),
-                              });
-                              await supabase.from('tasks').update({ status: 'cancelled' }).eq('id', opp.id);
-                            } catch {}
-                          }}
+                          disabled={dismissing !== null}
+                          onClick={() => dismissOpportunity(opp)}
                           style={{ background: 'transparent', border: 0, color: 'var(--text-3)', cursor: 'pointer', fontSize: 12 }}
-                          title="Dismiss"
+                          aria-label={`Dismiss ${opp.title}`}
                         >
                           Dismiss
                         </button>
@@ -1779,39 +1461,17 @@ export default function DashboardPage() {
                     </div>
                   ))}
                   {emailOpportunities.length > 5 && (
-                    <Link
-                      href="/dashboard/disputes"
-                      style={{ fontSize: 12, color: 'var(--mint-deep)', textDecoration: 'none', paddingTop: 10 }}
+                    <button
+                      type="button"
+                      aria-expanded={showAllFindings}
+                      onClick={() => setShowAllFindings(current => !current)}
+                      className="mt-2 text-left text-sm font-semibold text-emerald-800"
                     >
-                      View all {emailOpportunities.length} opportunities →
-                    </Link>
+                      {showAllFindings ? 'Show fewer findings' : `View all ${emailOpportunities.length} findings`}
+                    </button>
                   )}
                 </div>
               )}
-            </div>
-          ) : (
-            <div
-              className="card"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 14,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
-                <Mail className="h-5 w-5" style={{ color: '#6D28D9', flexShrink: 0 }} />
-                <div>
-                  <p style={{ margin: 0, fontWeight: 600, fontSize: 14 }}>Scan your emails for savings</p>
-                  <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--text-3)' }}>
-                    Find hidden bills, overcharges and money-saving opportunities.
-                  </p>
-                </div>
-              </div>
-              <Link href="/dashboard/profile?connect_email=true" className="cta-ghost" style={{ fontSize: 12 }}>
-                Connect email →
-              </Link>
             </div>
           )}
 
@@ -1909,7 +1569,7 @@ export default function DashboardPage() {
                           </div>
                         </div>
                         <Link
-                          href={`/dashboard/complaints?${complaintParams.toString()}`}
+                          href={`/dashboard/disputes?${complaintParams.toString()}`}
                           className="cta"
                           style={{ fontSize: 11.5, padding: '6px 10px' }}
                         >
@@ -1917,10 +1577,14 @@ export default function DashboardPage() {
                         </Link>
                         <button
                           onClick={async () => {
-                            await supabase
+                            const { error } = await supabase
                               .from('tasks')
                               .update({ status: 'dismissed', resolved_at: new Date().toISOString() })
                               .in('id', groupIds);
+                            if (error) {
+                              setToast({ message: 'Couldn’t dismiss this task. Try again.', type: 'error' });
+                              return;
+                            }
                             setPendingTasks((prev) => prev.filter((t) => t.id !== task.id));
                           }}
                           style={{
@@ -1960,16 +1624,16 @@ export default function DashboardPage() {
 
           {/* Quick actions — simplified 3 tiles */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
-            <Link href="/dashboard/complaints" className="card" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <Link href="/dashboard/disputes?new=1" className="card" style={{ textDecoration: 'none', color: 'inherit' }}>
               <h3><FileText className="h-4 w-4" style={{ color: 'var(--mint-deep)' }} /> Write a letter</h3>
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.45 }}>
                 Generate a formal letter citing UK consumer law. Bills, broadband, debt, refunds.
               </p>
             </Link>
             <Link href="/dashboard/subscriptions" className="card" style={{ textDecoration: 'none', color: 'inherit' }}>
-              <h3><CreditCard className="h-4 w-4" style={{ color: 'var(--mint-deep)' }} /> Track subs</h3>
+              <h3><CreditCard className="h-4 w-4" style={{ color: 'var(--mint-deep)' }} /> Track subscriptions</h3>
               <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.45 }}>
-                Every subscription in one place. Sync from your bank or add manually.
+                Add a bill by hand or review subscriptions found in your inbox.
               </p>
             </Link>
             <div className="card">
@@ -1977,9 +1641,9 @@ export default function DashboardPage() {
               {collapsedDealsByMerchant.length === 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-2)', lineHeight: 1.45 }}>
-                    {bankConnected
+                    {subscriptionCount > 0
                       ? "No cheaper alternatives found yet — we'll keep checking."
-                      : 'Connect a bank to find cheaper deals on your bills.'}
+                      : 'Add a bill to see whether there’s a cheaper deal.'}
                   </p>
                   <Link
                     href="/dashboard/deals"
@@ -2028,10 +1692,10 @@ export default function DashboardPage() {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-          {/* Connections */}
+          {/* Connected inboxes */}
           <div className="card">
             <h3 style={{ justifyContent: 'space-between' }}>
-              <span>Connections</span>
+              <span>Email accounts</span>
               <button
                 onClick={() => setConnectionsCollapsed((v) => !v)}
                 style={{
@@ -2048,56 +1712,6 @@ export default function DashboardPage() {
             </h3>
             {!connectionsCollapsed && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 0, fontSize: 12.5 }}>
-                {bankAccounts.length === 0 ? (
-                  <div style={{ fontSize: 12.5, color: 'var(--text-3)', padding: '6px 0 10px' }}>
-                    No bank account connected.
-                  </div>
-                ) : (
-                  bankAccounts.map((b) => {
-                    const active = b.status === 'active';
-                    return (
-                      <div
-                        key={b.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          padding: '8px 0',
-                          borderBottom: '1px solid var(--divider-2)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                          <Building2
-                            className="h-3.5 w-3.5"
-                            style={{ color: active ? 'var(--mint-deep)' : 'var(--orange-deep)', flexShrink: 0 }}
-                          />
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {b.bank_name || 'Bank'}
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                          <span className={`pill ${active ? 'grn' : 'amb'}`}>
-                            {active ? 'Synced' : 'Reconnect'}
-                          </span>
-                          <button
-                            onClick={() => disconnectBank(b.id, b.bank_name || 'Bank')}
-                            disabled={disconnectingId === b.id}
-                            style={{
-                              background: 'transparent',
-                              border: 0,
-                              color: 'var(--text-3)',
-                              cursor: 'pointer',
-                              padding: 2,
-                            }}
-                            title="Disconnect"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
                 {emailAccounts.length === 0 && !emailConnected ? (
                   <div style={{ fontSize: 12.5, color: 'var(--text-3)', padding: '6px 0 10px' }}>
                     No email connected.
@@ -2140,31 +1754,13 @@ export default function DashboardPage() {
                     </div>
                   ))
                 )}
-                {/* Connect buttons hidden while the ConnectionHub is on
-                    screen — the hub is the single connect surface, and
-                    a fresh user shouldn't see the same two CTAs twice.
-                    Once both are connected the hub goes away and these
-                    return for adding extra accounts. */}
-                {!connectionHubVisible && (
-                  <div style={{ display: 'flex', gap: 6, paddingTop: 10 }}>
-                    <button
-                      onClick={() => {
-                        if (!connectBankDirect()) setShowBankPicker(true);
-                      }}
+                <Link
+                      href="/dashboard/profile?tab=accounts"
                       className="cta-ghost"
                       style={{ fontSize: 11.5, padding: '6px 10px', flex: 1, justifyContent: 'center' }}
                     >
-                      <Building2 className="h-3 w-3" /> Bank
-                    </button>
-                    <Link
-                      href="/dashboard/profile?connect_email=true"
-                      className="cta-ghost"
-                      style={{ fontSize: 11.5, padding: '6px 10px', flex: 1, justifyContent: 'center' }}
-                    >
-                      <Mail className="h-3 w-3" /> Email
+                      <Mail className="h-3 w-3" /> {emailConnected ? 'Add email account' : 'Connect email'}
                     </Link>
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -2175,7 +1771,7 @@ export default function DashboardPage() {
             <div className="card">
               <h3>Pocket Agent</h3>
               <p style={{ fontSize: 12.5, color: 'var(--text-2)', margin: '0 0 10px', lineHeight: 1.45 }}>
-                Chat to your Pocket Agent on Telegram or WhatsApp. Ask about your subs, dispute status, or start a new letter.
+                Chat to your Pocket Agent on Telegram or WhatsApp. Check your subscriptions, follow a dispute or start a new letter.
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <a
@@ -2198,84 +1794,6 @@ export default function DashboardPage() {
                     Connect on WhatsApp →
                   </Link>
                 )}
-              </div>
-            </div>
-          )}
-
-          {/* Getting started — only while incomplete */}
-          {!(bankConnected && emailConnected && complaintsGenerated > 0) && (
-            <div
-              className="card"
-              style={{
-                background: 'linear-gradient(135deg, var(--mint-wash), var(--amber-wash))',
-                border: '1px solid #FDE68A',
-              }}
-            >
-              <h3>
-                <Sparkles className="h-4 w-4" style={{ color: 'var(--mint-deep)' }} /> Get the most out of Paybacker
-              </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5 }}>
-                <ChecklistRow
-                  done={bankConnected && bankAccounts.some((b) => b.status === 'active')}
-                  label="Connect a bank"
-                  action={
-                    !bankConnected || !bankAccounts.some((b) => b.status === 'active') ? (
-                      <button
-                        onClick={() => {
-                          if (!connectBankDirect()) setShowBankPicker(true);
-                        }}
-                        style={{
-                          background: 'transparent',
-                          border: 0,
-                          color: 'var(--mint-deep)',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                          fontSize: 12,
-                        }}
-                      >
-                        Connect →
-                      </button>
-                    ) : null
-                  }
-                />
-                <ChecklistRow
-                  done={emailConnected}
-                  label="Connect an email"
-                  action={
-                    !emailConnected ? (
-                      <Link
-                        href="/dashboard/profile?connect_email=true"
-                        style={{
-                          color: 'var(--mint-deep)',
-                          fontWeight: 600,
-                          fontSize: 12,
-                          textDecoration: 'none',
-                        }}
-                      >
-                        Connect →
-                      </Link>
-                    ) : null
-                  }
-                />
-                <ChecklistRow
-                  done={complaintsGenerated > 0}
-                  label="Write your first letter"
-                  action={
-                    complaintsGenerated === 0 ? (
-                      <Link
-                        href="/dashboard/complaints"
-                        style={{
-                          color: 'var(--mint-deep)',
-                          fontWeight: 600,
-                          fontSize: 12,
-                          textDecoration: 'none',
-                        }}
-                      >
-                        Start →
-                      </Link>
-                    ) : null
-                  }
-                />
               </div>
             </div>
           )}
@@ -2304,7 +1822,9 @@ export default function DashboardPage() {
       {/* Toast */}
       {toast && (
         <div
+          role={toast.type === 'error' ? 'alert' : 'status'}
           style={{
+            maxWidth: 'calc(100vw - 48px)',
             position: 'fixed',
             bottom: 24,
             right: 24,
@@ -2322,7 +1842,6 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <BankPickerModal isOpen={showBankPicker} onClose={() => setShowBankPicker(false)} />
     </div>
   );
 }

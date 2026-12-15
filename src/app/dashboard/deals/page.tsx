@@ -1011,8 +1011,7 @@ export default function DealsPage() {
                       not showing you prices we can&apos;t stand behind.
                     </p>
                     <p className="mt-1.5 text-slate-500">
-                      Your {category.toLowerCase()} spending is still tracked in Money Hub,
-                      and we&apos;ll flag it if the amount jumps.
+                      <Link className="font-semibold underline" href="/dashboard/subscriptions?new=1">Add your {category.toLowerCase()} bill</Link> to keep track of your current cost and renewal date.
                     </p>
                   </div>
                 </div>

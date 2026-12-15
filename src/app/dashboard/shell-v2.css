@@ -536,3 +536,6 @@
    want the admin-page to honour that without adding its own outer
    padding (which would compound to ~32px on each side). */
 .shell-v2 .admin-page { padding-left: 0; padding-right: 0; }
+
+/* Support is in the navigation so it never covers an action or a form. */
+body:has(.shell-v2 .sidebar) [data-chat-launcher] { display: none; }

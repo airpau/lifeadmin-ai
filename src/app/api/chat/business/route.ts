@@ -99,7 +99,7 @@ Persuasive case authorities (e.g. Wakefield v Loganair on UK261 extraordinary ci
 - Pairs well with UK call-monitoring AI like Aveni and Voyc (they grade calls after the reply; we ground the reply at the moment it's written).
 - DoNotPay paid the FTC $193,000 in 2024 for overstated AI legal capability — Paybacker's structural grounding is the deliberate counter-position.
 - We are NOT FCA-authorised because this is software infrastructure, not regulated advice. Your firm remains the regulated entity; the engine surfaces citations and drafts for your conduct team to sign off.
-- Not PSD2-specific — we cover consumer-rights statutes, not Open Banking auth. We do not touch bank account data on the B2B side.
+- The business API focuses on UK consumer-rights complaints and the evidence supplied in the request.
 
 ## Customer portal
 

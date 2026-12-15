@@ -99,7 +99,6 @@ export default function IcoNoticePage() {
           <h2 style={hStyle}>What we collect</h2>
           <ul style={ulStyle}>
             <li><strong>Account data</strong> — your email, name, and password hash.</li>
-            <li><strong>Bank data</strong> — read-only transaction history retrieved via Yapily (FCA-authorised Open Banking provider) when you connect a bank, used solely to identify subscriptions and recurring charges.</li>
             <li><strong>Email metadata</strong> — when you connect Gmail or Outlook, we read message subjects, sender, and date to identify dispute correspondence and overcharges. We do not exfiltrate full email bodies beyond the matched subset.</li>
             <li><strong>Dispute content</strong> — the disputes, complaint letters and supporting facts you generate or paste.</li>
             <li><strong>Usage analytics</strong> — anonymised behaviour via PostHog.</li>
@@ -131,14 +130,13 @@ export default function IcoNoticePage() {
           <h2 style={hStyle}>How we secure your data</h2>
           <ul style={ulStyle}>
             <li>Data is encrypted in transit (TLS 1.2+) and at rest in our Supabase database (AES-256, EU-West region).</li>
-            <li>Bank-OAuth tokens are encrypted with a per-environment key; we never see your bank login credentials.</li>
             <li>Email-account OAuth tokens use the minimum scopes required for the feature you opted into.</li>
             <li>Access to production data is restricted to a small admin allowlist with audit logging.</li>
           </ul>
 
           <h2 style={hStyle}>How long we keep your data</h2>
           <p style={pStyle}>
-            We keep account data for the lifetime of your account, plus 30 days post-deletion (recovery window) before permanent purge. Bank transactions you delete via the disconnect flow enter a 30-day soft-deleted bin and are then purged daily by an automated process. Disputes you create are kept for 6 years to comply with UK statute-of-limitations on consumer-claim records.
+            We keep account data for the lifetime of your account, plus 30 days post-deletion (recovery window) before permanent purge. You can request access to or deletion of previously imported financial records. Disputes you create are kept for 6 years to comply with UK statute-of-limitations on consumer-claim records.
           </p>
 
           <h2 style={hStyle}>Sharing your data</h2>
@@ -148,7 +146,6 @@ export default function IcoNoticePage() {
           <ul style={ulStyle}>
             <li><strong>Supabase</strong> — managed Postgres + Auth (EU-West).</li>
             <li><strong>Anthropic</strong> — Claude API for AI letter drafting (US, with UK-GDPR-compliant data agreement).</li>
-            <li><strong>Yapily</strong> — FCA-regulated Open Banking provider.</li>
             <li><strong>Stripe</strong> — payments processor (PCI-DSS certified).</li>
             <li><strong>Resend</strong> — transactional email.</li>
             <li><strong>PostHog</strong> — product analytics.</li>
@@ -175,7 +172,7 @@ export default function IcoNoticePage() {
               borderTop: '1px solid var(--divider)',
             } as CSSProperties}
           >
-            This notice was last reviewed on 27 April 2026. We update it whenever we change how we handle data — material changes are emailed to all account holders.
+            This notice was last updated in December 2026. We update it whenever we change how we handle data — material changes are emailed to all account holders.
           </p>
         </div>
       </section>

@@ -21,7 +21,6 @@
  *   - trigger_cron            Fire any cron in the whitelist
  *   - resubmit_whatsapp_templates  Resubmit pending WhatsApp templates to Meta
  *   - send_test_whatsapp_template  Send a real template to founder for verification
- *   - morning_brief_now       Convenience: trigger telegram-morning-summary
  *
  * Adding a tool: append to TOOL_DEFINITIONS + a `case` in `executeAdminTool`.
  */
@@ -36,17 +35,12 @@ import { createClient } from '@supabase/supabase-js';
  * idempotent).
  */
 const CRON_WHITELIST = new Set<string>([
-  'telegram-morning-summary',
-  'telegram-evening-summary',
   'telegram-alerts',
   'whatsapp-alerts',
   'whatsapp-template-status',
-  'income-received',
-  'bank-sync',
   'dispute-agent',
   'dispute-reply-sync',
   'compliance-sync',
-  'weekly-money-digest',
   'weekly-newsletter',
   'consumer-nurture',
   'b2b-nurture',
@@ -81,8 +75,8 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
     name: 'trigger_cron',
     description:
       'Manually fire one of our Vercel cron routes by name. The route runs end-to-end (same path the scheduler uses) and returns its JSON response. ' +
-      'Use this when the founder wants to force a refresh — e.g. "send me the morning brief now", "rerun the dispute-agent", ' +
-      '"resync the bank". Only whitelisted crons can be triggered. ' +
+      'Use this when the founder wants to force a refresh — e.g. "rerun the dispute-agent", ' +
+      '"run compliance-sync". Only whitelisted crons can be triggered. ' +
       'Long-running crons may exceed the bot\'s timeout — they will still complete on Vercel even if this tool returns a timeout.',
     input_schema: {
       type: 'object',
@@ -90,7 +84,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
         cron_name: {
           type: 'string',
           description:
-            'Path segment under /api/cron — e.g. "telegram-morning-summary", "income-received", "compliance-sync".',
+            'Path segment under /api/cron — e.g. "telegram-alerts", "compliance-sync".',
         },
       },
       required: ['cron_name'],
@@ -111,7 +105,7 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
           type: 'array',
           items: { type: 'string' },
           description:
-            'Specific templates to resubmit, e.g. ["paybacker_alert_price_increase", "paybacker_alert_unusual_charge"]. ' +
+            'Specific templates to resubmit, e.g. ["paybacker_alert_price_increase", "paybacker_alert_renewal"]. ' +
             'Omit to resubmit every PENDING_RESUBMISSION template at once.',
         },
       },
@@ -139,17 +133,6 @@ export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
         },
       },
       required: ['template_name'],
-    },
-  },
-  {
-    name: 'morning_brief_now',
-    description:
-      'Convenience wrapper: trigger the telegram-morning-summary cron immediately. ' +
-      'Equivalent to trigger_cron with cron_name="telegram-morning-summary" but presented as ' +
-      'a friendlier verb so the founder can just say "send me the morning brief".',
-    input_schema: {
-      type: 'object',
-      properties: {},
     },
   },
 ];
@@ -182,8 +165,6 @@ export async function executeAdminTool(
         (input.parameters as string[] | undefined) ?? [],
         ctx,
       );
-    case 'morning_brief_now':
-      return triggerCron('telegram-morning-summary', ctx);
     default:
       return { text: `Unknown tool: ${name}` };
   }

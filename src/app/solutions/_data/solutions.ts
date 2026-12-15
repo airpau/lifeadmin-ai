@@ -7,7 +7,7 @@
  * to the sitemap, llms.txt and llms-full.txt.
  */
 import type { ComponentType, SVGProps } from "react";
-import { Shield, Zap, ScanSearch, CreditCard, Plane, BarChart3, Mail, Bell } from "lucide-react";
+import { Shield, Zap, ScanSearch, CreditCard, Plane, Mail, Bell } from "lucide-react";
 
 type LucideIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -64,7 +64,7 @@ export const PAGES: Record<string, SolutionPage> = {
       { q: 'Is this really free?', a: 'Yes. You get 3 free complaint letters per month. Unlimited letters are available on the Essential plan (£4.99/month).' },
     ],
     socialProof: 'Thousands of UK consumers have used AI complaint letters to get refunds from energy suppliers',
-    featureHighlight: 'Connect your bank account and we will also identify if you are overpaying compared to available tariffs',
+    featureHighlight: 'Check a bill from your inbox or enter your own figures to compare tariffs',
   },
   'broadband-compensation': {
     slug: 'broadband-compensation',
@@ -102,12 +102,12 @@ export const PAGES: Record<string, SolutionPage> = {
   },
   subscriptions: {
     slug: 'subscriptions',
-    title: 'Find Hidden Subscriptions UK - Bank Account Subscription Finder',
+    title: 'Find hidden subscriptions in your emails | Paybacker',
     description:
-      'Connect your bank account and find every subscription, direct debit, and recurring payment you are being charged for. Cancel what you do not need and save hundreds per year.',
+      'Review email receipts, track renewals and draft cancellation requests for services you no longer use.',
     h1: 'Find and cancel subscriptions you forgot about',
     subtitle:
-      'The average UK adult wastes £312/year on forgotten subscriptions. Connect your bank account and Paybacker finds every recurring payment in seconds. Cancel what you do not need.',
+      'Search your inbox for recurring receipts or add subscriptions yourself. See how much they cost and decide what to keep.',
     keywords: ['find hidden subscriptions', 'cancel unwanted subscriptions UK', 'subscription finder', 'check all my subscriptions', 'stop unwanted direct debits'],
     icon: ScanSearch,
     heroStat: '£312/yr',
@@ -115,24 +115,24 @@ export const PAGES: Record<string, SolutionPage> = {
     ctaText: 'Scan your subscriptions free',
     ctaLink: '/auth/signup',
     benefits: [
-      'Connects to your bank via Open Banking (read-only, bank-level security)',
-      'Detects every subscription, direct debit, and recurring payment',
+      'Scans a connected email inbox for subscription receipts',
+      'Lets you enter or correct subscription details yourself',
       'Shows monthly and annual cost for each subscription',
       'AI cancellation emails with legal context for anything you want to cancel',
       'One-time scan is free — no credit card needed',
     ],
     howItWorks: [
-      { step: '1', title: 'Connect your bank', description: 'Secure Open Banking connection. Read-only access. We never see your login details.' },
-      { step: '2', title: 'See every subscription', description: 'Paybacker lists every recurring payment with amounts, dates, and categories.' },
+      { step: '1', title: 'Start with a receipt', description: 'Connect an email inbox or enter your subscription details manually.' },
+      { step: '2', title: 'Review renewals', description: 'Check the amounts and upcoming dates on your list.' },
       { step: '3', title: 'Cancel what you do not need', description: 'Generate AI cancellation emails citing Consumer Contracts Regulations for any subscription.' },
     ],
     faqs: [
-      { q: 'Is it safe to connect my bank?', a: 'Yes. We use Open Banking via Yapily, which is regulated by the FCA. We only have read-only access to your transactions. We never see your bank login details.' },
-      { q: 'How many subscriptions will it find?', a: 'The average user discovers 3-5 subscriptions they had forgotten about. Some find over 10.' },
+      { q: 'Do I have to connect an inbox?', a: 'No. Add services individually and enter their price and renewal date.' },
+      { q: 'How many subscriptions will it find?', a: 'It depends on which providers send you receipts. You can add any missing services manually.' },
       { q: 'Can it cancel subscriptions for me?', a: 'We generate a formal cancellation email citing UK Consumer Contracts Regulations that you send to the provider. Automated cancellation is coming soon.' },
     ],
     socialProof: 'UK consumers waste over £25 billion per year on unused subscriptions',
-    featureHighlight: 'We also scan your email inbox to find subscription receipts going back 2 years',
+    featureHighlight: 'Your inbox scan covers up to 90 days on every plan',
   },
   'cancel-services': {
     slug: 'cancel-services',
@@ -166,7 +166,7 @@ export const PAGES: Record<string, SolutionPage> = {
       { q: 'Do I still have to pay after sending the cancellation?', a: 'It depends on your contract terms. Our letter clarifies your notice period and final payment obligations based on UK law.' },
     ],
     socialProof: 'UK consumers have the right to cancel most services with proper notice',
-    featureHighlight: 'Connect your bank and we will show you every subscription you are paying for',
+    featureHighlight: 'Use email receipts to identify subscriptions and decide which ones to cancel',
   },
   'flight-delay-compensation': {
     slug: 'flight-delay-compensation',
@@ -203,73 +203,39 @@ export const PAGES: Record<string, SolutionPage> = {
     socialProof: 'Over £600 million in flight compensation goes unclaimed by UK passengers every year',
     featureHighlight: 'Connect your email inbox and we will automatically detect delayed flights from your booking confirmations',
   },
-  'money-hub': {
-    slug: 'money-hub',
-    title: 'Money Hub - See Where Every Penny Goes | Paybacker',
-    description:
-      'Connect your bank account and see your complete financial picture. Income, spending by category, budget tracking, net worth, and AI-powered insights. Your personal finance dashboard.',
-    h1: 'See exactly where your money goes every month',
-    subtitle:
-      'Connect your bank account and Paybacker categorises every transaction, tracks your income vs spending, sets budgets, and gives you a financial health score. All automated, all in one dashboard.',
-    keywords: ['money management app UK', 'spending tracker', 'budget planner app', 'personal finance dashboard', 'track spending categories'],
-    icon: BarChart3,
-    heroStat: '20+',
-    heroStatLabel: 'spending categories, auto-categorised',
-    ctaText: 'Connect your bank free',
-    ctaLink: '/auth/signup',
-    benefits: [
-      'Income vs outgoings with monthly trends',
-      '20+ spending categories with AI self-learning categorisation',
-      'Set budgets per category with progress tracking',
-      'Net worth tracker (assets minus liabilities)',
-      'Financial health score updated with every sync',
-    ],
-    howItWorks: [
-      { step: '1', title: 'Connect your bank', description: 'Secure Open Banking connection via Yapily. FCA regulated. Read-only access.' },
-      { step: '2', title: 'See your full picture', description: 'Every transaction categorised. Income, spending, subscriptions, and trends in one view.' },
-      { step: '3', title: 'Take control', description: 'Set budgets, track goals, and get alerts when spending spikes. AI assistant answers questions about your finances.' },
-    ],
-    faqs: [
-      { q: 'Which banks are supported?', a: 'Most UK banks including Barclays, HSBC, Lloyds, NatWest, Santander, Monzo, Starling, Revolut, and more via Open Banking.' },
-      { q: 'How is this different from my banking app?', a: 'Your banking app shows transactions. Paybacker categorises them, tracks trends over time, sets budgets, detects subscriptions, finds overpayments, and recommends cheaper deals.' },
-      { q: 'Is the free plan useful?', a: 'Yes. Free includes a one-time bank scan with top 5 spending categories. Essential (£4.99/month) adds daily sync and full dashboard. Pro adds AI assistant.' },
-    ],
-    socialProof: 'The average UK household overpays £1,000+ per year on bills and subscriptions',
-    featureHighlight: 'Pro users can chat with an AI assistant about their finances using their real data',
-  },
   'email-scanner': {
     slug: 'email-scanner',
     title: 'Email Inbox Scanner - Find Money You Are Owed | Paybacker',
     description:
-      'Connect Gmail or Outlook and scan up to 2 years of emails for overcharges, forgotten subscriptions, flight delay compensation, debt disputes, and price increase notifications. Free plan scans the last 90 days.',
+      'Connect Gmail or Outlook and scan up to 90 days of emails for overcharges, forgotten subscriptions, flight delay compensation, debt disputes, and price increase notifications.',
     h1: 'Scan your email inbox and find money you are owed',
     subtitle:
-      'Your email inbox contains proof of overcharges, price increase notifications, flight booking confirmations, and subscription receipts. Paybacker scans your emails and shows you exactly what you can claim. The free plan reads the last 90 days; Essential and Pro read up to 2 years.',
+      'Your email inbox contains proof of overcharges, price increase notifications, flight booking confirmations, and subscription receipts. Paybacker scans your emails and shows you exactly what you can claim. All plans cover the last 90 days.',
     keywords: ['email scanner money', 'find overcharges email', 'scan inbox subscriptions', 'email receipt scanner', 'find money owed UK'],
     icon: Mail,
-    heroStat: '2 years',
+    heroStat: '90 days',
     heroStatLabel: 'of email history scanned',
-    ctaText: 'Join the waitlist — coming soon',
+    ctaText: 'Start with an email scan',
     ctaLink: '/auth/signup',
     benefits: [
-      'Coming soon — currently being verified by Google for highest security standards',
+      'Choose which inbox to scan',
       'Detects price increase notifications you may have missed',
       'Finds flight booking confirmations for delay compensation claims',
       'Identifies subscription receipts and renewal notices',
       'Smart action buttons: write complaint, claim compensation, cancel subscription',
     ],
     howItWorks: [
-      { step: '1', title: 'Connect your email', description: 'Google OAuth login. Read-only access. We only scan relevant financial emails.' },
-      { step: '2', title: 'AI analyses your emails', description: 'We scan your emails for overcharges, subscriptions, compensation opportunities, and disputes. Free scans the last 90 days; Essential and Pro scan up to 2 years.' },
+      { step: '1', title: 'Connect your email', description: 'Choose Gmail or Outlook and approve access to your inbox.' },
+      { step: '2', title: 'AI analyses your emails', description: 'We scan your emails for overcharges, subscriptions, compensation opportunities, and disputes. Each scan covers up to 90 days.' },
       { step: '3', title: 'Take action on each finding', description: 'Each opportunity has an action button: write complaint, claim compensation, add to subscriptions, or dismiss.' },
     ],
     faqs: [
-      { q: 'Which email providers are supported?', a: 'Gmail is fully supported now. Outlook support is coming soon.' },
+      { q: 'Which email providers are supported?', a: 'You can connect Gmail or Outlook.' },
       { q: 'What emails do you read?', a: 'We only scan emails from known financial senders (banks, utility companies, subscription services, airlines). We do not read personal emails.' },
-      { q: 'Is this safe?', a: 'Yes. We use Google OAuth which means we never see your email password. You can revoke access at any time from your Google account settings.' },
+      { q: 'Is this safe?', a: 'Gmail and Outlook handle sign-in directly. You can revoke access in your provider settings.' },
     ],
     socialProof: 'The average inbox scan finds 3-5 actionable money-saving opportunities',
-    featureHighlight: 'Combined with bank scanning, this gives you the most complete picture of your finances available anywhere',
+    featureHighlight: 'Add missing subscriptions manually so you can review upcoming renewals in one place',
   },
   'contract-alerts': {
     slug: 'contract-alerts',
@@ -290,15 +256,15 @@ export const PAGES: Record<string, SolutionPage> = {
       'Tracks energy, broadband, mobile, insurance, mortgages, loans, and more',
       'Shows what you currently pay vs available deals',
       'One-click comparison to 56 deals from top UK providers',
-      'Add contracts manually or detect them from bank transactions',
+      'Add contracts manually or review details from your email',
     ],
     howItWorks: [
-      { step: '1', title: 'Add your contracts', description: 'Enter your contract end dates or connect your bank and we detect them automatically.' },
+      { step: '1', title: 'Add your contracts', description: 'Enter the renewal date from your contract or confirmation email.' },
       { step: '2', title: 'Get timely alerts', description: 'Email reminders at 30, 14, and 7 days before each contract renews.' },
       { step: '3', title: 'Switch and save', description: 'Compare deals from 56 UK providers and switch before you get hit with a price increase.' },
     ],
     faqs: [
-      { q: 'How does it know my contract end dates?', a: 'You can add them manually, or connect your bank and email. We detect contract start dates from transactions and calculate when they end based on typical term lengths.' },
+      { q: 'How can I find a contract end date?', a: 'Check your original agreement or renewal email, then add the date to your tracker.' },
       { q: 'What types of contracts can it track?', a: 'Energy tariffs, broadband, mobile phone, TV, insurance, mortgages, loans, gym memberships, and any other recurring contract.' },
       { q: 'What happens when I get an alert?', a: 'The alert email shows your current cost, contract end date, and links to compare cheaper alternatives from our deals page.' },
     ],

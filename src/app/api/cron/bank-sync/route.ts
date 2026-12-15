@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -136,6 +137,7 @@ function getAdmin() {
  * All syncs are logged to bank_sync_log.
  */
 export async function GET(request: NextRequest) {
+  if (isRetiredApi('/api/cron/bank-sync')) return retiredResponse();
   const authHeader = request.headers.get('authorization');
   if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

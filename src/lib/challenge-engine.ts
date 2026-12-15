@@ -1,5 +1,4 @@
 import { createClient } from '@supabase/supabase-js';
-import { normaliseMerchantName } from './merchant-normalise';
 
 function getAdmin() {
   return createClient(
@@ -22,6 +21,11 @@ export interface ChallengeTemplate {
   verification_rule: { keywords?: string[]; action?: string };
   icon: string | null;
   active: boolean;
+}
+
+export function isAvailableChallenge(template: Pick<ChallengeTemplate, 'type' | 'verification_rule'> | undefined) {
+  return template?.type === 'action' &&
+    !['connect_bank', 'create_budget'].includes(template.verification_rule?.action ?? '');
 }
 
 export interface UserChallenge {
@@ -70,7 +74,7 @@ export async function getAvailableChallenges(userId: string): Promise<ChallengeT
 
   if (error) throw new Error(error.message);
 
-  return (templates || []).filter((t) => !usedTemplateIds.has(t.id));
+  return (templates || []).filter((t) => isAvailableChallenge(t) && !usedTemplateIds.has(t.id));
 }
 
 /**
@@ -90,7 +94,7 @@ export async function startChallenge(
     .eq('active', true)
     .single();
 
-  if (tErr || !template) {
+  if (tErr || !isAvailableChallenge(template)) {
     throw new Error('Challenge template not found or inactive');
   }
 
@@ -146,7 +150,7 @@ export async function checkChallengeProgress(
 
   const template = uc.template as ChallengeTemplate;
   const startedAt = new Date(uc.started_at);
-  const now = new Date();
+  if (!isAvailableChallenge(template)) throw new Error('Challenge no longer available');
 
   // Already resolved
   if (uc.status === 'completed') {
@@ -154,78 +158,6 @@ export async function checkChallengeProgress(
   }
   if (uc.status === 'failed') {
     return { status: 'failed', progress: 0, daysRemaining: 0, message: 'Challenge failed.' };
-  }
-
-  // ── Spending challenges ─────────────────────────────────────────────────
-  if (template.type === 'spending') {
-    const keywords = template.verification_rule.keywords || [];
-    const durationDays = template.duration_days || 7;
-    const endDate = new Date(startedAt.getTime() + durationDays * 24 * 60 * 60 * 1000);
-    const daysElapsed = Math.floor((now.getTime() - startedAt.getTime()) / (24 * 60 * 60 * 1000));
-    const daysRemaining = Math.max(0, Math.ceil((endDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000)));
-
-    // If no keywords, this is a meta-challenge (Stay Under Budget, Save 100).
-    // These are verified by the cron and can only be completed manually or by cron.
-    if (keywords.length === 0) {
-      const progress = Math.min(100, Math.round((daysElapsed / durationDays) * 100));
-      if (now >= endDate) {
-        return { status: 'completed', progress: 100, daysRemaining: 0, message: 'Duration completed! Awaiting verification.' };
-      }
-      return {
-        status: 'active',
-        progress,
-        daysRemaining,
-        message: `Day ${Math.min(daysElapsed + 1, durationDays)} of ${durationDays}`,
-      };
-    }
-
-    // Check for disqualifying transactions
-    const { data: transactions } = await admin
-      .from('bank_transactions')
-      .select('description, amount, timestamp')
-      .eq('user_id', userId)
-      .gte('timestamp', startedAt.toISOString())
-      .lte('timestamp', endDate.toISOString());
-
-    const disqualifying = (transactions || []).filter((tx) => {
-      const normalised = normaliseMerchantName(tx.description || '').toLowerCase();
-      const raw = (tx.description || '').toLowerCase();
-      return keywords.some((kw) => normalised.includes(kw) || raw.includes(kw));
-    });
-
-    if (disqualifying.length > 0) {
-      // Mark as failed
-      await admin
-        .from('user_challenges')
-        .update({
-          status: 'failed',
-          failed_at: now.toISOString(),
-          progress: { disqualifying_transaction: disqualifying[0].description },
-        })
-        .eq('id', challengeId);
-
-      return {
-        status: 'failed',
-        progress: 0,
-        daysRemaining: 0,
-        message: `Failed: transaction detected at ${disqualifying[0].description}`,
-      };
-    }
-
-    // Still going
-    if (now >= endDate) {
-      // Duration elapsed, no disqualifying transactions -- complete it
-      await completeChallenge(userId, challengeId);
-      return { status: 'completed', progress: 100, daysRemaining: 0, message: 'Challenge completed! Points awarded.' };
-    }
-
-    const progress = Math.min(99, Math.round((daysElapsed / durationDays) * 100));
-    return {
-      status: 'active',
-      progress,
-      daysRemaining,
-      message: `Day ${Math.min(daysElapsed + 1, durationDays)} of ${durationDays}`,
-    };
   }
 
   // ── Action challenges ───────────────────────────────────────────────────
@@ -259,22 +191,6 @@ export async function checkChallengeProgress(
         .select('id', { count: 'exact', head: true })
         .eq('referrer_id', userId)
         .gte('created_at', startedAt.toISOString());
-      actionCompleted = (count || 0) > 0;
-      break;
-    }
-    case 'connect_bank': {
-      const { count } = await admin
-        .from('bank_connections')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId);
-      actionCompleted = (count || 0) > 0;
-      break;
-    }
-    case 'create_budget': {
-      const { count } = await admin
-        .from('money_hub_budgets')
-        .select('id', { count: 'exact', head: true })
-        .eq('user_id', userId);
       actionCompleted = (count || 0) > 0;
       break;
     }
@@ -317,14 +233,15 @@ export async function completeChallenge(userId: string, challengeId: string): Pr
 
   const { data: uc } = await admin
     .from('user_challenges')
-    .select('status, template:challenge_templates(reward_points, name)')
+    .select('status, template:challenge_templates(reward_points, name, type, verification_rule)')
     .eq('id', challengeId)
     .eq('user_id', userId)
     .single();
 
   if (!uc || uc.status !== 'active') return;
 
-  const template = (Array.isArray(uc.template) ? uc.template[0] : uc.template) as { reward_points: number; name: string };
+  const template = (Array.isArray(uc.template) ? uc.template[0] : uc.template) as ChallengeTemplate;
+  if (!isAvailableChallenge(template)) throw new Error('Challenge no longer available');
   const points = template.reward_points;
 
   await admin
@@ -395,5 +312,5 @@ export async function getUserChallenges(userId: string): Promise<UserChallenge[]
 
   if (error) throw new Error(error.message);
 
-  return (data || []) as UserChallenge[];
+  return ((data || []) as UserChallenge[]).filter(uc => isAvailableChallenge(uc.template));
 }

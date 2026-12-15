@@ -1,3 +1,4 @@
+import { isRetiredApi, retiredResponse } from '@/lib/retired-routes';
 // src/app/api/cron/sync-upcoming/route.ts
 //
 // Daily Vercel cron (06:00 UTC). For every active Yapily consent,
@@ -124,6 +125,7 @@ interface UpsertRow {
 const FORWARD_HORIZON_DAYS = 35;
 
 export async function GET(request: NextRequest) {
+  if (isRetiredApi('/api/cron/sync-upcoming')) return retiredResponse();
   const auth = request.headers.get('authorization');
   if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
