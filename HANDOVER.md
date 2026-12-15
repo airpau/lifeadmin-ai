@@ -1,33 +1,31 @@
 # Paybacker handover · 15 December 2026
 
-Paul requested a broad product and design review, then prioritised removing bank connections, Yapily and Money Hub. He chose a tested pull request for his own release and requested a follow-up on all 937 outstanding lint errors. [PR #634](https://github.com/airpau/lifeadmin-ai/pull/634) contains both rounds. Work is on `codex/paybacker-review-december`, based on `cf2b4870`. Production services, stored articles, credentials and customer data were left unchanged.
+Paul asked for stronger email-based subscription tracking, Pocket Agent, alerting and a review of real use after the previous production release.
 
-## What changed
+## Release status
 
-- The app centres on manually tracked bills, optional email scans, documents, complaints and renewals. Pricing, onboarding, settings, alerts, assistant tools, customer messaging and public discovery files reflect that set of features.
-- The proxy closes the retired routes before authentication. Old bookmarks redirect, old API clients receive 410 and 13 Vercel schedules are removed. The old provider implementation remains behind the gate. Historical records are retained for account export and deletion. Existing spreadsheet users can disconnect. Pro CSV downloads cover tracked bills and disputes.
-- Redesigned the homepage and mobile navigation, added an interactive sample bill and improved the case checker, dashboard, form errors, keyboard controls and password recovery. Draft complaint details stay in the current tab for up to 30 minutes. No account reference is copied to signup.
-- Fixed renewal arithmetic, channel-specific digest limits, legacy plan lookup, legislation XML extraction, archive credential filtering and the concurrent request counter. Updated the standalone agent server and the local MCP package.
+PR #634 was merged and released as `4af1401c`. It removed bank setup and the 13 retired schedules and cleared the old lint backlog. The migration from `20261215145520_restrict_server_counters.sql` is already recorded on the hosted database under version `20261215172036`. Do not replay it.
 
-## Lint and reliability follow-up
+The follow-up is on `codex/email-first-paybacker` for review. No production data, environment variables or schedules changed in this follow-up. There is no new database migration. The hosted schema was inspected read-only. Keep the private traffic report and account counts outside Git.
 
-- Cleared all 937 source errors and 246 warnings, plus the findings in the other packages and scripts. Updated React effects, API input checks, Supabase and billing types, model output parsing and error handling. Replaced the remaining source lint suppressions. No lint rule was weakened. Only generated package `dist` folders were added to the ignore list. The original inactive homepage TSX is preserved verbatim in `docs/legacy-homepage-reference.md`.
-- Restored three dormant compliance suites using local fixtures. The inline statute check now uses the existing legislation reader. Failed lookups and mismatched sections leave the reference stale. Content changes go to review. The B2B test verifies metering and a free replay.
-- Fixed IMAP search criteria, stopped Stripe setup on product lookup failures, and made both finance tools count tracked bills due over seven UK calendar days. This avoids the retired payments table. The older `apply_migration.ts` script is a local preview only.
-- The browser extension builds and its UI was exercised with fixtures. Keep it out of the release. It still needs a registered OAuth client and the missing `/api/auth/extension` and `/api/extension/*` backends.
+## Changes in this branch
+
+- Gmail, Outlook and IMAP share a member-initiated scan with one usage check across inboxes. Check the active connection again before saving. Preserve previously dismissed findings. Retain the last complete scan cursor on partial results.
+- Only well-supported, recurring GBP charges from a requested scan can create tracked bills. Uncertain, conflicting and cancellation evidence stays available for review. Opening a dashboard or briefing cannot start a scan. Scheduled scans only stage findings.
+- Setup, profile and overview link to the same scanner. Members can inspect evidence, dismiss a finding, add or edit a bill, see what is due and download a single calendar reminder. Contract Vault uses UK calendar dates, counts linked records once and converts billing cycles to monthly equivalents.
+- Pocket Agent includes an on-demand 7-day or 30-day briefing. Alert settings share a single interface. Mutes use the stored calendar date and end at 00:00 UTC. Chat reads are scoped to the signed-in member. Bulk alert changes do not grant marketing consent. Optional newsletter and digest options stay hidden when their profile columns are absent.
+- Updated plan and product pages to describe on-demand usage. The leading guides open the corresponding consumer checks. The PostHog browser integration records the first consented view and tracks actions using a random browser identifier. It drops free text, account IDs, email addresses and query strings. Browser counts before and after this change have different coverage.
 
 ## Verification
 
-- Root `npm run lint -- --no-inline-config` passed with zero errors and zero warnings. `npm run lint` now fails on warnings. `npm run typecheck` covers the application and separate test configuration. Both passed.
-- `LIVE_LEGISLATION=1 npm test` passed 659 tests with zero skipped, including the public UK legislation XML check. Standard `npm test` leaves that check off. The tests for historical bank code use mocks.
-- `PLAYWRIGHT_CHANNEL=chrome npm run test:browser -- --workers=1` built the production app and passed 17 tests with local fixtures. The sweep covers 188 public routes and feeds, 127 protected or retired routes, authentication, manual bills, case drafts and mobile accessibility. Ports 3567 and 54329 must be free. The test build contains dummy configuration. Rebuild in the release environment.
-- `npm run build` passed independently in `agent-server`, `extension`, `mcp-server` and `packages/paybacker-mcp`. Install dependencies with `npm ci` in the root and in each package before reproducing these checks.
-- Applied the new migration twice on disposable PostgreSQL 17. Eight concurrent clients recorded 200 increments with no loss. Verified role restrictions. Hosted Supabase was inspected read-only. Real customer logins, mailbox authorisation, payments, outbound notifications and production integration checks remain outstanding.
+- `npm run lint -- --no-inline-config` and `npm run typecheck` cover the full app and test sources.
+- `LIVE_LEGISLATION=1 npm test` passed 699 tests with no skips.
+- `PLAYWRIGHT_CHANNEL=chrome npm run test:browser -- --workers=1` built the production app against loopback fixtures and passed 22 tests, including 188 public routes, 127 protected or retired routes, consent, mixed scan results, evidence review, renewals, preferences and mobile accessibility. The test build uses dummy credentials.
+- Provider calls, sessions, trial checks, scans and deliveries were exercised with fixtures. No live mailbox, real payment or outbound delivery was used to test this branch.
 
-## Release sequence for Paul
+## Next steps for release
 
-1. Review this PR, especially the changes to paid feature descriptions, legacy data access, notifications and public policy text. Recheck pending PRs touching plan limits or restoring retired functionality.
-2. Review the targeted `supabase/migrations/20261215145520_restrict_server_counters.sql` migration against the target schema. The existing project already has the counter RPC. Apply and record this migration during the release. Avoid replaying unrelated migrations.
-3. Merge and release the reviewed GitHub revision through the normal production process. Include the separate agent service and rebuild any locally installed MCP clients. Until the web release, the existing production schedules can still run.
-4. Verify a new account can track a bill without connections, test optional inbox OAuth and recovery with a controlled account, and check paid access and notification preferences. Verify obsolete dashboards redirect and the old callbacks and scheduled endpoints return 410. Check that the retired schedules are absent from Vercel and any external scheduler.
-5. Confirm provider-side access and pending consent revocations with the account owner before removing obsolete secrets. Do not purge historic records or re-enable bank sync. Lunch Flow has [paused new Platform apps](https://www.lunchflow.app/docs/api/platform-api-overview). No new provider or personal account key was connected.
+1. Review the GitHub PR and preview. Before enabling delivery, validate Gmail, Outlook and IMAP authorisation and reconnection on controlled accounts. Confirm an ambiguous receipt stays in review and a repeat scan creates no duplicate. Check muted and opted-out channels with test recipients.
+2. Merge and release the reviewed revision through the normal GitHub process. Confirm a manual bill works without an inbox and check a consented first page view in the correct analytics project.
+3. The Vercel scheduler was separately paused on 28 October. Keep it paused. Do not turn on all 60 configured jobs. A separate delivery rollout needs a review of each intended job, its limits, recipients and consent controls. The manual scanner, briefing and local calendar downloads work independently.
+4. Keep retired bank providers disconnected. Do not purge historical data, restore obsolete schedules, restart the legacy Railway agent server or distribute the unfinished browser extension. No replacement bank service or personal connector credentials are needed for this work.

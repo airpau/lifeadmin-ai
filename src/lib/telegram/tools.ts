@@ -1130,7 +1130,7 @@ export const telegramTools: Tool[] = [
   },
   {
     name: 'run_email_scan',
-    description: "Trigger an immediate inbox scan across the user's connected email accounts — looks for forgotten subscriptions, overcharges, debt-collection letters, refund opportunities. Returns a count of new findings. Use when the user says 'scan my inbox', 'check for new opportunities', 'run the scanner'.",
+    description: "Give the member the signed-in link to start a new inbox scan. Scanning requires their action on the website. Never say a scan has run. Use get_scanner_results for already saved findings.",
     input_schema: {
       type: 'object' as const,
       properties: {},

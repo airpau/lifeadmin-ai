@@ -7,12 +7,12 @@ import './styles.css';
 export const metadata: Metadata = {
   title: 'How Paybacker works — complaints, subscriptions and reminders',
   description:
-    'AI-drafted legal dispute letters, subscription tracking, and Pocket Agent reminders on WhatsApp or Telegram. All from one app, citing real UK consumer law.',
+    'AI-drafted legal dispute letters, subscription tracking, and on-demand renewal briefings from Pocket Agent. All from one app, citing real UK consumer law.',
   alternates: { canonical: 'https://paybacker.co.uk/how-it-works' },
   openGraph: {
     title: 'How Paybacker works',
     description:
-      'See how to dispute an unfair bill, track renewals and get reminders in WhatsApp or Telegram.',
+      'See how to dispute an unfair bill, track renewals and save a calendar reminder.',
     url: 'https://paybacker.co.uk/how-it-works',
     siteName: 'Paybacker',
     type: 'website',
@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     card: 'summary',
     title: 'How Paybacker works',
     description:
-      'See how to dispute an unfair bill, track renewals and get reminders in WhatsApp or Telegram.',
+      'See how to dispute an unfair bill, track renewals and save a calendar reminder.',
   },
 };
 
@@ -94,13 +94,11 @@ function Section1Disputes() {
           <h2 className="demo-title">
             Formal complaint letters citing exact UK law, in 30 seconds.{' '}
             <span style={{ color: 'var(--accent-orange-deep)' } as CSSProperties}>
-              You send them. We track the replies.
+              You review and send them.
             </span>
           </h2>
           <p className="demo-sub">
-            We write the letter, you send it from your own inbox &mdash; then Paybacker&rsquo;s
-            AI watches the email thread for you. When the provider replies, we analyse it,
-            draft your rebuttal, and alert you in-app when action is needed.
+            Draft your complaint, check the details and send it from your own inbox. Keep the response with your case so you can decide what to do next.
           </p>
         </div>
         <span className="vs-badge">vs. Which? / Resolver</span>
@@ -162,17 +160,14 @@ function Section1Disputes() {
           <div className="clarity-banner">
             <div className="icon">i</div>
             <div>
-              <strong>You send it &mdash; we watch the reply.</strong> Paybacker never emails
-              providers on your behalf. You send from your own inbox, then our AI monitors that
-              email thread: when a reply lands, we analyse the provider&rsquo;s response, draft
-              your counter-reply, and alert you in-app when action is needed.
+              <strong>Keep your correspondence together.</strong> When a provider replies, open your dispute to review the response and prepare a follow-up.
             </div>
           </div>
 
           <div className="thread-monitor">
             <div className="live">
               <div className="dot" />
-              <div className="live-label">Live &middot; Monitoring 1 thread</div>
+              <div className="live-label">Example &middot; One case</div>
               <div className="inbox">Gmail &middot; connected</div>
             </div>
             <div className="thread-row">
@@ -207,10 +202,7 @@ function Section1Disputes() {
           <div className="clarity-banner">
             <div className="icon">+</div>
             <div>
-              <strong>Bonus: we scan your inbox too.</strong> Paybacker reads Gmail or Outlook
-              (read-only) for hidden refunds, forgotten subscriptions, flight-delay claims, and
-              debt disputes you&rsquo;d otherwise miss. All plans scan up to <strong>90 days</strong>{' '}
-              of email history.
+              <strong>Scan when you choose.</strong> Connect Gmail, Outlook or a supported IMAP account. Choose Scan now in your dashboard to check up to 90 days of email for receipts, refunds and price changes.
             </div>
           </div>
         </div>
@@ -222,18 +214,16 @@ function Section1Disputes() {
           <p>
             Pick a category (bill hike, flight delay, bad service, etc.), tell us what happened
             in a sentence or two, and the AI drafts a legally-grounded letter. Copy it, download
-            as PDF, or open in your email app pre-filled. Then just connect your Gmail or
-            Outlook &mdash; Paybacker reads incoming replies in that thread, flags them by
-            urgency, drafts your counter-reply, and pings you the moment action is needed.
+            as PDF, or open it in your email app. Check the draft and send it when you are ready.
           </p>
         </div>
         <div className="caption-col">
           <h3>Why it&rsquo;s different</h3>
           <ul>
             <li>Cites specific UK statutes &mdash; not generic &ldquo;I&rsquo;m unhappy&rdquo; prose</li>
-            <li>Monitors email threads end-to-end &mdash; knows when a reply lands</li>
-            <li>Drafts rebuttals automatically when providers push back</li>
-            <li>In-app alerts the moment you need to act</li>
+            <li>Store correspondence alongside your dispute</li>
+            <li>Review the evidence behind an inbox finding</li>
+            <li>Use the details to start a complaint</li>
             <li>Works across Ofcom / Ofgem / FCA / UK261 / CRA 2015</li>
           </ul>
         </div>
@@ -347,8 +337,7 @@ function Section2Subscriptions() {
         <div className="caption-col">
           <h3>How to use it</h3>
           <p>
-            Start with a receipt in your inbox. Add any missing services by hand,
-            then review the dates and choose whether to cancel or compare a deal.
+            Choose Scan now to find receipt and renewal emails. Clear recurring payments go into your tracker. Review uncertain matches before saving them, or add a bill manually.
           </p>
         </div>
         <div className="caption-col">
@@ -401,15 +390,13 @@ function Section3Telegram() {
         <div>
           <div className="demo-num">03 &middot; POCKET AGENT</div>
           <h2 className="demo-title">
-            Ask anything about your money &mdash; in Telegram or WhatsApp.
+            Check your next 7 or 30 days with Pocket Agent.
           </h2>
           <p className="demo-sub">
-            Your subscriptions and disputes, in one chat. Telegram is free on
-            every plan; WhatsApp is Pro-only. Push alerts when bills hike. Natural language for
-            every action.
+            See which bills are due in your dashboard. You can also ask about them on Telegram with any plan, or on WhatsApp with Pro.
           </p>
         </div>
-        <span className="vs-badge">Live now</span>
+        <span className="vs-badge">Example chat</span>
       </div>
 
       <div className="stage" style={{ minHeight: 620 } as CSSProperties}>
@@ -487,20 +474,16 @@ function Section3Telegram() {
         <div className="caption-col">
           <h3>How to use it</h3>
           <p>
-            Connect Telegram (free) or WhatsApp (Pro) in 30 seconds. From then on, just ask:
-            &ldquo;cancel my gym,&rdquo; &ldquo;is my energy bill fair?&rdquo;, &ldquo;what
-            renews this week?&rdquo; &mdash; and it answers from your own data. The agent also
-            pushes proactive alerts the moment it spots a bill hike, with a one-tap &ldquo;Fight
-            it&rdquo; button.
+            Open Pocket Agent, choose 7 or 30 days, then select a bill to check its details.
+            Use the calendar button to download a one-off reminder. Scheduled reminders and digests are paused.
           </p>
         </div>
         <div className="caption-col">
-          <h3>Why Telegram + WhatsApp</h3>
+          <h3>Ask about your bills</h3>
           <ul>
-            <li>Use the channel you already have open &mdash; alerts come to you.</li>
-            <li>Telegram free on every plan; WhatsApp Pro-only because Meta charges per send.</li>
-            <li>Both channels share one Pocket Agent &mdash; alerts go to whichever you&rsquo;ve linked.</li>
-            <li>Zero-friction approval for actions, cross-device, notification-first.</li>
+            <li>Which subscriptions renew this week?</li>
+            <li>What did my last inbox scan find?</li>
+            <li>Which disputes are still open?</li>
           </ul>
         </div>
       </div>

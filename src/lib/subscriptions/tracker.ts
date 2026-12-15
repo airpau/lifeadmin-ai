@@ -1,3 +1,5 @@
+import { calendarDate } from './inbox-review';
+
 const internalFields = [
   'bank_description', 'connection_id', 'recurring_group', 'detection_reason',
   'apple_original_transaction_id', 'google_purchase_token',
@@ -23,5 +25,9 @@ export function validSubscriptionDetails(input: Record<string, unknown>, partial
       !String(amount).trim() || !Number.isFinite(Number(amount)) || Number(amount) < 0)) return false;
   if ((!partial || billing_cycle !== undefined) &&
     (typeof billing_cycle !== 'string' || !['monthly', 'quarterly', 'yearly', 'one-time'].includes(billing_cycle))) return false;
+  for (const field of ['next_billing_date', 'contract_end_date', 'contract_start_date']) {
+    if (input[field] != null && !calendarDate(input[field])) return false;
+  }
+  if (input.needs_review !== undefined && typeof input.needs_review !== 'boolean') return false;
   return true;
 }

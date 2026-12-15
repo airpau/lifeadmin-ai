@@ -8,13 +8,13 @@
 // Every call is best-effort:
 //   - no await on the hot path
 //   - errors are swallowed (analytics must never break a user request)
-//   - if POSTHOG_API_KEY is unset, this is a no-op
+//   - set POSTHOG_API_KEY to an empty string to disable forwarding in tests
 
 const POSTHOG_HOST = process.env.POSTHOG_HOST ?? 'https://eu.i.posthog.com';
 // Fallback is the public project write key already used client-side, so
 // events land in the same project even if the server-only env var isn't set.
-const POSTHOG_KEY =
-  process.env.POSTHOG_API_KEY ??
+export const POSTHOG_KEY =
+  process.env.POSTHOG_API_KEY?.trim() ??
   'phc_GNRV5alJCSp3SMcZzo4BgdTy0HcbttVIH4hakfBjv97';
 
 export function captureServer(

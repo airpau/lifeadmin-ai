@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   let q = admin()
     .from('subscriptions')
     .select(
-      'id, provider_name, category, amount, currency, billing_cycle, next_billing_date, last_used_date, usage_frequency, status, contract_type, contract_start_date, contract_end_date, auto_renews, early_exit_fee, provider_type, current_tariff, dismissed_at, archived_at, detection_status, created_at',
+      'id, provider_name, category, amount, currency, billing_cycle, next_billing_date, last_used_date, usage_frequency, status, contract_type, contract_start_date, contract_end_date, auto_renews, early_exit_fee, provider_type, current_tariff, dismissed_at, archived_at, detection_status, needs_review, created_at',
     )
     .eq('user_id', auth.userId)
     .order('amount', { ascending: false });

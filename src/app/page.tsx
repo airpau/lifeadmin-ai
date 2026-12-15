@@ -44,7 +44,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Paybacker: find what you are owed on UK bills, and keep 100% of it',
     description:
-      'We find the overcharge in your emailed bills, write the letter that cites the actual law, and chase it to the ombudsman deadline. You keep every penny that comes back, because we never take a cut.',
+      'Scan your email for bills, track recurring charges and prepare a complaint using UK consumer law. You keep every penny that comes back, because we never take a cut.',
     url: 'https://paybacker.co.uk',
     siteName: 'Paybacker',
     type: 'website',

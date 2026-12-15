@@ -18,6 +18,7 @@
  *   session and vice versa, so we only ever pay for one channel.
  */
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -49,14 +50,15 @@ interface Payload {
   quiet_hours_start: string | null;
   quiet_hours_end: string | null;
   timezone: string;
-  newsletter_opted_in: boolean;
-  digest_frequency: 'daily' | 'weekly' | 'off';
+  whatsappMarketingConsent: boolean;
+  newsletter_opted_in: boolean | null;
+  digest_frequency: null | 'daily' | 'weekly' | 'off';
 }
 
 const GROUP_LABELS: Record<EventRow['group'], { label: string; icon: LucideIcon; blurb: string }> = {
-  alerts:     { label: 'Real-time alerts',           icon: Bell,         blurb: 'Fires the moment something changes.' },
+  alerts:     { label: 'Alerts',           icon: Bell,         blurb: 'Inbox findings, price changes and dispute updates.' },
   reminders:  { label: 'Reminders',                  icon: Calendar,     blurb: 'Upcoming renewals, contract endings, dispute escalations.' },
-  summaries:  { label: 'Daily & weekly summaries',   icon: BarChart3,    blurb: 'Scheduled recaps of where your money went.' },
+  summaries:  { label: 'Daily & weekly summaries',   icon: BarChart3,    blurb: 'Recaps of tracked subscriptions and disputes.' },
   marketing:  { label: 'Offers & recommendations',   icon: Megaphone,    blurb: 'Switching deals and category-specific offers.' },
   service:    { label: 'Account & service',          icon: ShieldCheck,  blurb: 'Support replies, onboarding and service notices.' },
 };
@@ -64,6 +66,8 @@ const GROUP_LABELS: Record<EventRow['group'], { label: string; icon: LucideIcon;
 const GROUP_ORDER: EventRow['group'][] = ['alerts', 'reminders', 'summaries', 'marketing', 'service'];
 
 export function NotificationsManager() {
+  const router = useRouter();
+  const [original, setOriginal] = useState<Payload | null>(null);
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -73,10 +77,13 @@ export function NotificationsManager() {
 
   const load = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetch('/api/notification-preferences', { credentials: 'include', cache: 'no-store' });
       if (!res.ok) throw new Error(`${res.status}`);
-      setData(await res.json());
+      const payload = await res.json();
+      setData(payload);
+      setOriginal(payload);
     } catch (e) {
       setError((e instanceof Error && e.message) || 'Failed to load');
     } finally {
@@ -86,12 +93,20 @@ export function NotificationsManager() {
 
   useEffect(() => { void load(); }, []);
 
+  const changes = data?.events.filter((row, index) => {
+    const before = original?.events[index]?.channels;
+    return !before || (Object.keys(row.channels) as Channel[]).some(key => before[key] !== row.channels[key]);
+  }) ?? [];
+  const quietChanged = data?.quiet_hours_start !== original?.quiet_hours_start || data?.quiet_hours_end !== original?.quiet_hours_end;
+  const dirty = !!changes.length || quietChanged;
+
   const toggleAll = (channel: Channel, enable: boolean) => {
     if (!data) return;
     setData({
       ...data,
       events: data.events.map((e) => {
-        if (!e.allowedChannels.includes(channel)) return e;
+        if (!e.allowedChannels.includes(channel) || (e.proOnly && !isAtLeastPro(data.tier))) return e;
+        if (enable && e.group === 'marketing') return e;
         return { ...e, channels: { ...e.channels, [channel]: enable } };
       }),
     });
@@ -119,6 +134,13 @@ export function NotificationsManager() {
 
   const switchPocketAgent = async (target: PocketAgentChannel) => {
     if (!data || data.pocketAgentChannel === target) return;
+    if (target !== 'none') {
+      if (!dirty || confirm('Leave without saving your changed alert settings?')) {
+        router.push('/dashboard/pocket-agent?channel=' + target + '#channels');
+      }
+      return;
+    }
+    if (!confirm('Disconnect your current Pocket Agent chat?')) return;
     setSwitchingChannel(true);
     setError(null);
     try {
@@ -130,7 +152,7 @@ export function NotificationsManager() {
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `Switch failed (${res.status})`);
-      await load();
+      setData(prev => prev ? { ...prev, pocketAgentChannel: 'none', whatsappPhone: null, whatsappMarketingConsent: false } : prev);
     } catch (e) {
       setError((e instanceof Error && e.message) || 'Switch failed');
     } finally {
@@ -140,6 +162,11 @@ export function NotificationsManager() {
 
   const save = async () => {
     if (!data) return;
+    if (quietChanged && (!!data.quiet_hours_start !== !!data.quiet_hours_end ||
+        (data.quiet_hours_start && data.quiet_hours_start === data.quiet_hours_end))) {
+      setError('Choose different start and end times, or clear both.');
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -148,21 +175,24 @@ export function NotificationsManager() {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          events: data.events.map((e) => ({
+          events: changes.map((e) => ({
             event: e.event,
             email: e.channels.email,
             telegram: e.channels.telegram,
             whatsapp: e.channels.whatsapp,
             push: e.channels.push,
           })),
-          quiet_hours_start: data.quiet_hours_start,
-          quiet_hours_end: data.quiet_hours_end,
+          ...(quietChanged && {
+            quiet_hours_start: data.quiet_hours_start,
+            quiet_hours_end: data.quiet_hours_end,
+          }),
         }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || `Save failed (${res.status})`);
       }
+      setOriginal(data);
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
@@ -202,7 +232,8 @@ export function NotificationsManager() {
   if (!data) {
     return (
       <div className="p-8">
-        <p className="text-red-600 text-sm">{error || 'Something went wrong.'}</p>
+        <p role="alert" className="text-red-700 text-sm">Couldn’t load your settings.</p>
+        <button type="button" className="underline" onClick={load}>Try again</button>
       </div>
     );
   }
@@ -217,7 +248,8 @@ export function NotificationsManager() {
         Notification preferences
       </h2>
       <p className="text-sm text-slate-500 mb-6">
-        Pick where each kind of alert lands. Turn off the channels you don&apos;t want — leave Paybacker to reach you how you prefer.
+        Choose your alert channels and quiet hours. Scheduled reminders and digests are paused.{' '}
+        <Link href="/dashboard/pocket-agent" className="font-semibold text-emerald-800 underline">Check your briefing</Link> for upcoming bills and saved email results.
       </p>
 
       {/* Weekly newsletter — opt-OUT by default. Every confirmed
@@ -225,7 +257,7 @@ export function NotificationsManager() {
           (or use the one-click footer link in any send). The toggle
           writes profiles.newsletter_unsubscribed_at and the
           newsletter_audience view filters on it. */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
+      {data.newsletter_opted_in !== null && <section className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
         <div className="flex items-start gap-3">
           <div className="p-2 rounded-lg bg-emerald-100 flex-shrink-0">
             <Mail className="h-5 w-5 text-emerald-700" />
@@ -235,7 +267,7 @@ export function NotificationsManager() {
               <div>
                 <h2 className="text-base font-semibold text-slate-900">Weekly newsletter</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Every Thursday morning. UK consumer-rights wins, recent law changes, the Paybacker Index, and one quick action you can take that week. Free for every Paybacker member.
+                  UK consumer-rights wins, recent law changes, the Paybacker Index, and one quick action you can take that week. Free for every Paybacker member.
                 </p>
               </div>
               <button
@@ -260,14 +292,14 @@ export function NotificationsManager() {
             <p className="text-[11px] text-slate-400 mt-2">
               {data.newsletter_opted_in
                 ? "You're subscribed. Toggle off to opt out — every send also has a one-click unsubscribe link in the footer."
-                : 'Opted out. Toggle on to start receiving the Thursday newsletter.'}
+                : 'Opted out. Toggle on to subscribe.'}
             </p>
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* Daily digest frequency */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
+      {data.digest_frequency !== null && <section className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
         <div className="flex items-start gap-3">
           <div className="p-2 rounded-lg bg-emerald-100 flex-shrink-0">
             <BarChart3 className="h-5 w-5 text-emerald-700" />
@@ -277,7 +309,7 @@ export function NotificationsManager() {
               <div>
                 <h2 className="text-base font-semibold text-slate-900">Daily digest</h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  One consolidated email with price increases, switching deals, and personalised savings alerts. Sent at 8am.
+                  One consolidated email with price increases, switching deals, and personalised savings alerts.
                 </p>
               </div>
             </div>
@@ -320,7 +352,7 @@ export function NotificationsManager() {
             </div>
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* Pocket Agent channel picker — telegram XOR whatsapp */}
       <section className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
@@ -339,7 +371,7 @@ export function NotificationsManager() {
           {([
             { key: 'telegram',  label: 'Telegram',  blurb: 'Free on every plan.', icon: MessageCircle, locked: false },
             { key: 'whatsapp',  label: 'WhatsApp',  blurb: isPro ? 'Pro only — included in your plan.' : 'Pro only — upgrade to enable.', icon: Send,           locked: !isPro },
-            { key: 'none',      label: 'None',      blurb: 'Email + push only.',  icon: Bell,           locked: false },
+            { key: 'none',      label: 'None',      blurb: 'Disconnect chat.',  icon: Bell,           locked: false },
           ] as const).map((opt) => {
             const Icon = opt.icon;
             const active = data.pocketAgentChannel === opt.key;
@@ -348,7 +380,8 @@ export function NotificationsManager() {
                 key={opt.key}
                 type="button"
                 onClick={() => !opt.locked && switchPocketAgent(opt.key as PocketAgentChannel)}
-                disabled={opt.locked || switchingChannel}
+                aria-pressed={active}
+                disabled={opt.locked || switchingChannel || saving}
                 className={[
                   'text-left p-4 rounded-xl border-2 transition',
                   active ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-white hover:border-slate-300',
@@ -378,7 +411,7 @@ export function NotificationsManager() {
         )}
         {data.pocketAgentChannel === 'whatsapp' && !data.whatsappPhone && (
           <p className="text-xs text-amber-600 mt-3">
-            WhatsApp selected — finish connecting your number from the <Link href="/dashboard/profile?connect=whatsapp" className="underline">profile page</Link>.
+            WhatsApp selected — finish connecting your number from the <Link href="/dashboard/pocket-agent?channel=whatsapp#channels" className="underline">Pocket Agent page</Link>.
           </p>
         )}
       </section>
@@ -392,7 +425,7 @@ export function NotificationsManager() {
             </div>
             <div>
               <h2 className="text-base font-semibold text-slate-900">Quiet hours</h2>
-              <p className="text-xs text-slate-500">We hold push, Telegram and WhatsApp during this window. Emails still land in your inbox. Urgent alerts override.</p>
+              <p className="text-xs text-slate-500">Mute non-urgent push, Telegram and WhatsApp reminders during this window. Email preferences stay the same.</p>
             </div>
           </div>
           <span
@@ -466,11 +499,11 @@ export function NotificationsManager() {
           Timezone: <span className="font-semibold text-slate-700">{data.timezone}</span>{' '}
           {data.quiet_hours_start && data.quiet_hours_end ? (
             <>
-              · We&rsquo;ll hold non-urgent push, Telegram and WhatsApp messages between{' '}
+              · Quiet between{' '}
               <strong>{data.quiet_hours_start}</strong> and <strong>{data.quiet_hours_end}</strong>.
             </>
           ) : (
-            <>· Both fields blank = 24/7 delivery (no quiet window).</>
+            <>· Leave both times blank to turn quiet hours off.</>
           )}
         </p>
       </section>
@@ -478,6 +511,7 @@ export function NotificationsManager() {
       {/* Quick actions */}
       <section className="bg-white border border-slate-200 rounded-2xl p-5 mb-6">
         <h2 className="text-base font-semibold text-slate-900 mb-3">Quick actions</h2>
+        <p className="mb-3 text-xs text-slate-600">All on excludes offers and recommendations. Push alerts require a registered device.</p>
         <div className="flex flex-wrap gap-2">
           {(['email', 'telegram', 'whatsapp', 'push'] as Channel[]).map((ch) => {
             const lockedByTier = ch === 'whatsapp' && !isPro;
@@ -523,89 +557,65 @@ export function NotificationsManager() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs uppercase tracking-wider text-slate-500 border-b border-slate-200">
-                    <th className="py-2 pr-4 font-medium">Event</th>
-                    <th className="py-2 px-2 text-center font-medium w-20">
-                      <div className="flex flex-col items-center gap-0.5"><Mail className="h-4 w-4" /> Email</div>
-                    </th>
-                    <th className="py-2 px-2 text-center font-medium w-24">
-                      <div className="flex flex-col items-center gap-0.5"><MessageCircle className="h-4 w-4" /> Telegram</div>
-                    </th>
-                    <th className="py-2 px-2 text-center font-medium w-24">
-                      <div className="flex flex-col items-center gap-0.5">
-                        <span className="inline-flex items-center gap-1">
-                          <Send className="h-4 w-4" /> WhatsApp
-                        </span>
-                        {!isPro && <Lock className="h-3 w-3 text-slate-400" />}
-                      </div>
-                    </th>
-                    <th className="py-2 px-2 text-center font-medium w-20">
-                      <div className="flex flex-col items-center gap-0.5"><Smartphone className="h-4 w-4" /> Push</div>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.event} className="border-b border-slate-100 last:border-0">
-                      <td className="py-3 pr-4">
-                        <div className="text-sm text-slate-900 font-medium flex items-center gap-2">
-                          {r.label}
-                          {r.proOnly && (
-                            <span className="text-[10px] uppercase tracking-wider bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded">Pro</span>
-                          )}
-                          {r.critical && (
-                            <span className="text-[10px] uppercase tracking-wider bg-rose-100 text-rose-700 px-1.5 py-0.5 rounded" title="Bypasses quiet hours">Urgent</span>
-                          )}
-                        </div>
-                        <div className="text-xs text-slate-500">{r.description}</div>
-                      </td>
-                      {(['email', 'telegram', 'whatsapp', 'push'] as Channel[]).map((ch) => {
-                        const allowed = r.allowedChannels.includes(ch);
-                        const lockedByTier = ch === 'whatsapp' && !isPro;
-                        const disabled = !allowed || lockedByTier;
-                        return (
-                          <td key={ch} className="py-3 px-2 text-center">
-                            <input
-                              type="checkbox"
-                              disabled={disabled}
-                              checked={!disabled && r.channels[ch]}
-                              onChange={() => toggle(r.event, ch)}
-                              className="h-4 w-4 accent-emerald-500 disabled:opacity-20 cursor-pointer disabled:cursor-not-allowed"
-                              aria-label={`${r.label} via ${ch}${lockedByTier ? ' (Pro only)' : ''}`}
-                              title={lockedByTier ? 'WhatsApp is part of Paybacker Pro' : undefined}
-                            />
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            {groupKey === 'marketing' && isPro && !data.whatsappMarketingConsent && (
+              <p className="mb-4 text-xs text-slate-600">WhatsApp offers require separate consent in{' '}
+                <Link className="underline" href="/dashboard/settings/whatsapp">WhatsApp settings</Link>.
+              </p>
+            )}
+            <div className="divide-y divide-slate-100">
+              {rows.map(row => (
+                <div key={row.event} className="grid gap-2 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      {row.label}
+                      {row.proOnly && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Pro</span>}
+                    </h3>
+                    <p className="text-xs text-slate-600">{row.description}</p>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1" role="group" aria-label={row.label}>
+                    {(['email', 'telegram', 'whatsapp', 'push'] as const).map(channel => {
+                      const Icon = { email: Mail, telegram: MessageCircle, whatsapp: Send, push: Smartphone }[channel];
+                      const label = { email: 'Email', telegram: 'Telegram', whatsapp: 'WhatsApp', push: 'Push' }[channel];
+                      const locked = !isPro && (row.proOnly || channel === 'whatsapp');
+                      const disabled = locked || !row.allowedChannels.includes(channel);
+                      const checked = !disabled && row.channels[channel];
+                      return (
+                        <label key={channel}
+                          className={`flex flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-[11px] font-medium sm:w-[68px] ${disabled ? 'bg-slate-50 text-slate-400' : checked ? 'cursor-pointer bg-emerald-50 text-emerald-900' : 'cursor-pointer bg-slate-50 text-slate-600'}`}>
+                          {locked ? <Lock aria-hidden="true" size={14} /> : <Icon aria-hidden="true" size={14} />}
+                          {label}
+                          <input type="checkbox" disabled={disabled || saving} checked={checked}
+                            aria-label={`${row.label} via ${channel}${locked ? ' (Pro only)' : ''}`}
+                            onChange={() => toggle(row.event, channel)}
+                            className="h-4 w-4 accent-emerald-700" />
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </section>
         );
       })}
 
       {/* Sticky save bar */}
-      <div className="sticky bottom-4 flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-lg">
+      <div className="sticky bottom-20 sm:bottom-4 flex items-center justify-between gap-3 bg-white border border-slate-200 rounded-2xl px-4 py-3 shadow-lg">
         <div className="flex items-center gap-2">
-          {saved && (
+          {saved && !dirty && (
             <span className="inline-flex items-center gap-1 text-sm text-emerald-600">
               <CheckCircle2 className="h-4 w-4" /> Saved
             </span>
           )}
-          {error && <span className="text-sm text-red-600">{error}</span>}
-          {!saved && !error && (
-            <span className="text-xs text-slate-500">Push is set up now — notifications begin when our mobile app lands.</span>
+          {error && <span role="alert" className="text-sm text-red-600">{error}</span>}
+          {(!saved || dirty) && !error && (
+            <span className="text-xs text-slate-500">{dirty ? 'Unsaved changes' : 'Settings up to date'}</span>
           )}
         </div>
         <button
           onClick={save}
-          disabled={saving}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm disabled:opacity-50"
+          disabled={saving || !dirty}
+          className="inline-flex shrink-0 items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-sm disabled:opacity-50"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           Save preferences

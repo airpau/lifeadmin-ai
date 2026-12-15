@@ -1,80 +1,11 @@
-/**
- * Automated email-scanner cron — added 2026-05-28.
- *
- * Runs nightly at 05:30 UTC (≈06:30 BST in summer, before the 07:30
- * Telegram + WhatsApp morning-summary cron picks up the findings).
- *
- * Why this exists
- * ---------------
- * Until today the email scanner was user-triggered only — they had to
- * click "Scan inbox" from /dashboard for the Watchdog Claude pass to
- * run. The 2026-05-26 morning-brief fix flagged that `email_scan_findings`
- * was almost always empty for users who hadn't clicked Scan recently,
- * which made the brief's "Inbox Findings" section either silent or
- * showing stale rows. Paul wants the brief to land each morning with
- * fresh, real findings — so this cron does the scan on a schedule.
- *
- * What it does
- * ------------
- * For every user with an active Gmail or Outlook OAuth connection:
- *   1. Refresh the OAuth access token (the user-triggered scan paths
- *      do the same — tokens last ~1h and need refresh before every scan).
- *   2. Call the same `scanEmailsForOpportunities` (Gmail) or
- *      `scanOutlookForOpportunities` (Outlook) helper the dashboard
- *      uses — incremental by `last_scanned_at` so we don't re-scan
- *      two years of mail every night.
- *   3. Save the new inbox findings for the dashboard and Pocket Agent.
- *   4. Stamp `last_scanned_at` on the row so the next tick scans
- *      incrementally from there.
- *
- * Caps
- * ----
- * - 100 connections per tick (so a backlog doesn't blow the function
- *   budget). Connections are processed oldest-first by
- *   `last_scanned_at` so the longest-unscanned inboxes win.
- * - Skips connections scanned in the last 12h — covers the case where
- *   the user just clicked Scan from the dashboard, and prevents
- *   thrashing if the cron is invoked manually mid-day.
- * - Skips free-tier users (mirror of the per-route gate — the
- *   user-triggered scan path 403s free-tier; we do the same here so
- *   the cron doesn't quietly run scans the user pays for).
- * - Skips disconnected / expired tokens; surfaces them as
- *   `last_error` on email_connections for the dashboard.
- *
- * Costs
- * -----
- * Every scan is a Claude Sonnet call against the email summary. The
- * helper already calls logClaudeCall + recordClaudeCall — the cron
- * sends the same telemetry. Inbound scan-run quota IS NOT incremented
- * for cron-initiated scans (those are reserved for user-driven scans
- * — the cron is a service-tier benefit, not a counted scan).
- *
- * Run cadence
- * -----------
- * 05:30 UTC daily (`schedule: "30 5 * * *"`). Adjust in vercel.json
- * if the morning brief moves.
- *
- * NOT in scope for this cron
- * --------------------------
- * - IMAP connections (encrypted password flow). Re-enable when the
- *   IMAP scan path is refactored to support a service-side credential
- *   load — for now IMAP users keep scanning manually.
- * - Free-tier users (see Caps above).
- */
-
-import { toFindingRow } from '@/lib/email/scan-persistence';
+// Scheduled scans are restricted to active paid OAuth connections.
+// They stage findings for review and never create a subscription.
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { scanEmailsForOpportunities, type Opportunity as GmailOpportunity } from '@/lib/gmail';
-import { scanOutlookForOpportunities } from '@/lib/outlook';
-import {
-  getScanAccessToken,
-  scanProviderOf,
-  PROVIDER_TYPE_ALIASES,
-  type OAuthConnectionRow,
-} from '@/lib/email/oauth-connections';
-import { resolveEmailScanWindow, clampSinceToWindow } from '@/lib/email-scan-window';
-import { isAtLeastEssential } from '@/lib/tier-rank';
+import { OAUTH_CONNECTION_COLUMNS, PROVIDER_TYPE_ALIASES } from '@/lib/email/oauth-connections';
+import { scanMailbox, type ScanOutcome } from '@/lib/email/scan-mailbox';
+import { windowForTier } from '@/lib/email-scan-window';
+import { isAtLeastEssential, isPlanTier } from '@/lib/tier-rank';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -83,318 +14,65 @@ export const dynamic = 'force-dynamic';
 const MAX_CONNECTIONS_PER_RUN = 100;
 const MIN_HOURS_BETWEEN_SCANS = 12;
 
-function getAdmin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    { auth: { persistSession: false } },
-  );
-}
-
-interface ConnRow {
-  id: string;
-  user_id: string;
-  provider_type: string;
-  auth_method: string;
-  access_token: string | null;
-  refresh_token: string | null;
-  token_expiry: string | null;
-  email_address: string | null;
-  last_scanned_at: string | null;
-  last_full_scanned_at: string | null;
-  emails_scanned: number | null;
-  status: string;
-}
-
-interface ScanOutcome {
-  connectionId: string;
-  userId: string;
-  provider: string;
-  email: string | null;
-  status: 'scanned' | 'skipped' | 'error';
-  emailsFound?: number;
-  emailsScanned?: number;
-  newFindings?: number;
-  error?: string;
-}
-
 export async function GET(req: NextRequest) {
   const auth = req.headers.get('authorization') ?? '';
-  const expected = `Bearer ${process.env.CRON_SECRET ?? ''}`;
-  if (!process.env.CRON_SECRET || auth !== expected) {
+  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-
-  const sb = getAdmin();
+  const deadline = Date.now() + 240_000;
+  const sb = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { persistSession: false } },
+  );
   const cutoffIso = new Date(Date.now() - MIN_HOURS_BETWEEN_SCANS * 3_600_000).toISOString();
-
-  // Pull eligible connections — Gmail / Outlook OAuth, status='active',
-  // oldest scan first. The `.or` includes never-scanned rows alongside
-  // ones scanned more than MIN_HOURS_BETWEEN_SCANS ago.
-  const { data: conns, error: connErr } = await sb
-    .from('email_connections')
-    .select(
-      'id, user_id, provider_type, auth_method, access_token, refresh_token, token_expiry, email_address, last_scanned_at, last_full_scanned_at, emails_scanned, status',
-    )
+  const { data: conns, error } = await sb.from('email_connections')
+    .select(`${OAUTH_CONNECTION_COLUMNS}, scan_frequency`)
     .eq('auth_method', 'oauth')
     .in('provider_type', [...PROVIDER_TYPE_ALIASES.google, ...PROVIDER_TYPE_ALIASES.outlook])
-    .eq('status', 'active')
+    .eq('status', 'active').is('archived_at', null)
+    .in('scan_frequency', ['hourly', 'daily', 'weekly'])
     .or(`last_scanned_at.is.null,last_scanned_at.lt.${cutoffIso}`)
     .order('last_scanned_at', { ascending: true, nullsFirst: true })
     .limit(MAX_CONNECTIONS_PER_RUN);
+  if (error) return NextResponse.json({ ok: false, error: 'Could not load connections.' }, { status: 500 });
+  if (!conns?.length) return NextResponse.json({ ok: true, scanned: 0, reason: 'no eligible connections' });
 
-  if (connErr) {
-    console.error('[cron/email-scanner] connection load failed:', connErr.message);
-    return NextResponse.json({ ok: false, error: connErr.message }, { status: 500 });
-  }
-  if (!conns || conns.length === 0) {
-    return NextResponse.json({ ok: true, scanned: 0, reason: 'no eligible connections' });
-  }
-
-  // Pre-load profile tiers so we can skip free-tier users in one go.
-  const userIds = Array.from(new Set(conns.map((c) => c.user_id)));
-  const { data: profiles } = await sb
-    .from('profiles')
-    .select('id, subscription_tier')
-    .in('id', userIds);
-  const tierById = new Map<string, string | null>(
-    (profiles ?? []).map((p) => [p.id as string, (p as { subscription_tier: string | null }).subscription_tier]),
-  );
-
-  const outcomes: ScanOutcome[] = [];
+  const { data: profiles, error: profileError } = await sb.from('profiles').select('id, subscription_tier')
+    .in('id', Array.from(new Set(conns.map(c => c.user_id))));
+  if (profileError) return NextResponse.json({ ok: false, error: 'Could not load plans.' }, { status: 500 });
+  const tiers = new Map(profiles?.map(p => [p.id, p.subscription_tier]));
+  const outcomes = [];
   let totalNewFindings = 0;
-
-  for (const c of conns as ConnRow[]) {
-    const tier = tierById.get(c.user_id);
-    // Free-tier users are gated on the user-triggered scan path; mirror
-    // that here so the cron doesn't grant a benefit that the dashboard
-    // refuses.
-    // Any paid tier qualifies. A literal essential/pro check would have
-    // locked household users out of their own scans.
-    if (!isAtLeastEssential(tier)) {
-      outcomes.push({
-        connectionId: c.id,
-        userId: c.user_id,
-        provider: c.provider_type,
-        email: c.email_address,
-        status: 'skipped',
-        error: `free-tier (${tier ?? 'unknown'})`,
-      });
+  for (const conn of conns) {
+    const tier = tiers.get(conn.user_id);
+    const detail = { connectionId: conn.id, userId: conn.user_id, provider: conn.provider_type, email: conn.email_address };
+    const recent = conn.scan_frequency === 'weekly' && conn.last_scanned_at
+      && Date.parse(conn.last_scanned_at) > Date.now() - 7 * 86_400_000;
+    if (recent || !isPlanTier(tier) || !isAtLeastEssential(tier)) {
+      outcomes.push({ ...detail, status: 'skipped', error: recent ? 'Not due' : 'Ineligible plan' });
       continue;
     }
-
-    try {
-      const result = scanProviderOf(c.provider_type) === 'google'
-        ? await scanGmail(sb, c)
-        : await scanOutlook(sb, c);
-      outcomes.push(result);
-      if (result.status === 'scanned' && result.newFindings) {
-        totalNewFindings += result.newFindings;
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      console.error(`[cron/email-scanner] ${c.provider_type} scan threw for connection ${c.id}:`, msg);
-      outcomes.push({
-        connectionId: c.id,
-        userId: c.user_id,
-        provider: c.provider_type,
-        email: c.email_address,
-        status: 'error',
-        error: msg,
-      });
-      // Stamp last_error so the dashboard surfaces it.
-      await sb
-        .from('email_connections')
-        .update({ last_error: msg.slice(0, 500), last_error_at: new Date().toISOString() })
-        .eq('id', c.id);
-    }
+    const result: ScanOutcome = await scanMailbox(sb, {
+      ...conn, imap_host: null, imap_port: null, imap_username: null, imap_password_encrypted: null,
+    }, { window: windowForTier(tier), scheduled: true, deadline });
+    totalNewFindings += result.opportunities.length;
+    outcomes.push({
+      ...detail, status: result.status, error: result.error, emailsFound: result.emailsFound,
+      emailsScanned: result.emailsScanned, newFindings: result.opportunities.length,
+    });
   }
-
-  // Audit row — daily-driver visibility from the founder's
-  // business_log feed.
-  const scanned = outcomes.filter((o) => o.status === 'scanned').length;
-  const skipped = outcomes.filter((o) => o.status === 'skipped').length;
-  const errored = outcomes.filter((o) => o.status === 'error').length;
+  const scanned = outcomes.filter(o => o.status === 'scanned').length;
+  const partial = outcomes.filter(o => o.status === 'partial').length;
+  const skipped = outcomes.filter(o => o.status === 'skipped').length;
+  const errored = outcomes.length - scanned - partial - skipped;
   await sb.from('business_log').insert({
     category: scanned > 0 ? 'action' : 'milestone',
-    title: 'Nightly email-scanner sweep',
-    content:
-      `Scanned ${scanned} inboxes, skipped ${skipped} (free / recent), ` +
-      `${errored} errors. ${totalNewFindings} new findings inserted into email_scan_findings.`,
+    title: 'Scheduled inbox scan',
+    content: `Scanned ${scanned} inboxes, ${partial} partial, ${skipped} skipped, ${errored} errors. ${totalNewFindings} new findings.`,
     created_by: 'cron/email-scanner',
   });
-
   return NextResponse.json({
-    ok: true,
-    considered: conns.length,
-    scanned,
-    skipped,
-    errored,
-    totalNewFindings,
-    outcomes: outcomes.slice(0, 50),
+    ok: errored === 0 && partial === 0, considered: conns.length, scanned, skipped, partial, errored,
+    totalNewFindings, outcomes: outcomes.slice(0, 50),
   });
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// GMAIL — refresh + scan + persist
-// ─────────────────────────────────────────────────────────────────────────
-
-type AdminClient = ReturnType<typeof getAdmin>;
-
-async function scanGmail(sb: AdminClient, conn: ConnRow): Promise<ScanOutcome> {
-  // Token refresh — Gmail access tokens expire every ~1h. The
-  // user-triggered scan path refreshes before every run; the cron
-  // does the same so a stale token doesn't 401 silently.
-  //
-  // getScanAccessToken decrypts the stored tokens, writes the refreshed
-  // token (encrypted) back to THIS row only, and keeps gmail_tokens in
-  // step only when it already describes this same mailbox. This used to
-  // write every connection's token into the user's single gmail_tokens
-  // row in turn, so that row ended up holding whichever mailbox the
-  // cron happened to process last. A revoked grant now marks the row
-  // needs_reauth instead of failing every night.
-  const tok = await getScanAccessToken(sb, conn as unknown as OAuthConnectionRow);
-  if (!tok.ok) {
-    return {
-      connectionId: conn.id,
-      userId: conn.user_id,
-      provider: 'google',
-      email: conn.email_address,
-      status: 'error',
-      error: tok.reason === 'needs_reauth'
-        ? `needs reconnect: ${tok.message}`
-        : `token refresh failed: ${tok.message}`,
-    };
-  }
-  const accessToken = tok.accessToken;
-
-  // Incremental scan window — same logic as /api/gmail/scan: if the
-  // connection has never had a full scan, do one; otherwise look at
-  // emails since last_scanned_at (or the last 30 days as a floor).
-  const isFullScan = !conn.last_full_scanned_at;
-  // Tier lookback cap. The cron runs unattended across every active
-  // connection, so this is the highest-volume enforcement point — a free
-  // account must not get a 2-year sweep here just because no human is
-  // watching. Trial-aware via getEffectiveTier.
-  const scanWindow = await resolveEmailScanWindow(conn.user_id);
-  const rawSince = isFullScan
-    ? null
-    : (conn.last_scanned_at || new Date(Date.now() - 30 * 86_400_000).toISOString());
-  const sinceISO = clampSinceToWindow(rawSince, scanWindow);
-
-  const scanResult = await scanEmailsForOpportunities(accessToken, {
-    sinceISO,
-    userId: conn.user_id,
-    lookbackDays: scanWindow.days,
-  });
-
-  const newFindings = await persistFindings(sb, conn, scanResult.opportunities, 'gmail');
-
-  // Stamp last_scanned_at + last_full_scanned_at if this was a full scan.
-  const stamp: Record<string, string | number> = {
-    last_scanned_at: new Date().toISOString(),
-    emails_scanned: (conn.emails_scanned ?? 0) + scanResult.emailsScanned,
-  };
-  if (isFullScan) stamp.last_full_scanned_at = new Date().toISOString();
-  await sb.from('email_connections').update(stamp).eq('id', conn.id);
-
-  return {
-    connectionId: conn.id,
-    userId: conn.user_id,
-    provider: 'google',
-    email: conn.email_address,
-    status: 'scanned',
-    emailsFound: scanResult.emailsFound,
-    emailsScanned: scanResult.emailsScanned,
-    newFindings,
-  };
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// OUTLOOK — refresh + scan + persist
-// ─────────────────────────────────────────────────────────────────────────
-
-async function scanOutlook(sb: AdminClient, conn: ConnRow): Promise<ScanOutcome> {
-  // Same per-row refresh as the Gmail leg; a rotated Microsoft refresh
-  // token is saved (encrypted) to this row only.
-  const tok = await getScanAccessToken(sb, conn as unknown as OAuthConnectionRow);
-  if (!tok.ok) {
-    return {
-      connectionId: conn.id,
-      userId: conn.user_id,
-      provider: 'outlook',
-      email: conn.email_address,
-      status: 'error',
-      error: tok.reason === 'needs_reauth'
-        ? `needs reconnect: ${tok.message}`
-        : `token refresh failed: ${tok.message}`,
-    };
-  }
-  const accessToken = tok.accessToken;
-
-  // Tier lookback cap — same rule as the Gmail leg above.
-  const outlookWindow = await resolveEmailScanWindow(conn.user_id);
-  const scanResult = await scanOutlookForOpportunities(accessToken, {
-    lookbackDays: outlookWindow.days,
-  });
-  const newFindings = await persistFindings(sb, conn, scanResult.opportunities, 'outlook');
-
-  await sb.from('email_connections').update({
-    last_scanned_at: new Date().toISOString(),
-    emails_scanned: (conn.emails_scanned ?? 0) + scanResult.emailsScanned,
-  }).eq('id', conn.id);
-
-  return {
-    connectionId: conn.id,
-    userId: conn.user_id,
-    provider: 'outlook',
-    email: conn.email_address,
-    status: 'scanned',
-    emailsFound: scanResult.emailsFound,
-    emailsScanned: scanResult.emailsScanned,
-    newFindings,
-  };
-}
-
-// ─────────────────────────────────────────────────────────────────────────
-// Scheduled scans save inbox findings without creating tasks or subscriptions.
-
-async function persistFindings(
-  sb: AdminClient,
-  conn: ConnRow,
-  opportunities: ReadonlyArray<GmailOpportunity | Record<string, unknown>>,
-  source: 'gmail' | 'outlook',
-): Promise<number> {
-  if (!opportunities || opportunities.length === 0) return 0;
-
-  // Dedup against existing findings — title OR email_id collision is
-  // a re-detection of the same opportunity from a re-scan window.
-  const { data: existing } = await sb
-    .from('email_scan_findings')
-    .select('title, email_id')
-    .eq('user_id', conn.user_id);
-  const seenTitles = new Set(
-    (existing ?? []).map((r) => (r as { title: string | null }).title ?? ''),
-  );
-  const seenEmailIds = new Set(
-    (existing ?? [])
-      .map((r) => (r as { email_id: string | null }).email_id)
-      .filter((v): v is string => !!v),
-  );
-
-  const sessionId = `cron_${Date.now()}`;
-  const toInsert = opportunities
-    .filter(o => !o.title || !seenTitles.has(String(o.title)))
-    .filter(o => !o.emailId || !seenEmailIds.has(String(o.emailId)))
-    .map(o => toFindingRow(o, conn.user_id, sessionId, source))
-    .filter(row => row !== null);
-
-  if (toInsert.length === 0) return 0;
-
-  const { error } = await sb.from('email_scan_findings').insert(toInsert);
-  if (error) {
-    console.error(`[cron/email-scanner] email_scan_findings insert failed (${source}):`, error.message);
-    return 0;
-  }
-  return toInsert.length;
 }

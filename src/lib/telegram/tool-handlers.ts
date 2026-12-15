@@ -13,6 +13,7 @@ import { syncLinkedThread } from '@/lib/dispute-sync/sync-runner';
 import { generateComplaintLetter } from '@/lib/agents/complaints-agent';
 import { checkClaudeRateLimit, recordClaudeCall, logClaudeCall } from '@/lib/claude-rate-limit';
 import { mentionsRetiredFeature } from '@/lib/retired-features';
+import { bulkEvents, validPauseDate } from '@/lib/notifications/preferences';
 import { logAlertInteraction } from '@/lib/alert-interactions';
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -369,7 +370,9 @@ export async function executeToolCall(
     case 'redeem_loyalty_points':
       return redeemLoyaltyPoints(supabase, userId, toolInput.reward_id as string | undefined);
     case 'run_email_scan':
-      return runEmailScan(supabase, userId);
+      return {
+        text: 'To start a new inbox scan, sign in at https://paybacker.co.uk/dashboard#email-scanner and choose Scan now. You can connect an inbox there first. I can also show your saved findings here.',
+      };
     case 'list_support_tickets':
       return listSupportTickets(supabase, userId, toolInput.status as string | undefined);
     case 'add_ticket_message':
@@ -4078,13 +4081,16 @@ async function updateChannelPreferences(
   channel: 'whatsapp' | 'telegram' | 'email' | 'push',
   enable: boolean
 ): Promise<ToolResult> {
-  const { data: existing } = await supabase
+  if (typeof enable !== 'boolean' || !['whatsapp', 'telegram', 'email', 'push'].includes(channel)) {
+    return { text: 'Choose a channel and whether to enable or disable it.' };
+  }
+  const { data: existing, error: readError } = await supabase
     .from('notification_preferences')
     .select('event_type, email, telegram, whatsapp, push')
     .eq('user_id', userId);
+  if (readError) return { text: 'Could not check your current preferences. Please try again.' };
 
-  // We need to fetch all possible events, or just upsert for EVENT_CATALOG
-  const validEvents = EVENT_CATALOG.filter(e => e.allowedChannels.includes(channel));
+  const validEvents = bulkEvents(channel, enable);
   const existingMap = new Map((existing ?? []).map(r => [r.event_type, r]));
 
   const rowsToUpsert = validEvents.map(e => {
@@ -4113,19 +4119,14 @@ async function updateChannelPreferences(
     return { text: `Error updating channel preferences: ${error.message}` };
   }
 
-  // If we just turned OFF WhatsApp, we should also clear marketing opt-in just to be safe
   if (channel === 'whatsapp' && !enable) {
-    await supabase.from('whatsapp_sessions').update({ marketing_opt_in_at: null }).eq('user_id', userId);
+    const { error: optOutError } = await supabase.from('whatsapp_sessions')
+      .update({ marketing_opt_in_at: null }).eq('user_id', userId);
+    if (optOutError) return { text: 'Alerts are off. Check your separate marketing preference in WhatsApp settings.' };
   }
-  // If we turned ON WhatsApp, let's see if any marketing events were turned on
-  if (channel === 'whatsapp' && enable) {
-    const hasMarketing = validEvents.some(e => e.group === 'marketing');
-    if (hasMarketing) {
-      await supabase.from('whatsapp_sessions').update({ marketing_opt_in_at: new Date().toISOString() }).eq('user_id', userId);
-    }
-  }
-
-  return { text: `All ${channel} notifications have been ${enable ? 'enabled' : 'disabled'}.` };
+  return { text: enable
+    ? 'Enabled ' + channel + ' alerts. Marketing choices are unchanged.'
+    : 'Disabled optional ' + channel + ' alerts.' };
 }
 
 async function optInMarketingWhatsapp(
@@ -4133,16 +4134,14 @@ async function optInMarketingWhatsapp(
   userId: string,
   optIn: boolean
 ): Promise<ToolResult> {
-  const { error } = await supabase
+  if (typeof optIn !== 'boolean') return { text: 'Please choose whether to receive WhatsApp offers.' };
+  const { error, data } = await supabase
     .from('whatsapp_sessions')
     .update({ marketing_opt_in_at: optIn ? new Date().toISOString() : null })
-    .eq('user_id', userId);
-
-  if (error) {
-    return { text: `Error updating marketing opt-in: ${error.message}` };
-  }
-
-  return { text: `You have been successfully ${optIn ? 'opted into' : 'opted out of'} WhatsApp marketing notifications (such as the weekly summary).` };
+    .eq('user_id', userId).eq('is_active', true).is('opted_out_at', null)
+    .select('id').maybeSingle();
+  if (error || !data) return { text: 'Could not update your consent. Check your WhatsApp connection in settings.' };
+  return { text: optIn ? 'WhatsApp marketing is on.' : 'WhatsApp marketing is off.' };
 }
 
 async function listNotificationSchedules(
@@ -4651,30 +4650,6 @@ async function redeemLoyaltyPoints(
   return { text: `Pass through to website: paybacker.co.uk/dashboard/loyalty to redeem reward ${rewardId} (need ${points} points). Redemption confirmation will email you.` };
 }
 
-async function runEmailScan(
-  supabase: ReturnType<typeof getAdmin>,
-  userId: string,
-): Promise<ToolResult> {
-  const origin = process.env.NEXT_PUBLIC_SITE_URL || 'https://paybacker.co.uk';
-  try {
-    const res = await fetch(`${origin}/api/email/scan`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-User-Id': userId },
-    });
-    if (!res.ok) {
-      const txt = await res.text();
-      return { text: `Scan failed (${res.status}): ${txt.slice(0, 200)}` };
-    }
-    const data = await res.json();
-    const findings = (data as { findings?: number; opportunities?: number }).findings ?? (data as { opportunities?: number }).opportunities ?? 0;
-    return findings > 0
-      ? { text: `🔎 Inbox scan complete — found ${findings} new opportunit${findings === 1 ? 'y' : 'ies'}. Call get_scanner_results to see them.` }
-      : { text: `✓ Inbox scan complete — no new opportunities since last scan.` };
-  } catch (err) {
-    return { text: `Scan request failed: ${err instanceof Error ? err.message : 'unknown'}` };
-  }
-}
-
 async function listSupportTickets(
   supabase: ReturnType<typeof getAdmin>,
   userId: string,
@@ -4918,9 +4893,12 @@ async function mergeSubscriptions(supabase: ReturnType<typeof getAdmin>, userId:
 }
 
 async function pauseAlertsUntil(supabase: ReturnType<typeof getAdmin>, userId: string, untilDate: string): Promise<ToolResult> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(untilDate)) return { text: 'Pass YYYY-MM-DD format (e.g. 2026-05-15).' };
-  await supabase.from('telegram_alert_preferences').upsert({ user_id: userId, alerts_paused_until: untilDate, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
-  return { text: `✓ Pocket Agent alerts paused until ${untilDate}. Watchdog and dispute follow-ups still fire — only proactive alerts (price rises and contract renewals) are silenced.` };
+  if (!validPauseDate(untilDate)) return { text: 'Choose a date in the next 30 days using YYYY-MM-DD.' };
+  const { error } = await supabase.from('telegram_alert_preferences').upsert({
+    user_id: userId, alerts_paused_until: untilDate, updated_at: new Date().toISOString(),
+  }, { onConflict: 'user_id' });
+  if (error) return { text: 'Could not save your pause. Please try again.' };
+  return { text: 'Proactive chat reminders are muted until ' + untilDate + ' at 00:00 UTC.' };
 }
 
 // ============================================================

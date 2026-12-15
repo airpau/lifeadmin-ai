@@ -37,13 +37,15 @@ export async function GET() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('whatsapp_sessions')
     .select('marketing_opt_in_at')
     .eq('user_id', user.id)
     .eq('is_active', true)
+    .is('opted_out_at', null)
     .maybeSingle();
 
+  if (error) return NextResponse.json({ error: 'Could not check your WhatsApp session.' }, { status: 503 });
   if (!data) {
     return NextResponse.json({ optedIn: false, hasSession: false });
   }
@@ -64,6 +66,7 @@ export async function POST() {
     .update({ marketing_opt_in_at: new Date().toISOString() })
     .eq('user_id', user.id)
     .eq('is_active', true)
+    .is('opted_out_at', null)
     .select('marketing_opt_in_at')
     .maybeSingle();
 
@@ -82,12 +85,15 @@ export async function DELETE() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const { error } = await supabase
+  const { error, data } = await supabase
     .from('whatsapp_sessions')
     .update({ marketing_opt_in_at: null })
     .eq('user_id', user.id)
-    .eq('is_active', true);
+    .eq('is_active', true)
+    .is('opted_out_at', null)
+    .select('id').maybeSingle();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ error: 'No active WhatsApp session.' }, { status: 409 });
   return NextResponse.json({ optedIn: false });
 }

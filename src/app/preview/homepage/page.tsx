@@ -900,21 +900,17 @@ export default function HomepageV3PreviewPage() {
         <div className="wrap">
           <div className="feature-grid">
             <Reveal className="feature-copy">
-              <h2 className="feature-title">Never miss money you are owed</h2>
+              <h2 className="feature-title">See what’s due next</h2>
               <p className="feature-tagline">
-                Your Pocket Agent chases replies and deadlines for you, on
-                WhatsApp and Telegram.
+                Pocket Agent brings your tracked bills and inbox findings together.
               </p>
               <p>
-                It tells you when a dispute is ready to send, when the company
-                replies, and when the 8-week ombudsman clock hits. Tap to
-                approve. That is the whole job: no chasing, no hold music, and
-                nothing sent without you saying so.
+                Check the next week or month at a glance. Open a bill to check the amount and date, or save a reminder to your calendar.
               </p>
               <ul className="feature-bullets">
-                <li>Drafts ready in 30 seconds, approved with one tap</li>
-                <li>Watches your inbox for the provider&rsquo;s response</li>
-                <li>Flags the 8-week ombudsman point and drafts the escalation for you to approve</li>
+                <li>See the next payment for each confirmed bill</li>
+                <li>Review suggestions from your latest email scan</li>
+                <li>Find out which inbox needs reconnecting</li>
                 <li>
                   <strong>WhatsApp Pocket Agent</strong>{' '}
                   <span className="tier-chip tier-chip--pro">Pro</span> — £9.99/month.
@@ -931,9 +927,8 @@ export default function HomepageV3PreviewPage() {
               <div className="no-app-block">
                 <h3 className="no-app-block__title">No new app to download</h3>
                 <p>
-                  Pocket Agent lives in WhatsApp and Telegram, the apps already
-                  on your phone. Nothing to install, nothing to learn. Alerts
-                  arrive where you already look.
+                  Your briefing works in your browser. You can also ask about your bills by chat.
+                  Scheduled reminders are paused, so use the calendar download for important dates.
                 </p>
                 <p>
                   Want a native app as well?{' '}
@@ -974,7 +969,7 @@ export default function HomepageV3PreviewPage() {
               </p>
               <p className="freshness-chip">
                 <span className="freshness-chip__dot" aria-hidden="true" />
-                Every citation verified today against legislation.gov.uk, GOV.UK and Find Case Law.{' '}
+                Review official sources alongside your draft.{' '}
                 <a className="freshness-chip__link" href="#compliance">
                   See how &rarr;
                 </a>
@@ -982,7 +977,7 @@ export default function HomepageV3PreviewPage() {
               <ul className="feature-bullets">
                 <li>Consumer Rights Act 2015, Ofcom, Ofgem, UK261, DVSA, HMRC</li>
                 <li>Energy, broadband, parking, flight delays, council tax</li>
-                <li>Pre-send freshness gate blocks any letter citing stale law</li>
+                <li>Check the references before you send</li>
                 <li>3 free letters / month. Unlimited on Essential and Pro.</li>
               </ul>
               <div className="feature-cta-row">
@@ -1001,7 +996,7 @@ export default function HomepageV3PreviewPage() {
         </div>
       </section>
 
-      {/* ----- 02 · Compliance pipeline (trust strip between Disputes
+      {/* ----- 02 · Reference sources (trust strip between Disputes
               and Subscriptions) ----- */}
       <section
         className="compliance-pipeline section-light"
@@ -1010,14 +1005,12 @@ export default function HomepageV3PreviewPage() {
       >
         <div className="wrap">
           <Reveal className="section-head section-head--center">
-            <span className="eyebrow">Compliance pipeline</span>
+            <span className="eyebrow">Reference sources</span>
             <h2 className="compliance-pipeline__title">
-              Every citation verified today.
+              Where your references come from.
             </h2>
             <p className="compliance-pipeline__lead">
-              A daily cron checks every UK statute and regulator citation in our
-              library against the canonical source, recovers dead URLs, and flags
-              anything stale &mdash; before a letter ever leaves your inbox.
+              Paybacker uses published legislation, regulator guidance and court decisions to help you check a draft.
             </p>
           </Reveal>
 
@@ -1048,10 +1041,7 @@ export default function HomepageV3PreviewPage() {
           </Reveal>
 
           <Reveal className="compliance-pipeline__callout">
-            <strong>Pre-send freshness gate:</strong> if any citation in your draft has
-            gone stale or its source URL has died, Paybacker blocks the send and
-            surfaces a fresh alternative &mdash; so no letter ever cites
-            yesterday&rsquo;s law.
+            <strong>Before sending</strong>, open the linked sources and check that the wording, dates and details match your case.
           </Reveal>
         </div>
       </section>
@@ -1072,12 +1062,13 @@ export default function HomepageV3PreviewPage() {
                 Find subscriptions in your inbox or add them yourself.
                 Review renewal dates and look for duplicate services.
                 When you&apos;re ready to walk away, we draft the letter, address
-                it to the right team, and track their reply in Disputes for you.
+                it to the right team, and help you record their reply in Disputes.
               </p>
               <ul className="feature-bullets">
                 <li>One-tap cancellation — letter drafted with UK consumer law, pre-addressed to the provider&apos;s cancellation team</li>
-                <li>Auto-reply tracking — Watchdog picks up the provider&apos;s response from your inbox and progresses the dispute without you chasing</li>
-                <li>Renewal reminders 30, 14 and 7 days before charge</li>
+                <li>Scan receipts and renewal notices in Gmail, Outlook or a supported IMAP inbox</li>
+                <li>Add clear recurring charges to your tracker and review uncertain matches</li>
+                <li>Download calendar reminders for upcoming bills</li>
                 <li>Contract end-date tracking for broadband, energy &amp; mobile</li>
               </ul>
               <div className="feature-cta-row">
@@ -1227,22 +1218,22 @@ export default function HomepageV3PreviewPage() {
 
             <Reveal className="how-step" delay={160}>
               <div className="num">03</div>
-              <h3>We keep the case moving: provider first, then the ombudsman.</h3>
-              <p>Watchdog reads the provider&rsquo;s reply, drafts the escalation at the 8-week point if you have been ignored, and keeps a record of every step. You keep 100% of anything that comes back.</p>
+              <h3>Keep a record of your complaint.</h3>
+              <p>Save the response with your dispute. If the answer is unsatisfactory, review your options and prepare the next letter.</p>
               <div style={{ marginTop: 'auto' }}>
                 <div className="deal-row">
                   <div>
                     <div className="cat">Step 1</div>
                     <div className="name">Provider escalation</div>
                   </div>
-                  <div className="save">Auto</div>
+                  <div className="save">Review</div>
                 </div>
                 <div className="deal-row">
                   <div>
                     <div className="cat">Step 2</div>
-                    <div className="name">Ombudsman at 8 weeks</div>
+                    <div className="name">Escalation options</div>
                   </div>
-                  <div className="save">Auto</div>
+                  <div className="save">Review</div>
                 </div>
                 <div className="deal-row">
                   <div>
@@ -1328,7 +1319,7 @@ export default function HomepageV3PreviewPage() {
               <div className="founding" style={{ visibility: 'hidden' }}>—</div>
               <ul>
                 <li>3 AI dispute letters / month</li>
-                <li>1 email inbox · Watchdog reply monitoring</li>
+                <li>1 inbox · one scan every 30 days</li>
                 <li>Unlimited subscription tracker</li>
                 <li>Telegram Pocket Agent + AI chatbot — free on every plan</li>
               </ul>
@@ -1346,9 +1337,9 @@ export default function HomepageV3PreviewPage() {
               <div className="founding">or £44.99 a year · saves £14.89 · about 25% off</div>
               <ul>
                 <li>Unlimited AI dispute letters</li>
-                <li>3 email inboxes · Watchdog reply monitoring</li>
-                <li>AI cancellation emails + renewal reminders</li>
-                <li>Price-increase alerts by email</li>
+                <li>3 inboxes · four scans per month</li>
+                <li>AI cancellation drafts</li>
+                <li>Review price changes from your inbox</li>
                 <li>Telegram Pocket Agent included</li>
               </ul>
               <Link className="btn btn-mint cta" href="/auth/signup" style={{ justifyContent: 'center' }}>
@@ -1363,13 +1354,13 @@ export default function HomepageV3PreviewPage() {
               <ul>
                 <li>Everything in Essential</li>
                 <li>Unlimited email connections</li>
-                <li><strong>WhatsApp Pocket Agent</strong> (Pro-only), your AI money agent on chat 24/7:
+                <li><strong>WhatsApp Pocket Agent</strong> (Pro only)
                   <ul style={{ marginTop: 6 }}>
-                    <li>Better-deal alerts when a cheaper tariff is found</li>
-                    <li>Instant price-increase alerts</li>
-                    <li>Read &amp; reply to merchant correspondence on the move</li>
-                    <li>Bill-due reminders + FCA 8-week clock alerts on open disputes</li>
-                    <li>Dispute Agent next-step prompts (approve / override / snooze)</li>
+                    <li>Compare available offers</li>
+                    <li>Check your latest scan findings</li>
+                    <li>Review your open disputes</li>
+                    <li>See upcoming renewals</li>
+                    <li>Ask what to do next on a dispute</li>
                     <li>Quick search across UK consumer-rights references</li>
                   </ul>
                 </li>

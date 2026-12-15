@@ -1,7 +1,9 @@
+import { REMINDER_BILL_FILTER } from '@/lib/notifications/bill-filter';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { buildRenewalEmail } from '@/lib/email/renewal-reminders';
 import { canSendEmail, markEmailSent } from '@/lib/email-rate-limit';
+import { getEffectiveTier } from '@/lib/plan-limits';
 import { sendNotification } from '@/lib/notifications/dispatch';
 import { isPayrollLike } from '@/lib/subscriptions/payroll-filter';
 import { buildRenewalDigest, formatRenewalAmount } from '@/lib/subscriptions/renewal-digest';
@@ -69,7 +71,7 @@ const LEGACY_DEDUP_TASK_TYPE = 'renewal_reminder';
  */
 export async function GET(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!process.env.CRON_SECRET || authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -95,16 +97,15 @@ export async function GET(request: NextRequest) {
     const { data: renewingSubs } = await supabase
       .from('subscriptions')
       .select('user_id, provider_name, amount, category, next_billing_date, billing_cycle, contract_type, provider_type')
-      .is('dismissed_at', null)
       .eq('status', 'active')
+      .or(REMINDER_BILL_FILTER)
       .not('next_billing_date', 'is', null)
       .gte('next_billing_date', dateStr)
       .lt('next_billing_date', nextDay.toISOString().split('T')[0]);
 
     if (!renewingSubs || renewingSubs.length === 0) continue;
 
-    // Drop payroll / salary / wages rows that the bank-scan importer
-    // mis-detected as subscriptions — they are not cancellable renewals.
+    // Payroll entries in historical imports are not renewals.
     const cancellableSubs = (renewingSubs as RenewingSub[]).filter((s) => !isPayrollLike(s));
 
     for (const sub of cancellableSubs) {
@@ -122,12 +123,13 @@ export async function GET(request: NextRequest) {
     // Drop any window we already sent today (per-window dedup preserved
     // exactly — the keys are unchanged, we just check them in bulk).
     const keys = Array.from(new Set(pending.map((p) => p.reminderKey)));
-    const { data: alreadySent } = await supabase
+    const { data: alreadySent, error: dedupReadError } = await supabase
       .from('tasks')
       .select('description')
       .eq('user_id', userId)
       .in('type', [DEDUP_TASK_TYPE, LEGACY_DEDUP_TASK_TYPE])
       .in('description', keys);
+    if (dedupReadError) continue;
     const sentKeys = new Set((alreadySent ?? []).map((t) => t.description as string));
 
     const due = pending.filter((p) => !sentKeys.has(p.reminderKey));
@@ -138,22 +140,16 @@ export async function GET(request: NextRequest) {
     // on the subscriptions page, they don't get the email itself).
     const { data: user } = await supabase
       .from('profiles')
-      .select('email, full_name, first_name, subscription_tier, subscription_status, trial_ends_at, trial_converted_at, trial_expired_at')
+      .select('email, full_name, first_name, subscription_status')
       .eq('id', userId)
       .single();
 
     if (!user?.email) continue;
 
-    // Tier gate. Mirrors getEffectiveTier in plan-limits.ts so a user
-    // on Free with no active onboarding trial gets skipped. Trusts
-    // subscription_tier directly per the "demotion is webhook-driven"
-    // rule (CLAUDE.md).
-    const trialActive = !!user.trial_ends_at
-      && new Date(user.trial_ends_at) > new Date()
-      && !user.trial_converted_at
-      && !user.trial_expired_at;
-    const effectiveTier = trialActive ? 'pro' : (user.subscription_tier || 'free');
-    if (effectiveTier === 'free') continue;
+    // Include active onboarding trials and Household seats. A stale
+    // subscription status cannot keep a cancelled plan receiving emails.
+    const effectiveTier = await getEffectiveTier(userId);
+    if (effectiveTier === 'free' || ['canceled', 'cancelled', 'expired', 'incomplete_expired'].includes(user.subscription_status)) continue;
 
     // Global daily email rate limit. A hit cap must suppress the EMAIL only —
     // returning early here muted Telegram, WhatsApp and push as well, which
@@ -229,6 +225,7 @@ export async function GET(request: NextRequest) {
         .select('whatsapp_phone')
         .eq('user_id', userId)
         .eq('is_active', true)
+        .is('opted_out_at', null)
         .maybeSingle();
       if (waSession?.whatsapp_phone) {
         await supabase.from('whatsapp_message_log').insert({

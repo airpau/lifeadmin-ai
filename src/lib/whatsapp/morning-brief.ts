@@ -1,3 +1,4 @@
+import { REMINDER_BILL_FILTER } from '@/lib/notifications/bill-filter';
 import type { SupabaseClient } from '@supabase/supabase-js';
 /**
  * WhatsApp morning-brief helper.
@@ -51,12 +52,12 @@ export const WHATSAPP_DAILY_TIPS: readonly string[] = [
   'Faulty goods? You get a full refund within 30 days under the Consumer Rights Act 2015.',
   'Compare your home and car insurance 3 weeks before renewal — that is when quotes are cheapest.',
   'Gym won\'t let you cancel? A rolling contract can be ended with reasonable notice.',
-  'Check old bank accounts for forgotten standing orders and subscriptions you never use.',
+  'Search your inbox for renewal notices and check the dates against your tracked bills.',
   'Parking ticket on private land? It is an invoice, not a fine — you can appeal it.',
   'Energy supplier estimating your bills? Submit a meter reading to pay only what you use.',
   'Overpaid tax through PAYE? You can reclaim up to 4 years back from HMRC.',
   'Bank charged you an unfair fee? Ask for it back — goodwill refunds are common if you ask politely.',
-  'Switch current accounts for cash bonuses — banks regularly pay £100–£200 to switch.',
+  'Review expiring trials and save a calendar reminder before they renew.',
   'Round up your spending into savings automatically — small amounts compound fast.',
   'Mis-sold something? You can complain to the Financial Ombudsman free if the firm says no.',
   'Check if you are due a water bill discount — meters often save single-person households money.',
@@ -229,7 +230,7 @@ export async function dispatchWhatsAppMorningBrief(
       .replace(/\r\n/g, '\n')
       .replace(/\n+/g, ' · ')
       // Strip control chars except \n and \t — we then handle \t below.
-      .replace(/[ --]/g, '')
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
       .replace(/\t/g, ' ') // tabs → single space
       .replace(/ {4,}/g, '   ') // collapse 4+ spaces to 3
       .replace(/\n{4,}/g, '\n\n\n') // collapse 4+ newlines to 3
@@ -459,12 +460,14 @@ export async function sendMorningBriefToUser(
           .from('subscriptions')
           .select('amount, billing_cycle')
           .eq('user_id', userId)
-          .eq('status', 'active'),
+          .eq('status', 'active')
+          .or(REMINDER_BILL_FILTER),
         supabase
           .from('subscriptions')
           .select('provider_name, amount, next_billing_date')
           .eq('user_id', userId)
           .eq('status', 'active')
+          .or(REMINDER_BILL_FILTER)
           .not('next_billing_date', 'is', null)
           .gte('next_billing_date', todayIso)
           .lte('next_billing_date', horizonIso)

@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { isProPocketAgentEligible } from '@/lib/telegram/eligibility';
-import { sendNotification } from '@/lib/notifications/dispatch';
+import { canSendPocketAlert, sendNotification } from '@/lib/notifications/dispatch';
 import { loadUsersWithActiveWhatsApp } from '@/lib/telegram/whatsapp-dedup';
 
 export const runtime = 'nodejs';
@@ -161,6 +161,7 @@ export async function GET(request: NextRequest) {
 
       message += `\n\n_Keep disputing, cancelling, and saving — you're doing brilliantly 💪_`;
 
+      if (!await canSendPocketAlert(supabase, userId, 'savings_milestone', 'telegram', chatId)) continue;
       const ok = await sendTelegramMessage(token, Number(chatId), message);
       if (ok) {
         sent++;

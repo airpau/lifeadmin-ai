@@ -14,6 +14,7 @@ export async function GET() {
       .from('email_connections')
       .select('id, email_address, provider_type, auth_method, status, last_scanned_at, created_at')
       .eq('user_id', user.id)
+      .is('archived_at', null)
       .in('status', ['active', 'needs_reauth', 'expired'])
       .order('created_at', { ascending: false });
 
@@ -44,17 +45,20 @@ export async function DELETE(req: NextRequest) {
     }
 
     // Soft-delete: set status to disconnected (preserves audit trail)
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('email_connections')
       .update({ status: 'disconnected' })
       .eq('id', connectionId)
-      .eq('user_id', user.id);
+      .eq('user_id', user.id)
+      .is('archived_at', null)
+      .select('id').maybeSingle();
 
     if (error) {
       console.error('[email/connections] Delete error:', error);
       return NextResponse.json({ error: 'Failed to disconnect' }, { status: 500 });
     }
 
+    if (!data) return NextResponse.json({ error: 'Inbox not found' }, { status: 404 });
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error('[email/connections] Error:', errorMessage(err));

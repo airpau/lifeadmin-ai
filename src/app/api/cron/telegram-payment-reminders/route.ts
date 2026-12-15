@@ -11,6 +11,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { REMINDER_BILL_FILTER } from '@/lib/notifications/bill-filter';
+import { canSendPocketAlert } from '@/lib/notifications/dispatch';
 import { isProPocketAgentEligible } from '@/lib/telegram/eligibility';
 import { loadUsersWithActiveWhatsApp } from '@/lib/telegram/whatsapp-dedup';
 
@@ -148,10 +150,13 @@ export async function GET(request: NextRequest) {
   // -------------------------------------------------------
   // Check alert preferences — skip users who disabled payment reminders
   // -------------------------------------------------------
-  const { data: allPrefs } = await supabase
+  // Some deployments have the older payment_reminders flag alongside
+  // renewal_reminders. Read it when present without requiring that column.
+  const { data: allPrefs, error: prefError } = await supabase
     .from('telegram_alert_preferences')
-    .select('user_id, payment_reminders')
+    .select('*')
     .in('user_id', proSessions.map((s) => s.user_id));
+  if (prefError) return NextResponse.json({ error: 'Could not check payment preferences' }, { status: 503 });
 
   const prefMap = new Map((allPrefs ?? []).map((p) => [p.user_id, p]));
   const eligibleSessions = proSessions.filter((s) => {
@@ -179,6 +184,7 @@ export async function GET(request: NextRequest) {
         .select('provider_name, amount, next_billing_date, category')
         .eq('user_id', userId)
         .eq('status', 'active')
+        .or(REMINDER_BILL_FILTER)
         .not('next_billing_date', 'is', null)
         .gte('next_billing_date', todayStr)
         .lte('next_billing_date', endStr)
@@ -190,6 +196,10 @@ export async function GET(request: NextRequest) {
       }
 
       const message = buildPaymentMessage(payments);
+      if (!await canSendPocketAlert(supabase, userId, 'renewal_reminder', 'telegram', chatId)) {
+        skipped++;
+        continue;
+      }
       const ok = await sendTelegramMessage(token, Number(chatId), message);
 
       if (ok) {

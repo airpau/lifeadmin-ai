@@ -103,7 +103,8 @@ export async function GET(request: NextRequest) {
         .eq('user_id', user.id)
         .is('dismissed_at', null)
         .is('archived_at', null)
-        .or('detection_status.is.null,detection_status.neq.dismissed_by_system')
+        .or('detection_status.is.null,detection_status.not.in.(needs_review,dismissed_by_system)')
+        .or('needs_review.is.null,needs_review.eq.false')
         .eq('status', 'active');
 
       let dealAlerts: ReturnType<typeof findDealOpportunities> = [];

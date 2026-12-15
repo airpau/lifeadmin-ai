@@ -10,6 +10,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { REMINDER_BILL_FILTER } from '@/lib/notifications/bill-filter';
+import { canSendPocketAlert } from '@/lib/notifications/dispatch';
 import { isProPocketAgentEligible } from '@/lib/telegram/eligibility';
 import { loadUsersWithActiveWhatsApp } from '@/lib/telegram/whatsapp-dedup';
 
@@ -156,6 +158,7 @@ export async function GET(request: NextRequest) {
         .select('id, provider_name, contract_end_date, amount, billing_cycle, category')
         .eq('user_id', userId)
         .eq('status', 'active')
+        .or(REMINDER_BILL_FILTER)
         .not('contract_end_date', 'is', null)
         .gte('contract_end_date', todayStr)
         .lte('contract_end_date', in30DaysStr)
@@ -210,7 +213,8 @@ export async function GET(request: NextRequest) {
           `Current cost: ${fmt(monthly)}/month (${fmt(monthly * 12)}/year)\n` +
           `Ends: ${fmtDate(contract.contract_end_date)}\n`;
 
-        if (matchingDeals.length > 0) {
+        // A contract reminder does not opt someone into recommendations.
+        if (matchingDeals.length > 0 && await canSendPocketAlert(supabase, userId, 'deal_alert', 'telegram', chatId)) {
           const cheapest = matchingDeals[0];
           const annualSaving = (monthly - cheapest.monthly_price) * 12;
           message += `\n💡 *Best alternative found:*\n`;
@@ -218,8 +222,9 @@ export async function GET(request: NextRequest) {
           message += `Potential saving: *${fmt(annualSaving)}/year*\n`;
         }
 
-        message += `\n_Ask me to "draft a switch letter for ${contract.provider_name}" or show all deals_`;
+        message += `\n_Ask me to "draft a switch letter for ${contract.provider_name}"_`;
 
+        if (!await canSendPocketAlert(supabase, userId, 'contract_expiry', 'telegram', chatId)) break;
         const ok = await sendTelegramMessage(token, Number(chatId), message);
         if (ok) {
           sent++;

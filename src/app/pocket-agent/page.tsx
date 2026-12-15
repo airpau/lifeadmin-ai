@@ -13,11 +13,11 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
   title: 'Pocket Agent — Paybacker on WhatsApp and Telegram',
   description:
-    'Run Paybacker from your phone. Track subscriptions, get price-rise alerts, and move a dispute forward by chat on WhatsApp or Telegram.',
+    'Run Paybacker from your phone. Track subscriptions, check renewal dates, and move a dispute forward by chat on WhatsApp or Telegram.',
   alternates: { canonical: 'https://paybacker.co.uk/pocket-agent' },
   openGraph: {
     title: 'Pocket Agent — Paybacker on WhatsApp and Telegram',
-    description: 'Track subscriptions, get price-rise alerts and move a dispute forward by chat.',
+    description: 'Track subscriptions, check renewal dates and move a dispute forward by chat.',
     url: 'https://paybacker.co.uk/pocket-agent',
     siteName: 'Paybacker',
     type: 'website',
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary',
     title: 'Pocket Agent — Paybacker on WhatsApp and Telegram',
-    description: 'Track subscriptions, get price-rise alerts and move a dispute forward by chat.',
+    description: 'Track subscriptions, check renewal dates and move a dispute forward by chat.',
   },
 };
 
@@ -38,12 +38,13 @@ export default function PocketAgentPage() {
           Paybacker Pocket Agent
         </p>
         <h1 className="text-3xl md:text-5xl font-bold text-slate-900 leading-tight mb-4">
-          Your Paybacker, on WhatsApp or Telegram.
+          What’s due next?
         </h1>
-        <p className="text-base md:text-lg text-slate-600 max-w-2xl mb-8">
-          Ask anything about your money — &ldquo;show my subs&rdquo;, &ldquo;write a complaint letter to EE&rdquo;,
-          &ldquo;is anything renewing this week?&rdquo; — and get back a real answer
-          based on your subscriptions and disputes, plus a Paybacker action you can take in one tap.
+        <p className="text-base md:text-lg text-slate-600 max-w-2xl mb-6">
+          Pocket Agent puts your next 7 or 30 days of bills in one place. Review email findings, check which inbox needs attention and save a reminder to your calendar.
+        </p>
+        <p className="text-sm text-slate-600 max-w-2xl mb-6">
+          Use the briefing in your dashboard or ask about your tracked bills by chat. Scheduled reminders and digests are paused.
         </p>
         <div className="flex flex-col sm:flex-row gap-3">
           <Link
@@ -53,10 +54,10 @@ export default function PocketAgentPage() {
             Get started — it&apos;s free
           </Link>
           <Link
-            href="/dashboard/settings/whatsapp"
+            href="/dashboard/pocket-agent"
             className="inline-flex items-center justify-center px-5 py-3 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50"
           >
-            Already a member? Connect now
+            Open my briefing
           </Link>
         </div>
       </section>
@@ -66,7 +67,7 @@ export default function PocketAgentPage() {
         <h2 className="text-2xl font-bold text-slate-900 mb-4">Pick your channel</h2>
         <p className="text-sm text-slate-600 mb-6">
           You can have one Pocket Agent channel active at a time — Telegram <em>or</em> WhatsApp.
-          Connecting one disconnects the other automatically. Email and push notifications run alongside whichever channel you pick.
+          Connecting one disconnects the other. Your dashboard briefing works without a messaging app.
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="border border-slate-200 rounded-2xl p-6 bg-white">
@@ -123,7 +124,7 @@ export default function PocketAgentPage() {
               title: 'Make sure you\'re on Pro',
               body: (
                 <>
-                  WhatsApp Pocket Agent is included with Paybacker Pro because every WhatsApp template costs us money on Meta&apos;s side. On Free or Essential? Use the Telegram Pocket Agent instead — same intelligence, no per-message cost on either side.{' '}
+                  WhatsApp is included with Pro. You can use Telegram on any plan.{' '}
                   <Link href="/pricing" className="text-emerald-600 underline">See pricing →</Link>
                 </>
               ),
@@ -133,7 +134,7 @@ export default function PocketAgentPage() {
               title: 'Generate a link code',
               body: (
                 <>
-                  In your dashboard, go to <strong>Profile → Pocket Agent → WhatsApp → Set up</strong>, or open{' '}
+                  In your dashboard, go to <strong>Pocket Agent → WhatsApp</strong>, or open{' '}
                   <Link href="/dashboard/settings/whatsapp" className="text-emerald-600 underline">/dashboard/settings/whatsapp</Link>{' '}
                   directly. Tap <em>Generate link code</em> — you&apos;ll get a 6-character code valid for 10 minutes.
                 </>
@@ -153,7 +154,7 @@ export default function PocketAgentPage() {
               title: 'You\'re in',
               body: (
                 <>
-                  Within 5 seconds the dashboard flips to <em>Connected</em> and your agent replies on WhatsApp. Reply <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">STOP</code> any time to opt out. We&apos;ll also save your verified number to your profile if it wasn&apos;t there already.
+                  Check your dashboard for the <em>Connected</em> label. Reply <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">STOP</code> any time to opt out. We&apos;ll also save your verified number to your profile if it wasn&apos;t there already.
                 </>
               ),
             },
@@ -182,7 +183,7 @@ export default function PocketAgentPage() {
             '"Show my subscriptions and what I spend on each"',
             '"Write a complaint letter to EE about the price hike"',
             '"What\'s renewing this week?"',
-            '"Send me a morning summary at 9am every day"',
+            '"What did my last inbox scan find?"',
             '"How much have I saved with Paybacker?"',
             '"Reply to OneStream that I\'m available any day except Friday"',
             '"Show me my open disputes"',
@@ -201,8 +202,8 @@ export default function PocketAgentPage() {
         <ul className="space-y-2 text-sm text-slate-600 leading-relaxed">
           <li>• Reply <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">STOP</code> any time to opt out — instant, irreversible until you re-link.</li>
           <li>• Tweak which alerts go where in <Link href="/dashboard/settings/notifications" className="text-emerald-600 underline">Notification preferences</Link> — quiet hours apply to all phone-buzz channels.</li>
-          <li>• Set custom schedules: &ldquo;send the morning summary at 9am&rdquo;, &ldquo;remind me 60 days before contracts end&rdquo;.</li>
-          <li>• Switching channels (Telegram → WhatsApp or back) takes one tap from the Pocket Agent card on your profile.</li>
+          <li>• Save a renewal to your calendar from <Link className="text-emerald-800 underline" href="/dashboard/pocket-agent">your briefing</Link>.</li>
+          <li>• Switch between Telegram and WhatsApp in <Link className="text-emerald-800 underline" href="/dashboard/pocket-agent#channels">channel settings</Link>.</li>
           <li>• Only ask for details you are comfortable seeing in your chosen messaging app.</li>
         </ul>
       </section>

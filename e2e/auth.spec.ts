@@ -135,4 +135,5 @@ test('onboarding resumes from a connected inbox and recovers from a failed read'
   failure = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { name: 'Your inbox is connected' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open the email scanner' })).toHaveAttribute('href', '/dashboard#email-scanner');
 });

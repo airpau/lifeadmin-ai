@@ -1,3 +1,4 @@
+import { REMINDER_BILL_FILTER } from '@/lib/notifications/bill-filter';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { canUseWhatsApp } from '@/lib/plan-limits';
@@ -77,6 +78,7 @@ export async function GET(req: NextRequest) {
         .select('id, provider_name, amount, billing_cycle, contract_end_date')
         .eq('user_id', userId)
         .eq('status', 'active')
+        .or(REMINDER_BILL_FILTER)
         .not('contract_end_date', 'is', null)
         .gte('contract_end_date', todayStr)
         .lte('contract_end_date', in3DaysStr)
@@ -108,15 +110,15 @@ export async function GET(req: NextRequest) {
           telegram: {
             text:
               `⏰ *Trial ending in ${daysLeft} days*\n\n` +
-              `*${trial.provider_name}* will auto-charge £${Number(trial.amount).toFixed(2)} on ${new Date(trial.contract_end_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.\n\n` +
-              `Reply *CANCEL* to draft a cancellation email citing the 14-day cooling-off rule.`,
+              `*${trial.provider_name}* is due to renew at £${Number(trial.amount).toFixed(2)} on ${new Date(trial.contract_end_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}.\n\n` +
+              `Reply *CANCEL* to draft a cancellation request.`,
           },
           whatsapp: {
             templateName: 'paybacker_alert_trial_ending',
             templateParameters: [
               trial.provider_name,
               String(daysLeft),
-              `£${Number(trial.amount).toFixed(2)}`,
+              Number(trial.amount).toFixed(2),
             ],
           },
           push: {

@@ -55,8 +55,12 @@
  *     break the lawful basis the two categories rest on.
  */
 
+import { REMINDER_BILL_FILTER } from '@/lib/notifications/bill-filter';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { canSendPocketAlert } from '@/lib/notifications/dispatch';
+import { providerAccepted } from '@/lib/notifications/alert-access';
+import type { NotificationEventType } from '@/lib/notifications/events';
 import { sendWhatsAppTemplate } from '@/lib/whatsapp';
 import { enqueueDigestItem } from '@/lib/whatsapp/alert-queue';
 import { isSingleDailyDigestEnabled } from '@/lib/whatsapp/daily-digest';
@@ -79,6 +83,7 @@ interface WhatsAppSession {
 async function getActiveSession(
   sb: SupabaseClient,
   userId: string,
+  event: NotificationEventType,
 ): Promise<WhatsAppSession | null> {
   const { data } = await sb
     .from('whatsapp_sessions')
@@ -87,7 +92,8 @@ async function getActiveSession(
     .eq('is_active', true)
     .is('opted_out_at', null)
     .maybeSingle();
-  return data as WhatsAppSession | null;
+  if (!data || !await canSendPocketAlert(sb, userId, event, 'whatsapp', data.whatsapp_phone)) return null;
+  return data;
 }
 
 async function alreadyLogged(
@@ -139,7 +145,7 @@ async function runOutcomeCheck(sb: SupabaseClient, today: string): Promise<numbe
   }>) {
     const refKey = `outcome_check_${d.id}_${today}`;
     if (await alreadyLogged(sb, refKey)) continue;
-    const session = await getActiveSession(sb, d.user_id);
+    const session = await getActiveSession(sb, d.user_id, 'outcome_check');
     if (!session) continue;
     try {
       // → evening digest. Body: "Your {{1}} {{2}} hit 7 days. Have they
@@ -213,6 +219,7 @@ async function runTrialEnding(sb: SupabaseClient, today: string): Promise<number
       'id, user_id, provider_name, amount, billing_cycle, next_billing_date, notes',
     )
     .eq('status', 'active')
+    .or(REMINDER_BILL_FILTER)
     .not('next_billing_date', 'is', null)
     .lte('next_billing_date', horizonIso)
     .gte('next_billing_date', today)
@@ -234,7 +241,7 @@ async function runTrialEnding(sb: SupabaseClient, today: string): Promise<number
     // notification_type distinguishes renewal sends from trial sends.
     const refKey = `trial_ending_${s.id}_${today}`;
     if (await alreadyLogged(sb, refKey)) continue;
-    const session = await getActiveSession(sb, s.user_id);
+    const session = await getActiveSession(sb, s.user_id, isTrialSubscription(s) ? 'trial_ending' : 'renewal_reminder');
     if (!session) continue;
     const daysLeft = Math.max(
       0,
@@ -278,7 +285,7 @@ async function runTrialEnding(sb: SupabaseClient, today: string): Promise<number
       // GENUINE TRIAL — IMMEDIATE by design, a trial about to auto-charge
       // is time-critical. Still capped/window-routed by the send facade;
       // textFallback lets it go out free when the user is in-window.
-      await sendWhatsAppTemplate(
+      const result = await sendWhatsAppTemplate(
         {
           to: session.whatsapp_phone,
           templateName: 'paybacker_alert_trial_ending',
@@ -303,6 +310,7 @@ async function runTrialEnding(sb: SupabaseClient, today: string): Promise<number
             `Reply CANCEL to draft a cancellation email before then.`,
         },
       );
+      if (!providerAccepted(result.providerMessageId)) continue;
       await logSend(sb, s.user_id, 'trial_ending', refKey);
       sent += 1;
     } catch (e) {
@@ -356,13 +364,15 @@ async function runBetterDealFound(sb: SupabaseClient, today: string): Promise<nu
       .select('user_id, amount')
       .ilike('category', `%${category}%`)
       .eq('status', 'active')
+      .or(REMINDER_BILL_FILTER)
+      .eq('billing_cycle', 'monthly')
       .gt('amount', threshold)
       .limit(50);
     if (!paying || paying.length === 0) continue;
     for (const sub of paying as Array<{ user_id: string; amount: number | string }>) {
       const refKey = `better_deal_${sub.user_id}_${category}_${today}`;
       if (await alreadyLogged(sb, refKey)) continue;
-      const session = await getActiveSession(sb, sub.user_id);
+      const session = await getActiveSession(sb, sub.user_id, 'targeted_deal');
       if (!session) continue;
       const savingMonthly = Number(sub.amount) - best.price_monthly;
       const savingYearly = Math.round(savingMonthly * 12);
@@ -386,7 +396,7 @@ async function runBetterDealFound(sb: SupabaseClient, today: string): Promise<nu
           },
           { userId: sub.user_id, eventType: 'targeted_deal', dedupKey: refKey },
         );
-        if (res.providerMessageId.startsWith('blocked:')) continue;
+        if (!providerAccepted(res.providerMessageId)) continue;
         await logSend(sb, sub.user_id, 'better_deal_found', refKey);
         sent += 1;
       } catch (e) {
@@ -432,7 +442,7 @@ async function runWeeklyRecovery(sb: SupabaseClient, today: string): Promise<num
     if (weekAmount <= 0) continue;
     const refKey = `recovery_weekly_${userId}_${today}`;
     if (await alreadyLogged(sb, refKey)) continue;
-    const session = await getActiveSession(sb, userId);
+    const session = await getActiveSession(sb, userId, 'recovery_weekly');
     if (!session) continue;
     const lifetime = lifetimeByUser.get(userId) ?? 0;
     try {
@@ -461,7 +471,7 @@ async function runWeeklyRecovery(sb: SupabaseClient, today: string): Promise<num
 
 export async function GET(request: NextRequest) {
   const auth = request.headers.get('authorization') ?? '';
-  if (auth !== `Bearer ${process.env.CRON_SECRET ?? ''}`) {
+  if (!process.env.CRON_SECRET || auth !== `Bearer ${process.env.CRON_SECRET ?? ''}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const sb = getAdmin();

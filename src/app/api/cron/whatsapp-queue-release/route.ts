@@ -75,17 +75,18 @@ export async function GET(req: NextRequest) {
         await sb.from('whatsapp_alert_queue').update({ status: 'cancelled' }).eq('id', row.id);
         continue;
       }
-      await sendNotification(sb, {
+      const result = await sendNotification(sb, {
         userId: row.user_id as string,
         event: row.event_type as NotificationEventType,
         whatsapp: row.payload as WhatsAppPayload,
         bypassDefer: true,
       });
+      const sent = result.delivered.includes('whatsapp');
       await sb
         .from('whatsapp_alert_queue')
-        .update({ status: 'sent', sent_at: new Date().toISOString() })
+        .update(sent ? { status: 'sent', sent_at: new Date().toISOString() } : { status: 'cancelled' })
         .eq('id', row.id);
-      released += 1;
+      if (sent) released += 1;
     } catch (e) {
       failed += 1;
       console.warn('[whatsapp-queue-release] send failed for', row.id, (e as Error)?.message ?? e);

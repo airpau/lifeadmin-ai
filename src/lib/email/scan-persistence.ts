@@ -44,7 +44,7 @@ export interface ScannedOpportunity {
   urgency?: string;
 }
 
-function safeDate(value: string | null | undefined) {
+export function safeDate(value: string | null | undefined) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(value + 'T00:00:00Z');
   return Number.isFinite(date.getTime()) && date.toISOString().startsWith(value) ? value : null;
@@ -61,19 +61,24 @@ export function toFindingRow(
   sessionId: string,
   source: 'gmail' | 'outlook' | 'imap' = 'gmail',
 ): Record<string, unknown> | null {
-  if (!isStorableFindingType(o.type) || typeof o.title !== 'string' || !o.title.trim()) return null;
+  const type = o.type === 'utility_bill' ? 'bill'
+    : o.type === 'insurance' ? 'insurance_renewal'
+    : o.type === 'loan' || o.type === 'credit_card' ? 'contract'
+    : o.type === 'overcharge' ? 'refund_opportunity' : o.type;
+  if (!isStorableFindingType(type) || typeof o.title !== 'string' || !o.title.trim()) return null;
   const validFrequency = ['monthly', 'quarterly', 'yearly', 'one-time'].includes(o.paymentFrequency ?? '');
   const validUrgency = ['immediate', 'soon', 'routine'].includes(o.urgency ?? '');
   return {
     user_id: userId,
     source,
     scan_session_id: sessionId,
-    finding_type: o.type,
+    finding_type: type,
     provider: o.provider || 'Unknown',
     email_id: o.emailId || null,
     title: o.title,
     description: o.description || null,
-    amount: o.amount ?? o.paymentAmount ?? null,
+    amount: type === 'subscription' || type === 'forgotten_subscription' || type === 'bill'
+      ? o.paymentAmount ?? o.amount ?? null : o.amount ?? o.paymentAmount ?? null,
     due_date: safeDate(o.nextPaymentDate),
     contract_end_date: safeDate(o.contractEndDate),
     previous_amount: o.previousAmount ?? null,

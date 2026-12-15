@@ -99,6 +99,10 @@ export async function GET() {
   }
 }
 
+function duplicateProvider() {
+  return NextResponse.json({ error: 'You already track this provider. Edit the saved bill instead.' }, { status: 409 });
+}
+
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient();
@@ -108,11 +112,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
 
     if (!body || !validSubscriptionDetails(body)) {
       return NextResponse.json(
-        { error: 'Enter a provider, a valid amount and a billing cycle' },
+        { error: 'Check the provider, amount, billing cycle and any dates' },
         { status: 400 }
       );
     }
@@ -124,12 +128,10 @@ export async function POST(request: NextRequest) {
     // 20260422020000.
     const recurringGroup = deriveRecurringGroup(body.provider_name);
 
-    // If an active row for this provider already exists, merge into it
-    // instead of inserting a duplicate. This is the user-friendly flip-side
-    // of the partial unique index — without it the INSERT would 23505 and
-    // the caller would see a 500.
+    // The tracker only creates new bills. Preserve the existing merge path
+    // for callers adding contract details to a known subscription.
     if (recurringGroup) {
-      const { data: existing } = await supabase
+      const { data: existing, error: lookupError } = await supabase
         .from('subscriptions')
         .select('id')
         .eq('user_id', user.id)
@@ -139,7 +141,9 @@ export async function POST(request: NextRequest) {
         .limit(1)
         .maybeSingle();
 
+      if (lookupError) throw lookupError;
       if (existing) {
+        if (body.create_only === true || body.source === 'email') return duplicateProvider();
         const patch: Record<string, unknown> = {
           updated_at: new Date().toISOString(),
           amount: Number(body.amount),
@@ -198,6 +202,8 @@ export async function POST(request: NextRequest) {
       .select()
       .single();
 
+    // A simultaneous scan or save may have won the unique-index race.
+    if (error?.code === '23505') return duplicateProvider();
     if (error) throw error;
 
     // Fire-and-forget: research cancellation contact for this provider in the

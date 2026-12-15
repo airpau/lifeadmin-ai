@@ -14,7 +14,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { EVENT_CATALOG, RETIRED_EVENTS, type NotificationEventType } from './events';
-import { isAtLeastPro } from '@/lib/tier-rank';
+import { ALERT_PROFILE_FIELDS, proAlertAccess, providerAccepted } from './alert-access';
 
 export type Channel = 'email' | 'telegram' | 'whatsapp' | 'push';
 
@@ -82,7 +82,9 @@ export interface DispatchResult {
 
 interface UserRouting {
   email: string | null;
-  tier: string | null;
+  canUsePro: boolean;
+  marketingConsent: boolean;
+  chatMuted: (event: NotificationEventType) => boolean;
   quietStart: string | null;
   quietEnd: string | null;
   timezone: string;
@@ -97,11 +99,12 @@ interface UserRouting {
 async function loadUserRouting(
   supabase: SupabaseClient,
   userId: string,
+  event: NotificationEventType,
 ): Promise<UserRouting | null> {
-  const [profileRes, telegramRes, whatsappRes, prefsRes] = await Promise.all([
+  const [profileRes, telegramRes, whatsappRes, prefsRes, alertRes] = await Promise.all([
     supabase
       .from('profiles')
-      .select('email, subscription_tier, quiet_hours_start, quiet_hours_end, notification_timezone')
+      .select(`email,quiet_hours_start,quiet_hours_end,notification_timezone,${ALERT_PROFILE_FIELDS}`)
       .eq('id', userId)
       .maybeSingle(),
     supabase
@@ -112,17 +115,36 @@ async function loadUserRouting(
       .maybeSingle(),
     supabase
       .from('whatsapp_sessions')
-      .select('whatsapp_phone, is_active')
+      .select('whatsapp_phone, is_active, marketing_opt_in_at')
+      .is('opted_out_at', null)
       .eq('user_id', userId)
       .eq('is_active', true)
       .maybeSingle(),
     supabase
       .from('notification_preferences')
-      .select('event_type, email, telegram, whatsapp, push')
+      .select('event_type, email, telegram, whatsapp, push, pocket_agent_channel')
       .eq('user_id', userId),
+    supabase.from('telegram_alert_preferences')
+      .select('alerts_paused_until,proactive_alerts,price_increase_alerts,contract_expiry_alerts,renewal_reminders,dispute_followups')
+      .eq('user_id', userId).maybeSingle(),
   ]);
 
-  if (!profileRes.data) return null;
+  if (!profileRes.data || prefsRes.error) return null;
+  const meta = EVENT_CATALOG.find(e => e.event === event);
+  const canUsePro = (whatsappRes.data || meta?.proOnly)
+    ? await proAlertAccess(supabase, profileRes.data)
+    : false;
+  const alert = alertRes.data;
+  const disconnected = !!alertRes.error || prefsRes.data.some(row => row.pocket_agent_channel === 'none');
+  const chatMuted = (kind: NotificationEventType) => {
+    const proactive = EVENT_CATALOG.find(e => e.event === kind)?.group !== 'service' && kind !== 'dispute_reply';
+    return disconnected ||
+      (proactive && (alert?.proactive_alerts === false || Date.parse(alert?.alerts_paused_until ?? '') > Date.now())) ||
+      (kind === 'price_increase' && alert?.price_increase_alerts === false) ||
+      (kind === 'contract_expiry' && alert?.contract_expiry_alerts === false) ||
+      (kind === 'renewal_reminder' && alert?.renewal_reminders === false) ||
+      (kind === 'dispute_reminder' && alert?.dispute_followups === false);
+  };
 
   const prefs: UserRouting['prefs'] = {};
   for (const row of prefsRes.data ?? []) {
@@ -138,7 +160,8 @@ async function loadUserRouting(
 
   return {
     email: profileRes.data.email ?? null,
-    tier: profileRes.data.subscription_tier ?? null,
+    canUsePro, chatMuted,
+    marketingConsent: !!whatsappRes.data?.marketing_opt_in_at,
     quietStart: profileRes.data.quiet_hours_start ?? null,
     quietEnd: profileRes.data.quiet_hours_end ?? null,
     timezone: profileRes.data.notification_timezone || 'Europe/London',
@@ -194,28 +217,19 @@ function resolveChannels(
   hasPayload: Record<Channel, boolean>,
 ): Channel[] {
   const meta = EVENT_CATALOG.find((e) => e.event === event);
-  const defaults = meta
-    ? {
-        email: meta.defaultEmail,
-        telegram: meta.defaultTelegram,
-        whatsapp: meta.defaultWhatsapp,
-        push: meta.defaultPush,
-      }
-    : { email: true, telegram: true, whatsapp: false, push: true };
-  const override = routing.prefs[event];
-  const wants = override ?? defaults;
-
-  // Pro-only events (morning/evening/payday summaries) skip Free/Essential
-  // users entirely — even if they've enabled the channels.
-  // isAtLeastPro, not !== 'pro': Household is entitled to
-  // every Pro-only event too.
-  if (meta?.proOnly && !isAtLeastPro(routing.tier)) return [];
+  if (!meta || (meta.proOnly && !routing.canUsePro)) return [];
+  const wants = routing.prefs[event] ?? {
+    email: meta.defaultEmail,
+    telegram: meta.defaultTelegram,
+    whatsapp: meta.defaultWhatsapp,
+    push: meta.defaultPush,
+  };
 
   // Pocket-agent mutex: a user can have telegram OR whatsapp but never
   // both active. The DB-level trigger enforces this, but resolving here
   // means even if both somehow exist (during a switch race) we only
   // route to one. WhatsApp wins because it's the explicit Pro choice.
-  const pocketAgent: 'telegram' | 'whatsapp' | null = routing.whatsappPhone
+  const pocketAgent: 'telegram' | 'whatsapp' | null = routing.canUsePro && routing.whatsappPhone
     ? 'whatsapp'
     : routing.telegramChatId
       ? 'telegram'
@@ -224,7 +238,7 @@ function resolveChannels(
   const out: Channel[] = [];
   if (wants.email && hasPayload.email && routing.email) out.push('email');
   if (
-    wants.telegram &&
+    !routing.chatMuted(event) && wants.telegram &&
     hasPayload.telegram &&
     routing.telegramChatId &&
     pocketAgent === 'telegram'
@@ -232,7 +246,8 @@ function resolveChannels(
     out.push('telegram');
   }
   if (
-    wants.whatsapp &&
+    !routing.chatMuted(event) && wants.whatsapp &&
+    (meta.group !== 'marketing' || routing.marketingConsent) &&
     hasPayload.whatsapp &&
     routing.whatsappPhone &&
     pocketAgent === 'whatsapp'
@@ -240,20 +255,58 @@ function resolveChannels(
     out.push('whatsapp');
   }
   if (wants.push && hasPayload.push) out.push('push');
-  return out;
+  return out.filter(channel => meta.allowedChannels.includes(channel));
+}
+
+// Crons with their own templates must re-check the live destination and
+// settings immediately before dispatch. A session snapshot can go stale.
+export async function canSendPocketAlert(
+  db: SupabaseClient, userId: string, event: NotificationEventType,
+  channel: 'telegram' | 'whatsapp', destination: string | number,
+): Promise<boolean> {
+  const routing = await loadUserRouting(db, userId, event);
+  if (!routing || inQuietHours(routing)) return false;
+  const current = channel === 'telegram' ? routing.telegramChatId : routing.whatsappPhone;
+  if (!current || String(current) !== String(destination)) return false;
+  return resolveChannels(routing, event, {
+    email: false, push: false, telegram: channel === 'telegram', whatsapp: channel === 'whatsapp',
+  }).includes(channel);
+}
+
+// The recipient may have opted out between the original detection and
+// the evening send. Check the digest and each bundled event, loading a
+// single settings snapshot per recipient. Marketing has its own flow.
+export async function allowedDigestRows<T extends { event_type: string | null }>(
+  db: SupabaseClient, userId: string, phone: string, rows: T[],
+): Promise<T[]> {
+  const routing = await loadUserRouting(db, userId, 'evening_summary');
+  if (!routing || routing.whatsappPhone !== phone || inQuietHours(routing)) return [];
+  const allowed = (event: NotificationEventType) => resolveChannels(routing, event, {
+    email: false, push: false, telegram: false, whatsapp: true,
+  }).includes('whatsapp');
+  if (!allowed('evening_summary')) return [];
+  const aliases = new Map<string, NotificationEventType>([
+    ['subscription_renewing', 'renewal_reminder'], ['contract_expiring', 'contract_expiry'],
+    ['dispute_followup', 'dispute_reminder'],
+  ]);
+  return rows.filter(row => {
+    const event = aliases.get(row.event_type ?? '') ?? row.event_type;
+    const meta = EVENT_CATALOG.find(e => e.event === event);
+    return !!meta && meta.group !== 'marketing' && allowed(meta.event);
+  });
 }
 
 async function sendEmail(email: string, payload: EmailPayload): Promise<boolean> {
   try {
     const { resend, FROM_EMAIL } = await import('@/lib/resend');
-    await resend.emails.send({
+    const { error } = await resend.emails.send({
       from: FROM_EMAIL,
       to: payload.to ?? email,
       subject: payload.subject,
       html: payload.html,
       ...(payload.replyTo ? { replyTo: payload.replyTo } : {}),
     });
-    return true;
+    return !error;
   } catch (err) {
     console.error('[notifications] email send failed:', err);
     return false;
@@ -280,7 +333,7 @@ async function sendWhatsApp(
   try {
     if (payload.templateName) {
       const { sendWhatsAppTemplate } = await import('@/lib/whatsapp');
-      await sendWhatsAppTemplate(
+      const result = await sendWhatsAppTemplate(
         {
           to: phone,
           templateName: payload.templateName,
@@ -297,7 +350,7 @@ async function sendWhatsApp(
             }
           : undefined,
       );
-      return true;
+      return providerAccepted(result.providerMessageId);
     }
     if (payload.text) {
       const { sendWhatsAppText } = await import('@/lib/whatsapp');
@@ -370,7 +423,7 @@ export async function sendNotification(
   input: DispatchInput,
 ): Promise<DispatchResult> {
   if (RETIRED_EVENTS.has(input.event)) return { delivered: [], skipped: [] };
-  const routing = await loadUserRouting(supabase, input.userId);
+  const routing = await loadUserRouting(supabase, input.userId, input.event);
   if (!routing) {
     return { delivered: [], skipped: [{ channel: 'email', reason: 'user not found' }] };
   }

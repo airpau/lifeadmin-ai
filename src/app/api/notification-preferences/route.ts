@@ -6,8 +6,8 @@
  * PUT  — replace preferences for one or many events, plus optional
  *        quiet hours update.
  *
- * Both routes require a logged-in session (RLS on the table enforces
- * the user can only see/write their own rows — service-role not used).
+ * All routes require a verified member. Session and mute tables have
+ * restricted access, so scope server-side queries to that member only.
  *
  * The `whatsapp` channel was added 2026-04-27. It's Pro-only because
  * every Meta template send costs us money. The dispatcher silently
@@ -15,21 +15,16 @@
  * we also reject the toggle here so the UI stays honest.
  */
 
+import { createClient as createAdmin } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { EVENT_CATALOG, type NotificationEventType } from '@/lib/notifications/events';
+import { eventRows, validPauseDate, validPreferences, trimTimeOfDay, type ChannelState } from '@/lib/notifications/preferences';
+import { EVENT_CATALOG } from '@/lib/notifications/events';
 import { isAtLeastPro } from '@/lib/tier-rank';
 import { getEffectiveTier } from '@/lib/plan-limits';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-type ChannelState = {
-  email: boolean;
-  telegram: boolean;
-  whatsapp: boolean;
-  push: boolean;
-};
 
 export async function GET() {
   const supabase = await createClient();
@@ -40,37 +35,46 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const [prefsRes, profileRes, tgRes, waRes, alertPrefsRes] = await Promise.all([
+  const admin = createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const [prefsRes, profileRes, tgRes, waRes, alertPrefsRes, newsletterRes, digestRes] = await Promise.all([
     supabase
       .from('notification_preferences')
       .select('event_type, email, telegram, whatsapp, push')
       .eq('user_id', user.id),
     supabase
       .from('profiles')
-      .select('quiet_hours_start, quiet_hours_end, notification_timezone, newsletter_unsubscribed_at, digest_frequency')
+      .select('quiet_hours_start, quiet_hours_end, notification_timezone')
       .eq('id', user.id)
       .maybeSingle(),
-    supabase
+    admin
       .from('telegram_sessions')
       .select('is_active')
       .eq('user_id', user.id)
       .eq('is_active', true)
       .maybeSingle(),
-    supabase
+    admin
       .from('whatsapp_sessions')
-      .select('is_active, whatsapp_phone')
+      .select('is_active, whatsapp_phone, marketing_opt_in_at')
+      .is('opted_out_at', null)
       .eq('user_id', user.id)
       .eq('is_active', true)
       .maybeSingle(),
     // alerts_paused_until lives on telegram_alert_preferences. Bot's
     // pause_alerts_until tool writes it; this page surfaces a banner
     // + "Resume now" button when it's in the future.
-    supabase
+    admin
       .from('telegram_alert_preferences')
       .select('alerts_paused_until')
       .eq('user_id', user.id)
       .maybeSingle(),
+    // Read optional migrations independently. Their absence must never
+    // erase a quiet window or silently present a default marketing opt-in.
+    supabase.from('profiles').select('newsletter_unsubscribed_at').eq('id', user.id).maybeSingle(),
+    supabase.from('profiles').select('digest_frequency').eq('id', user.id).maybeSingle(),
   ]);
+  if (!profileRes.data || prefsRes.error || tgRes.error || waRes.error || alertPrefsRes.error) {
+    return NextResponse.json({ error: 'Unable to check alert settings' }, { status: 503 });
+  }
 
   const tier = await getEffectiveTier(user.id);
   const pocketAgentChannel: 'telegram' | 'whatsapp' | 'none' = waRes.data
@@ -108,6 +112,7 @@ export async function GET() {
   return NextResponse.json({
     tier,
     pocketAgentChannel,
+    whatsappMarketingConsent: !!waRes.data?.marketing_opt_in_at,
     whatsappPhone: waRes.data?.whatsapp_phone ?? null,
     events,
     // Postgres `time` columns serialise as "HH:MM:SS" but the
@@ -127,23 +132,11 @@ export async function GET() {
     // marketing_opt_in flag is no longer load-bearing for the
     // newsletter audience (kept on user_metadata for the consent
     // audit trail and for any future opt-IN-only marketing).
-    newsletter_opted_in: !profileRes.data?.newsletter_unsubscribed_at,
-    digest_frequency: profileRes.data?.digest_frequency ?? 'daily',
+    newsletter_opted_in: newsletterRes.data ? !newsletterRes.data.newsletter_unsubscribed_at : null,
+    digest_frequency: digestRes.data ? digestRes.data.digest_frequency ?? 'daily' : null,
   });
 }
 
-function trimTimeOfDay(value: string | null | undefined): string | null {
-  if (!value) return null;
-  // Accept "HH:MM" or "HH:MM:SS" — collapse to "HH:MM".
-  const m = /^(\d{2}:\d{2})(?::\d{2})?$/.exec(value);
-  return m ? m[1] : null;
-}
-
-/**
- * PATCH — partial updates. Currently used by the Pocket Agent
- * settings page's "Resume now" button (clears alerts_paused_until)
- * and by any future granular settings the bot writes.
- */
 export async function PATCH(request: Request) {
   const supabase = await createClient();
   const {
@@ -153,39 +146,21 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = (await request.json()) as { alerts_paused_until?: string | null };
-
-  if (body.alerts_paused_until !== undefined) {
-    const { error } = await supabase
-      .from('telegram_alert_preferences')
-      .upsert(
-        {
-          user_id: user.id,
-          alerts_paused_until: body.alerts_paused_until,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'user_id' },
-      );
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
+  const body = await request.json().catch(() => null);
+  const until = body?.alerts_paused_until;
+  if (until !== null && !validPauseDate(until)) {
+    return NextResponse.json({ error: 'Choose a date within the next 30 days.' }, { status: 400 });
   }
-
-  return NextResponse.json({ ok: true });
-}
-
-interface PutBody {
-  events?: Array<{
-    event: NotificationEventType;
-    email: boolean;
-    telegram: boolean;
-    whatsapp: boolean;
-    push: boolean;
-  }>;
-  quiet_hours_start?: string | null;
-  quiet_hours_end?: string | null;
-  newsletter_opted_in?: boolean;
-  digest_frequency?: 'daily' | 'weekly' | 'off';
+  const admin = createAdmin(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  const { data, error } = await admin.from('telegram_alert_preferences')
+    .upsert({
+      user_id: user.id,
+      alerts_paused_until: until,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'user_id' })
+    .select('alerts_paused_until').single();
+  if (error) return NextResponse.json({ error: 'Could not save pause' }, { status: 500 });
+  return NextResponse.json({ ok: true, alerts_paused_until: data.alerts_paused_until });
 }
 
 export async function PUT(request: Request) {
@@ -197,117 +172,41 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const body = (await request.json()) as PutBody;
+  const body: unknown = await request.json().catch(() => null);
+  if (!validPreferences(body)) {
+    return NextResponse.json({ error: 'Check your settings and choose distinct start and end times for quiet hours.' }, { status: 400 });
+  }
 
-  if (body.events && body.events.length > 0) {
-    // Pro-tier gate: a non-Pro user can't enable WhatsApp on any event.
-    // We force `whatsapp: false` server-side rather than 403 the request,
-    // so the rest of their settings still save cleanly.
-    // isAtLeastPro, not === 'pro' — Household is entitled to this too.
-    const tier = await getEffectiveTier(user.id);
-    const isPro = isAtLeastPro(tier);
-
-    const validEvents = new Set(EVENT_CATALOG.map((e) => e.event));
-    const rows = body.events
-      .filter((e) => validEvents.has(e.event))
-      .map((e) => ({
-        user_id: user.id,
-        event_type: e.event,
-        email: !!e.email,
-        telegram: !!e.telegram,
-        whatsapp: isPro ? !!e.whatsapp : false,
-        push: !!e.push,
-        updated_at: new Date().toISOString(),
-      }));
-    if (rows.length > 0) {
-      const { error } = await supabase
-        .from('notification_preferences')
+  // Event preferences never confer WhatsApp marketing consent. That
+  // requires the separate, explicit opt-in on the WhatsApp settings page.
+  if (body.events?.length) {
+    const rows = eventRows(user.id, body.events, isAtLeastPro(await getEffectiveTier(user.id)));
+    if (rows.length) {
+      const { error } = await supabase.from('notification_preferences')
         .upsert(rows, { onConflict: 'user_id,event_type' });
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-
-      // Sync marketing_opt_in_at based on whether any marketing events have whatsapp enabled
-      const hasMarketing = body.events.some(e => {
-        const meta = EVENT_CATALOG.find(m => m.event === e.event);
-        return meta?.group === 'marketing' && e.whatsapp;
-      });
-
-      if (hasMarketing) {
-        await supabase.from('whatsapp_sessions').update({ marketing_opt_in_at: new Date().toISOString() }).eq('user_id', user.id);
-      } else {
-        // If they explicitly disabled all marketing events for whatsapp, clear the opt in
-        const { data: existingPrefs } = await supabase.from('notification_preferences').select('event_type, whatsapp').eq('user_id', user.id);
-        const activeMarketing = (existingPrefs ?? []).some(row => {
-          const meta = EVENT_CATALOG.find(m => m.event === row.event_type);
-          return meta?.group === 'marketing' && row.whatsapp;
-        });
-        if (!activeMarketing) {
-          await supabase.from('whatsapp_sessions').update({ marketing_opt_in_at: null }).eq('user_id', user.id);
-        }
-      }
+      if (error) return NextResponse.json({ error: 'Could not save alert settings' }, { status: 500 });
     }
   }
 
+  const profile: Record<string, string | null> = {};
+  if (body.quiet_hours_start !== undefined) {
+    profile.quiet_hours_start = trimTimeOfDay(body.quiet_hours_start);
+    profile.quiet_hours_end = trimTimeOfDay(body.quiet_hours_end);
+  }
+  if (body.digest_frequency !== undefined) profile.digest_frequency = body.digest_frequency;
   if (body.newsletter_opted_in !== undefined) {
-    // Two-write update: keep auth user_metadata.marketing_opt_in
-    // (source-of-truth for the signup-time consent record) and the
-    // profiles.newsletter_unsubscribed_at column (source-of-truth for
-    // post-signup opt-outs, also queried by /api/unsubscribe) in sync.
-    const optedIn = !!body.newsletter_opted_in;
-    const { error: metaErr } = await supabase.auth.updateUser({
-      data: { marketing_opt_in: optedIn },
-    });
-    if (metaErr) {
-      return NextResponse.json({ error: metaErr.message }, { status: 500 });
-    }
-    const { error: profileErr } = await supabase
-      .from('profiles')
-      .update({ newsletter_unsubscribed_at: optedIn ? null : new Date().toISOString() })
-      .eq('id', user.id);
-    if (profileErr) {
-      return NextResponse.json({ error: profileErr.message }, { status: 500 });
-    }
+    profile.newsletter_unsubscribed_at = body.newsletter_opted_in ? null : new Date().toISOString();
   }
-
-  if (body.digest_frequency !== undefined) {
-    const validFrequencies = ['daily', 'weekly', 'off'];
-    const freq = String(body.digest_frequency);
-    if (validFrequencies.includes(freq)) {
-      const { error: freqErr } = await supabase
-        .from('profiles')
-        .update({ digest_frequency: freq })
-        .eq('id', user.id);
-      if (freqErr) {
-        return NextResponse.json({ error: freqErr.message }, { status: 500 });
-      }
-    }
+  if (Object.keys(profile).length) {
+    const { error } = await supabase.from('profiles').update(profile).eq('id', user.id).select('id').single();
+    if (error) return NextResponse.json({ error: 'Could not save profile settings' }, { status: 500 });
   }
-
-  if (body.quiet_hours_start !== undefined || body.quiet_hours_end !== undefined) {
-    // Defensive normalisation: accept "HH:MM" / "HH:MM:SS" / null /
-    // empty string. Coerce empty string to null so Postgres clears the
-    // time column rather than rejecting it. Reject anything else so a
-    // bad value never silently overwrites the user's saved window.
-    const normalise = (v: unknown): string | null | undefined => {
-      if (v === undefined) return undefined;
-      if (v === null || v === '') return null;
-      if (typeof v !== 'string') return undefined;
-      const m = /^(\d{2}:\d{2})(?::\d{2})?$/.exec(v);
-      return m ? m[1] : undefined;
-    };
-    const start = normalise(body.quiet_hours_start);
-    const end = normalise(body.quiet_hours_end);
-    const update: Record<string, unknown> = {};
-    if (start !== undefined) update.quiet_hours_start = start;
-    if (end !== undefined) update.quiet_hours_end = end;
-    if (Object.keys(update).length > 0) {
-      const { error } = await supabase.from('profiles').update(update).eq('id', user.id);
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-    }
+  if (body.newsletter_opted_in !== undefined) {
+    // The audience query reads the profile. A failed secondary metadata
+    // update must not revert the visible state of an already-saved opt-out.
+    const mirrored = await supabase.auth.updateUser({ data: { marketing_opt_in: body.newsletter_opted_in } })
+      .then(({ error }) => !error).catch(() => false);
+    if (!mirrored) return NextResponse.json({ ok: true, metadataSynced: false });
   }
-
   return NextResponse.json({ ok: true });
 }

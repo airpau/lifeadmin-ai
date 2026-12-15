@@ -12,8 +12,10 @@
  * Pro-only and shows an upgrade card for Free / Essential users.
  */
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { pauseDate } from '@/lib/notifications/preferences';
+import { PocketBriefing } from './PocketBriefing';
 import {
   MessageCircle,
   CheckCircle2,
@@ -98,6 +100,8 @@ export default function PocketAgentPage() {
   // a status banner with a "resume now" button.
   const [alertsPausedUntil, setAlertsPausedUntil] = useState<string | null>(null);
 
+  const initialChannel = useRef(true);
+  const [saving, setSaving] = useState(false);
   const loadAll = useCallback(async () => {
     setError(null);
     try {
@@ -106,26 +110,19 @@ export default function PocketAgentPage() {
         fetch('/api/whatsapp/link-code', { credentials: 'include', cache: 'no-store' }),
         fetch('/api/notification-preferences', { credentials: 'include', cache: 'no-store' }),
       ]);
-      const tgData: TelegramStatus = tgRes.ok
-        ? await tgRes.json()
-        : { linked: false, session: null, pendingCode: null };
-      const waData: WhatsAppStatus = waRes.ok
-        ? await waRes.json()
-        : { canUse: false, linked: false, session: null, pendingCode: null, senderPhone: '+447883318406' };
+      if (!tgRes.ok || !waRes.ok || !prefsRes.ok) throw new Error('Couldn’t check your chat settings.');
+      const tgData: TelegramStatus = await tgRes.json();
+      const waData: WhatsAppStatus = await waRes.json();
       setTg(tgData);
       setWa(waData);
-      if (prefsRes.ok) {
-        const prefs = await prefsRes.json();
-        const paused = prefs?.alerts_paused_until as string | null;
-        if (paused && new Date(paused).getTime() > Date.now()) {
-          setAlertsPausedUntil(paused);
-        } else {
-          setAlertsPausedUntil(null);
-        }
+      const { alerts_paused_until: paused } = await prefsRes.json();
+      setAlertsPausedUntil(paused && Date.parse(paused) > Date.now() ? paused : null);
+      if (initialChannel.current) {
+        const requested = new URLSearchParams(window.location.search).get('channel');
+        if (requested === 'telegram' || requested === 'whatsapp') setTab(requested);
+        else if (waData.linked) setTab('whatsapp');
+        initialChannel.current = false;
       }
-      // Pick the linked tab on first load — most useful to the user.
-      if (waData.linked) setTab('whatsapp');
-      else if (tgData.linked) setTab('telegram');
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Unknown error');
     } finally {
@@ -145,86 +142,71 @@ export default function PocketAgentPage() {
     return () => clearInterval(id);
   }, [tg?.pendingCode, tg?.linked, wa?.pendingCode, wa?.linked, loadAll]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[300px]">
-        <Loader2 className="h-8 w-8 text-orange-500 animate-spin" />
-      </div>
-    );
+  async function pauseAlerts(days: number) {
+    setSaving(true);
+    setError(null);
+    const until = days ? pauseDate(days) : null;
+    try {
+      const res = await fetch('/api/notification-preferences', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alerts_paused_until: until }),
+      });
+      if (!res.ok) throw new Error();
+      const saved = await res.json();
+      if (saved.alerts_paused_until !== until) throw new Error();
+      setAlertsPausedUntil(saved.alerts_paused_until);
+    } catch {
+      setError('Couldn’t update your pause. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
-    <div className="max-w-3xl mx-auto p-6 space-y-6">
-      {/* Header */}
+    <div className="max-w-3xl mx-auto space-y-5">
       <div>
         <h1 className="page-title flex items-center gap-3">
-          <Bot className="h-7 w-7 text-orange-500" />
-          Pocket Agent
+          <Bot className="h-7 w-7 text-orange-500" /> Pocket Agent
         </h1>
-        <p className="text-slate-600 mt-1">
-          Your AI financial agent, right in your pocket. Pick one channel — connecting one disconnects the other automatically.
-        </p>
+        <p className="text-slate-600 mt-1">Check your tracked bills and recent email scans here. Chat is optional.</p>
       </div>
+      <PocketBriefing />
 
+      <div id="channels" className="scroll-mt-24">
+        <h2 className="text-lg font-bold text-slate-900">Connect a chat app</h2>
+        <p className="text-sm text-slate-600">Choose one channel. Switching disconnects your current chat.</p>
+      </div>
+      {loading && <p role="status" className="text-sm text-slate-600">Checking chat settings…</p>}
       {error && (
-        <div className="flex items-center gap-2 p-4 bg-red-500/10 border border-red-500/20 rounded-xl text-red-400">
+        <div role="alert" className="flex flex-wrap items-center gap-2 p-4 bg-red-50 rounded-xl text-red-800">
           <AlertCircle className="h-4 w-4 flex-shrink-0" />
           <span className="text-sm">{error}</span>
+          <button className="text-sm underline" onClick={loadAll}>Reload settings</button>
         </div>
       )}
-
-      {/* Alerts-paused banner. Bot's pause_alerts_until tool sets a
-          date on telegram_alert_preferences.alerts_paused_until.
-          While that date is in the future, proactive alerts (price
-          rises, contract renewals, dispute updates) are silenced.
-          Watchdog and dispute follow-ups still fire — only the
-          proactive sweep is paused. */}
-      {alertsPausedUntil && (
-        <div className="flex items-center justify-between gap-3 p-4 bg-amber-50 border border-amber-300 rounded-xl">
-          <div className="flex items-center gap-3">
-            <span className="text-2xl">🌙</span>
-            <div className="text-sm">
-              <p className="font-semibold text-amber-900">
-                Proactive alerts paused until {new Date(alertsPausedUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}
-              </p>
-              <p className="text-amber-800 text-xs mt-0.5">
-                Price rises, contract renewals and dispute updates won&apos;t fire.
-                Watchdog dispute replies and Riley support replies still come through.
-              </p>
-            </div>
+      {(wa?.linked || tg?.linked || alertsPausedUntil) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 bg-amber-50 text-amber-950 rounded-xl text-sm">
+          <p role="status" className="font-semibold">
+            {alertsPausedUntil
+              ? 'Chat reminders muted until ' + new Date(alertsPausedUntil).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London' }) + ' UK time'
+              : 'Mute proactive chat reminders'}
+          </p>
+          <div className="flex gap-4">
+            {alertsPausedUntil
+              ? <button className="underline" disabled={saving} onClick={() => pauseAlerts(0)}>Remove mute</button>
+              : [1, 7].map(days => <button className="underline" key={days} disabled={saving} onClick={() => pauseAlerts(days)}>Until {new Date(pauseDate(days)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Europe/London' })}</button>)}
           </div>
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                const res = await fetch('/api/notification-preferences', {
-                  method: 'PATCH',
-                  credentials: 'include',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ alerts_paused_until: null }),
-                });
-                if (res.ok) {
-                  setAlertsPausedUntil(null);
-                } else {
-                  setError('Failed to resume alerts. Try again or run "resume alerts" via the Pocket Agent chat.');
-                }
-              } catch (err) {
-                setError(err instanceof Error ? err.message : 'Failed to resume alerts');
-              }
-            }}
-            className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-600 text-white hover:bg-amber-700 transition-colors shrink-0"
-          >
-            Resume now
-          </button>
         </div>
       )}
 
       {/* Channel tab switcher */}
-      <div className="flex gap-2 p-1 bg-slate-100 rounded-xl w-fit">
+      <div className="flex flex-wrap gap-1 p-1 bg-slate-100 rounded-xl w-fit">
         <button
           type="button"
+          aria-pressed={tab === 'telegram'}
           onClick={() => setTab('telegram')}
-          className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+          className={`px-2 sm:px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
             tab === 'telegram' ? 'bg-white shadow text-slate-900' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -236,8 +218,9 @@ export default function PocketAgentPage() {
         </button>
         <button
           type="button"
+          aria-pressed={tab === 'whatsapp'}
           onClick={() => setTab('whatsapp')}
-          className={`px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
+          className={`px-2 sm:px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
             tab === 'whatsapp' ? 'bg-white shadow text-slate-900' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -254,7 +237,7 @@ export default function PocketAgentPage() {
       </div>
 
       {/* Telegram panel */}
-      {tab === 'telegram' && (
+      {tab === 'telegram' && tg && (
         <TelegramPanel
           status={tg}
           onChange={loadAll}
@@ -264,8 +247,9 @@ export default function PocketAgentPage() {
       )}
 
       {/* WhatsApp panel */}
-      {tab === 'whatsapp' && (
+      {tab === 'whatsapp' && wa && (
         <WhatsAppPanel
+          chooseTelegram={() => setTab('telegram')}
           status={wa}
           onChange={loadAll}
           setError={setError}
@@ -281,16 +265,16 @@ export default function PocketAgentPage() {
             <div className="bg-red-500/10 p-2 rounded-lg">
               <BellRing className="h-5 w-5 text-red-400" />
             </div>
-            <span className="text-sm font-medium text-slate-900">Proactive alerts</span>
+            <span className="text-sm font-medium text-slate-900">Calendar reminders</span>
             <span className="text-xs text-slate-600">
-              Bill increases, expiring contracts, dispute updates — sent to you before you notice.
+              Download an upcoming renewal to your own calendar.
             </span>
           </div>
           <div className="flex flex-col items-start gap-2">
             <div className="bg-green-500/10 p-2 rounded-lg">
               <TrendingDown className="h-5 w-5 text-green-400" />
             </div>
-            <span className="text-sm font-medium text-slate-900">Real-time queries</span>
+            <span className="text-sm font-medium text-slate-900">Ask about your bills</span>
             <span className="text-xs text-slate-600">
               &ldquo;Which subscriptions renew next?&rdquo; — answers based on the bills you track.
             </span>
@@ -349,7 +333,12 @@ function TelegramPanel({
   };
 
   const copy = async (code: string) => {
-    await navigator.clipboard.writeText(`/link ${code}`);
+    try {
+      await navigator.clipboard.writeText(`/link ${code}`);
+    } catch {
+      setError('Couldn’t copy the code. Select and copy it manually.');
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -358,7 +347,8 @@ function TelegramPanel({
     if (!confirm('Disconnect Telegram Pocket Agent?')) return;
     setUnlinking(true); setError(null);
     try {
-      await fetch('/api/telegram/link-code', { method: 'DELETE' });
+      const result = await fetch('/api/telegram/link-code', { method: 'DELETE' });
+      if (!result.ok) throw new Error();
       await onChange();
     } catch {
       setError('Failed to disconnect');
@@ -370,7 +360,7 @@ function TelegramPanel({
   if (status?.linked && status.session) {
     return (
       <div className="bg-white border border-emerald-300 rounded-2xl p-6">
-        <div className="flex items-start justify-between">
+        <div className="flex flex-wrap gap-3 items-start justify-between">
           <div className="flex items-center gap-3">
             <div className="bg-emerald-500/10 p-2 rounded-full">
               <CheckCircle2 className="h-6 w-6 text-emerald-500" />
@@ -500,8 +490,9 @@ function TelegramPanel({
  * WhatsApp panel                                      *
  * -------------------------------------------------- */
 function WhatsAppPanel({
-  status, onChange, setError, otherLinked,
+  chooseTelegram, status, onChange, setError, otherLinked,
 }: {
+  chooseTelegram: () => void;
   status: WhatsAppStatus | null;
   onChange: () => Promise<void>;
   setError: (e: string | null) => void;
@@ -512,7 +503,7 @@ function WhatsAppPanel({
   const [copied, setCopied] = useState(false);
 
   // Pro-tier lock — first thing we render if the user can't use it.
-  if (status && !status.canUse) {
+  if (status && !status.canUse && !status.linked) {
     return (
       <div className="bg-white border border-amber-200 rounded-2xl p-6">
         <div className="flex items-center gap-3 mb-3">
@@ -523,7 +514,7 @@ function WhatsAppPanel({
           </div>
         </div>
         <p className="text-sm text-slate-600 mb-4">
-          The WhatsApp Pocket Agent is part of Paybacker Pro because every WhatsApp template message has a per-send cost on Meta&apos;s side. Pro covers it. Same agent intelligence as Telegram, just on the messaging app you probably use most.
+          You can keep using the briefing above or chat with Pocket Agent on Telegram.
         </p>
         <div className="flex gap-3 flex-wrap">
           {/*
@@ -539,12 +530,12 @@ function WhatsAppPanel({
           >
             Upgrade to Pro
           </Link>
-          <Link
-            href="/dashboard/settings/telegram"
+          <button type="button"
+            onClick={chooseTelegram}
             className="inline-flex items-center px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold"
           >
             Use Telegram instead
-          </Link>
+          </button>
         </div>
       </div>
     );
@@ -567,7 +558,12 @@ function WhatsAppPanel({
   };
 
   const copyCode = async (code: string) => {
-    await navigator.clipboard.writeText(`LINK ${code}`);
+    try {
+      await navigator.clipboard.writeText(`LINK ${code}`);
+    } catch {
+      setError('Couldn’t copy the code. Select and copy it manually.');
+      return;
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -576,7 +572,8 @@ function WhatsAppPanel({
     if (!confirm('Disconnect WhatsApp Pocket Agent?')) return;
     setUnlinking(true); setError(null);
     try {
-      await fetch('/api/whatsapp/link-code', { method: 'DELETE', credentials: 'include' });
+      const result = await fetch('/api/whatsapp/link-code', { method: 'DELETE', credentials: 'include' });
+      if (!result.ok) throw new Error();
       await onChange();
     } catch {
       setError('Failed to disconnect');
@@ -588,13 +585,13 @@ function WhatsAppPanel({
   if (status?.linked && status.session) {
     return (
       <div className="bg-white border border-emerald-300 rounded-2xl p-6">
-        <div className="flex items-start justify-between">
+        <div className="flex flex-wrap gap-3 items-start justify-between">
           <div className="flex items-center gap-3">
             <div className="bg-emerald-500/10 p-2 rounded-full">
               <CheckCircle2 className="h-6 w-6 text-emerald-500" />
             </div>
             <div>
-              <p className="font-semibold text-slate-900">WhatsApp is connected</p>
+              <p className="font-semibold text-slate-900">{status.canUse ? 'WhatsApp is connected' : 'WhatsApp linked · Pro required'}</p>
               <p className="text-slate-600 text-sm">{status.session.whatsapp_phone}</p>
             </div>
           </div>
@@ -621,7 +618,7 @@ function WhatsAppPanel({
             )}
           </div>
         )}
-        <div className="mt-4 p-4 bg-slate-100/50 rounded-xl">
+        {status.canUse ? <div className="mt-4 p-4 bg-slate-100/50 rounded-xl">
           <p className="text-sm text-slate-600">
             Open{' '}
             <a
@@ -634,7 +631,7 @@ function WhatsAppPanel({
             </a>{' '}
             to start chatting.
           </p>
-        </div>
+        </div> : <Link href="/pricing?from=whatsapp" className="text-sm underline">Upgrade to use WhatsApp</Link>}
       </div>
     );
   }
