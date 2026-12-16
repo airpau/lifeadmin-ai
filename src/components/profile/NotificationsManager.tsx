@@ -27,6 +27,7 @@ import {
   Send, Lock, Sparkles,
 } from 'lucide-react';
 import { isAtLeastPro, type PlanTier } from '@/lib/tier-rank';
+import { capture } from '@/lib/posthog';
 
 type Channel = 'email' | 'telegram' | 'whatsapp' | 'push';
 type PocketAgentChannel = 'telegram' | 'whatsapp' | 'none';
@@ -194,6 +195,7 @@ export function NotificationsManager() {
       }
       setOriginal(data);
       setSaved(true);
+      capture('alert_preferences_saved');
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {
       setError((e instanceof Error && e.message) || 'Save failed');

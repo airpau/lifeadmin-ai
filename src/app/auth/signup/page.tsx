@@ -10,7 +10,8 @@ import { Mail, User, Phone, CheckCircle2 } from 'lucide-react';
 import PasswordField from '../PasswordField';
 import { returnPath, signupPath, validMobile, validPassword } from '../flow';
 import { WAITLIST_MODE } from '@/lib/config';
-import { capture } from '@/lib/posthog';
+import { capture, signupAnalyticsHeaders } from '@/lib/posthog';
+import { hasConsent } from '@/lib/consent';
 import { MarkNav } from '@/app/blog/_shared';
 import '../../(marketing)/styles.css';
 import '../auth.css';
@@ -101,6 +102,7 @@ export default function SignupPage() {
       // If storage is disabled the server terms gate will offer the form.
     }
     try {
+      capture('user_signup_submitted', { method: provider });
       const { error } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
@@ -157,6 +159,7 @@ export default function SignupPage() {
     const fullName = `${firstName.trim()} ${lastName.trim()}`.trim();
 
     try {
+      capture('user_signup_submitted', { method: 'email' });
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -183,7 +186,8 @@ export default function SignupPage() {
           const match = document.cookie.match(new RegExp(`(?:^|; )${name}=([^;]*)`));
           return match ? decodeURIComponent(match[1]) : null;
         };
-        const utmData: Record<string, string | null> = {
+        const marketing = hasConsent('marketing');
+        const utmData: Record<string, string | null> = marketing ? {
           utm_source: searchParams.get('utm_source') || getCookie('pb_utm_source'),
           utm_medium: searchParams.get('utm_medium') || getCookie('pb_utm_medium'),
           utm_campaign: searchParams.get('utm_campaign') || getCookie('pb_utm_campaign'),
@@ -191,13 +195,13 @@ export default function SignupPage() {
           utm_term: searchParams.get('utm_term') || getCookie('pb_utm_term'),
           gclid: searchParams.get('gclid') || getCookie('pb_gclid'),
           fbclid: searchParams.get('fbclid') || getCookie('pb_fbclid'),
-        };
+        } : {};
         // Determine signup source
         const signupSource = utmData.gclid ? 'google_ads'
           : utmData.fbclid ? 'meta_ads'
           : utmData.utm_source || 'organic';
         // Filter out nulls
-        const utmUpdate: Record<string, string> = { signup_source: signupSource };
+        const utmUpdate: Record<string, string> = marketing ? { signup_source: signupSource } : {};
         for (const [key, val] of Object.entries(utmData)) {
           if (val) utmUpdate[key] = val;
         }
@@ -214,7 +218,7 @@ export default function SignupPage() {
         // Log signup attribution snapshot
         let refCode = searchParams.get('ref');
         try { refCode ||= localStorage.getItem('pb_ref'); } catch { /* optional attribution only */ }
-        await supabase.from('signup_attribution').insert({
+        if (marketing) await supabase.from('signup_attribution').insert({
           user_id: data.user!.id,
           utm_source: utmData.utm_source || null,
           utm_medium: utmData.utm_medium || null,
@@ -267,32 +271,21 @@ export default function SignupPage() {
         // The /api/founding-member endpoint still exists for admin-
         // initiated trial grants but is no longer called from signup.
 
-        // Fire Awin S2S lead tracking — must be awaited before navigation
-        const awinRes = await fetch('/api/awin/signup', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: data.user!.id, email }),
-        }).then(r => r.json()).catch(() => ({ awc: '' }));
-        const awinAwc = awinRes.awc || '';
+        // The affiliate commission is already handled server-side.
+        if (hasConsent('marketing')) {
+          await fetch('/api/awin/signup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: data.user!.id }),
+          }).catch(() => {});
+        }
 
-        // Send welcome email (fire and forget)
+        // The welcome route records a confirmed signup once for either auth path.
         fetch('/api/auth/welcome', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, name: firstName.trim(), userId: data.user!.id }),
+          method: 'POST', keepalive: true,
+          headers: { 'Content-Type': 'application/json', ...signupAnalyticsHeaders() },
+          body: JSON.stringify({ name: firstName.trim() }),
         }).catch(() => {});
-
-        // Renamed from 'user_signed_up' — the server fires that once per
-        // new user from /api/auth/welcome (captureServer), so the client
-        // copy double-counted email/password signups. This is now a
-        // distinct funnel step: form submitted client-side.
-        capture('user_signup_submitted');
-
-        // Store awc for fallback pixel — fired on dashboard (confirmation page)
-        try {
-          if (awinAwc) sessionStorage.setItem('awin_awc', awinAwc);
-          sessionStorage.setItem('awin_ref', `signup-${data.user!.id}`);
-        } catch { /* optional attribution must not block onboarding */ }
 
         // Preserve the original destination for deep links.
         router.replace(signupPath(redirectTo));

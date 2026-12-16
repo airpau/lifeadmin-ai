@@ -1,10 +1,12 @@
+import { readConsent } from '@/lib/consent';
 import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 
 const AWIN_ADVERTISER_ID = process.env.NEXT_PUBLIC_AWIN_ADVERTISER_ID || '125502';
 
-// Fired on every signup. Tracks as a £1 lead commission for the referring influencer.
+// Optional referral attribution for a signup.
 export async function POST(request: NextRequest) {
+  if (!readConsent(request.cookies.get('pb_consent')?.value)?.marketing) return new NextResponse(null, { status: 204 });
   try {
     const { userId, email } = await request.json();
     const awcRaw = request.cookies.get('awc')?.value;

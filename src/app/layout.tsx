@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Plus_Jakarta_Sans, Inter } from "next/font/google";
 import "./globals.css";
+import { BASE_URL, HOME_DESCRIPTION, HOME_TITLE, SHARE_IMAGE } from "@/lib/site-meta";
 import PostHogProvider from "@/components/PostHogProvider";
 import ChatWidget from "@/components/ChatWidget";
 import CookieConsentBanner from "@/components/CookieConsentBanner";
@@ -34,13 +35,11 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL('https://paybacker.co.uk'),
-  title: {
-    default: 'Paybacker — Fight Unfair Bills. Cancel Sneaky Subs. Recover Your Money.',
-    template: '%s | Paybacker',
-  },
-  description: 'The UK app that spots price increases, drafts the dispute letter citing the exact law, and tracks your dispute through to the end.',
-  keywords: ['complaint letter generator', 'UK consumer rights', 'subscription tracker', 'cancel subscriptions', 'energy bill dispute', 'debt dispute letter', 'flight delay compensation', 'parking charge appeal'],
+  metadataBase: new URL(BASE_URL),
+  // Most public guides already include the brand in their own title.
+  // Individual pages own their canonical URL, including the homepage.
+  title: HOME_TITLE,
+  description: HOME_DESCRIPTION,
   authors: [{ name: 'Paybacker LTD' }],
   creator: 'Paybacker LTD',
   publisher: 'Paybacker LTD',
@@ -61,27 +60,16 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     locale: 'en_GB',
-    url: 'https://paybacker.co.uk',
     siteName: 'Paybacker',
-    title: 'Paybacker — Fight Unfair Bills. Cancel Sneaky Subs. Recover Your Money.',
-    description: 'The UK app that spots price increases, drafts the dispute letter citing the exact law, and tracks your dispute through to the end.',
-    images: [
-      {
-        url: '/logo.png',
-        width: 512,
-        height: 512,
-        alt: 'Paybacker',
-      },
-    ],
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    images: [SHARE_IMAGE],
   },
   twitter: {
-    card: 'summary',
-    title: 'Paybacker — Fight Unfair Bills. Recover Your Money.',
-    description: 'AI dispute letters citing the exact UK law, drafted in 30 seconds and tracked to the end.',
-    images: ['/logo.png'],
-  },
-  alternates: {
-    canonical: 'https://paybacker.co.uk',
+    card: 'summary_large_image',
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    images: [SHARE_IMAGE],
   },
   icons: {
     icon: [

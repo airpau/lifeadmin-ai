@@ -1,68 +1,51 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import Script from 'next/script';
-import { hasConsent } from '@/lib/consent';
-
-function subscribeToConsent(notify: () => void) {
-  window.addEventListener('consent-updated', notify);
-  return () => window.removeEventListener('consent-updated', notify);
-}
+import { usePathname } from 'next/navigation';
+import { hasConsent, subscribeToConsent } from '@/lib/consent';
+import { pagePath, searchReferrer } from '@/lib/analytics/browser-events';
 
 const noConsent = () => false;
 const hasAnalyticsConsent = () => hasConsent('analytics');
 const hasMarketingConsent = () => hasConsent('marketing');
 
+// Keep vendor tags off forms, account pages, private links and callbacks.
+// Their document is removed on navigation or revocation. Loading a third-party
+// script in the app shell would leave its history and form listeners running.
 export default function TrackingScripts() {
-  const analyticsAllowed = useSyncExternalStore(subscribeToConsent, hasAnalyticsConsent, noConsent);
-  const marketingAllowed = useSyncExternalStore(subscribeToConsent, hasMarketingConsent, noConsent);
+  const pathname = usePathname();
+  const analytics = useSyncExternalStore(subscribeToConsent, hasAnalyticsConsent, noConsent);
+  const marketing = useSyncExternalStore(subscribeToConsent, hasMarketingConsent, noConsent);
+  const page = pagePath(pathname);
+  if (!page || page !== pathname || /^\/(auth|dashboard|upgrade|onboarding|check|brief)(\/|$)/.test(page)) return null;
 
+  // pagePath returns only static paths or restricted public article slugs.
+  const url = 'https://paybacker.co.uk' + page;
+  const advertiser = process.env.NEXT_PUBLIC_AWIN_ADVERTISER_ID;
   return (
     <>
-      {/* Google Analytics GA4 — analytics category */}
-      {analyticsAllowed && (
-        <>
-          <Script
-            src="https://www.googletagmanager.com/gtag/js?id=G-GRL9XKYTN1"
-            strategy="afterInteractive"
-          />
-          <Script id="ga4-init" strategy="afterInteractive">
-            {`
+      {analytics && (
+        <iframe hidden title="Page analytics" referrerPolicy="no-referrer" key={'analytics' + page}
+          srcDoc={`<!doctype html><meta name="referrer" content="no-referrer">
+            <script async src="https://www.googletagmanager.com/gtag/js?id=G-GRL9XKYTN1"></script>
+            <script>
               window.dataLayer = window.dataLayer || [];
-              function gtag(){dataLayer.push(arguments);}
+              function gtag(){ dataLayer.push(arguments); }
+              gtag('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied',
+                ad_user_data: 'denied', ad_personalization: 'denied' });
               gtag('js', new Date());
-              gtag('config', 'G-GRL9XKYTN1', { cookie_flags: 'SameSite=None;Secure' });
-            `}
-          </Script>
-        </>
+              gtag('config', 'G-GRL9XKYTN1', {
+                page_location: '${url}', page_title: '${page}', page_referrer: '${searchReferrer(document.referrer)}',
+                allow_google_signals: false, allow_ad_personalization_signals: false
+              });
+            </script>`}
+        />
       )}
-
-      {/* Meta Pixel — marketing category */}
-      {marketingAllowed && (
-        <>
-          <Script id="meta-pixel" strategy="afterInteractive">
-            {`
-              !function(f,b,e,v,n,t,s)
-              {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-              n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-              if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-              n.queue=[];t=b.createElement(e);t.async=!0;
-              t.src=v;s=b.getElementsByTagName(e)[0];
-              s.parentNode.insertBefore(t,s)}(window, document,'script',
-              'https://connect.facebook.net/en_US/fbevents.js');
-              fbq('set', 'autoConfig', 'false', '722806327584909');
-              fbq('init', '722806327584909');
-              fbq('track', 'PageView');
-            `}
-          </Script>
-        </>
-      )}
-
-      {/* Awin — marketing category */}
-      {marketingAllowed && process.env.NEXT_PUBLIC_AWIN_ADVERTISER_ID && (
-        <Script
-          src={`https://www.dwin1.com/${process.env.NEXT_PUBLIC_AWIN_ADVERTISER_ID}.js`}
-          strategy="afterInteractive"
+      {marketing && (
+        <iframe hidden title="Marketing measurement" referrerPolicy="no-referrer" key={'marketing' + page}
+          srcDoc={`<!doctype html><meta name="referrer" content="no-referrer">
+            <img width="1" height="1" alt="" src="https://www.facebook.com/tr?id=722806327584909&amp;ev=PageView&amp;dl=${encodeURIComponent(url)}">
+            ${advertiser && /^\d+$/.test(advertiser) ? `<script src="https://www.dwin1.com/${advertiser}.js"></script>` : ''}`}
         />
       )}
     </>

@@ -93,7 +93,7 @@ test('pricing presents monthly and yearly amounts without offering discontinued 
   await expect(page.locator('body')).not.toContainText(/Yapily|Money Hub|bank sync|Open Banking|2 years/i);
 });
 
-for (const route of ['/', '/check', '/pricing', '/how-it-works']) {
+for (const route of ['/', '/check', '/pricing', '/how-it-works', '/pocket-agent']) {
   test('accessible public page on a small screen ' + route, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(route);
@@ -104,3 +104,65 @@ for (const route of ['/', '/check', '/pricing', '/how-it-works']) {
     expect(scan.violations.map(v => [v.id, ...v.nodes.slice(0, 3).map(n => n.target)])).toEqual([]);
   });
 }
+
+test('Pocket Agent example, pricing and feature voting work on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  let votes = 0;
+  await page.route('**/api/feature-votes', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { counts: {} } });
+    votes++;
+    expect(route.request().postDataJSON()).toEqual({ feature: 'sms_agent' });
+    if (votes === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: { ok: true, counts: { sms_agent: 1 } } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Reject All' }).click();
+  await page.getByRole('link', { name: 'See Pocket Agent' }).click();
+  const pocket = page.locator('#pocket-agent');
+  await expect(page).toHaveURL(/#pocket-agent$/);
+  await expect(pocket.getByRole('heading', { name: 'What’s due next?' })).toBeInViewport();
+  await expect(page.locator('body')).not.toContainText(/no new app to download/i);
+  await expect(pocket).toContainText('£38.99');
+  await expect(pocket.getByRole('listitem')).toHaveCount(2);
+  await pocket.getByRole('button', { name: '30 days' }).click();
+  await expect(pocket).toContainText('£126.99');
+  await expect(pocket.getByRole('listitem')).toHaveCount(4);
+  expect(await pocket.evaluate(element => element.getBoundingClientRect().right)).toBeLessThanOrEqual(320);
+  await pocket.getByRole('button', { name: '7 days' }).click();
+  await expect(pocket).not.toContainText('Electricity');
+  await page.getByText('What should we build next?').click();
+  const sms = page.getByRole('button', { name: /Vote for Pocket Agent by text/ });
+  await sms.click();
+  await expect(page.locator('#vote').getByRole('alert')).toContainText('try again');
+  await sms.click();
+  await expect(page.getByRole('button', { name: /Voted for Pocket Agent by text/ })).toBeDisabled();
+  await page.getByRole('button', { name: 'Cookie Settings' }).click();
+  const prefs = page.getByRole('dialog', { name: 'Cookie preferences' });
+  await expect(prefs.getByLabel(/Analytics/)).not.toBeChecked();
+  await prefs.getByRole('button', { name: 'Cancel' }).click();
+  const pricing = page.locator('#pricing');
+  await pricing.getByRole('button', { name: 'Yearly' }).click();
+  await expect(pricing).toContainText('£199.99');
+  await pricing.getByRole('link', { name: 'View Household' }).click();
+  await expect(page).toHaveURL(/\/pricing\?billing=yearly#household$/);
+  await expect(page.getByRole('radio', { name: /Yearly/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#household .price')).toContainText('£199.99');
+  await expect(page.locator('#household .price')).toBeInViewport();
+});
+
+test('Pocket Agent keeps mobile chat off the sample bills and provides support in the menu', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/pocket-agent');
+  await page.getByRole('button', { name: 'Reject All' }).click();
+  await expect(page.getByLabel('Open chat')).toBeHidden();
+  const example = page.locator('figure');
+  await example.getByText('Inbox', { exact: true }).click();
+  await expect(example.getByText('Mobile plan')).toBeVisible();
+  await example.getByText('Disputes', { exact: true }).click();
+  await expect(example.getByText('Mobile complaint')).toBeVisible();
+  await page.getByLabel('Open menu').click();
+  const menu = page.getByRole('dialog', { name: 'Site navigation' });
+  await expect(menu.getByRole('button', { name: 'Chat with support' })).toBeVisible();
+  await menu.getByRole('link', { name: 'Chat setup' }).click();
+  await expect(page.getByRole('heading', { name: 'Connect a chat app' })).toBeInViewport();
+});

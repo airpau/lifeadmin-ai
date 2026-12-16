@@ -36,7 +36,8 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { PRICE_IDS } from '@/lib/stripe';
 import { TIER_DISPLAY_NAME, TIER_PRICE_GBP } from '@/lib/tier-rank';
-import { capture as posthogCapture } from '@/lib/posthog';
+import { capture, markCheckout } from '@/lib/posthog';
+import { hasConsent } from '@/lib/consent';
 
 // Basic-but-sensible email regex — local@host.tld, no spaces, no
 // double-@. Real validation is server-side; this just stops obvious
@@ -45,7 +46,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Read UTM params from the current URL — best-effort, never throws. */
 function readUtm(): { utm_source?: string; utm_medium?: string; utm_campaign?: string } {
-  if (typeof window === 'undefined') return {};
+  if (typeof window === 'undefined' || !hasConsent('marketing')) return {};
   try {
     const sp = new URLSearchParams(window.location.search);
     const out: { utm_source?: string; utm_medium?: string; utm_campaign?: string } = {};
@@ -105,6 +106,7 @@ export default function PricingCTA({ plan, className, children, style, billingCy
   const [gateError, setGateError] = useState<string | null>(null);
   const supabase = createClient();
   const priceId = priceIdFor(plan, billingCycle);
+  const selectPlan = () => capture('pricing_plan_selected', { tier: plan, interval: billingCycle });
 
   // Resolve auth state
   useEffect(() => {
@@ -139,7 +141,7 @@ export default function PricingCTA({ plan, className, children, style, billingCy
   // Free tier always routes to signup
   if (plan === 'free') {
     return (
-      <Link className={className} href="/auth/signup" style={style}>
+      <Link data-plan={plan} onClick={selectPlan} className={className} href="/auth/signup" style={style}>
         {children}
       </Link>
     );
@@ -149,7 +151,7 @@ export default function PricingCTA({ plan, className, children, style, billingCy
   // looks the same so the button doesn't pop in.
   if (isAuthed === null) {
     return (
-      <Link className={className} href={`/auth/signup?plan=${plan}`} style={style} aria-busy="true">
+      <Link data-plan={plan} onClick={selectPlan} className={className} href={`/auth/signup?plan=${plan}`} style={style} aria-busy="true">
         {children}
       </Link>
     );
@@ -170,11 +172,13 @@ export default function PricingCTA({ plan, className, children, style, billingCy
     if (!showEmailGate) {
       return (
         <a
+          data-plan={plan}
           className={className}
           href={`/auth/signup?plan=${plan}`}
           style={style}
           onClick={(e) => {
             e.preventDefault();
+            selectPlan();
             setGateEmail('');
             setGateError(null);
             setShowEmailGate(true);
@@ -215,17 +219,6 @@ export default function PricingCTA({ plan, className, children, style, billingCy
         });
       } catch {
         // Swallow — capture is best-effort.
-      }
-
-      try {
-        posthogCapture('lead_captured', {
-          source: 'pricing_page',
-          intended_tier: plan,
-          intended_billing_interval: billingCycle,
-          ...utm,
-        });
-      } catch {
-        // Swallow — analytics is best-effort.
       }
 
       // Pass the email through to signup so the form is pre-filled.
@@ -347,6 +340,7 @@ export default function PricingCTA({ plan, className, children, style, billingCy
       return;
     }
 
+    selectPlan();
     // Plan name and headline price come from the canonical tier tables,
     // not a `plan === 'pro' ? … : …` ternary. That ternary would have told
     // a Household buyer they were being charged £4.99/month.
@@ -413,11 +407,12 @@ export default function PricingCTA({ plan, className, children, style, billingCy
         return;
       }
       if (data.url) {
-        try { sessionStorage.setItem('awin_checkout', JSON.stringify({ tier: plan })); } catch { /* sessionStorage may be blocked */ }
+        markCheckout(plan, billingCycle);
         window.location.href = data.url;
         return;
       }
       if (data.upgraded && data.redirectUrl) {
+        capture('plan_change_confirmed', { tier: plan, interval: billingCycle });
         window.location.href = data.redirectUrl;
         return;
       }
@@ -449,6 +444,7 @@ export default function PricingCTA({ plan, className, children, style, billingCy
       className={className}
       href={`/auth/signup?plan=${plan}`}
       style={style}
+      data-plan={plan}
       onClick={handleClick}
       aria-busy={loading}
     >

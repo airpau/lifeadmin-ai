@@ -34,11 +34,17 @@ test('a failed sign-in offers a fresh attempt at the same destination', async ()
   assert.equal(recovery.headers.get('location'), 'https://example.test/auth/reset-password?error=recovery');
 });
 
-test('proxy preserves attribution on a dashboard redirect and routes password codes to the shared exchange', async (t) => {
+test('proxy preserves opted-in attribution on a dashboard redirect and routes password codes to the shared exchange', async (t) => {
   const original = process.env;
   process.env = { ...original, NEXT_PUBLIC_SUPABASE_URL: 'https://test.invalid', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'fixture', NEXT_PUBLIC_WAITLIST_MODE: 'false' };
   t.after(() => { process.env = original; });
-  const signup = await proxy(new NextRequest('https://example.test/dashboard/profile?utm_source=test&awc=sample'));
+  const landing = 'https://example.test/dashboard/profile?utm_source=test&awc=sample';
+  const before = await proxy(new NextRequest(landing));
+  assert.ok(before instanceof NextResponse);
+  assert.equal(before.cookies.has('pb_utm_source'), false);
+  assert.equal(before.cookies.has('awc'), false);
+  const consent = encodeURIComponent(JSON.stringify({ analytics: false, marketing: true }));
+  const signup = await proxy(new NextRequest(landing, { headers: { cookie: 'pb_consent=' + consent } }));
   assert.ok(signup instanceof NextResponse);
   assert.equal(signup.cookies.get('pb_utm_source')?.value, 'test');
   assert.equal(signup.cookies.get('awc')?.value, 'sample');

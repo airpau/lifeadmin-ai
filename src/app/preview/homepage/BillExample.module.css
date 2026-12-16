@@ -1,60 +1,76 @@
+.frame { position: relative; display: grid; place-items: center; isolation: isolate; }
+.frame::before {
+  content: ''; position: absolute; inset: -12% -14%; z-index: -1;
+  background: radial-gradient(ellipse, #67edb5 10%, #a1f8d5 38%, transparent 69%);
+}
+.rings {
+  position: absolute; width: 133%; max-width: none; pointer-events: none;
+  stroke: #05af794a; stroke-width: 1.2; z-index: -1;
+}
 .example {
-  background: linear-gradient(135deg, #12253a, #091425 80%);
-  color: #f5fafc;
-  padding: clamp(18px, 2.3vw, 32px);
-  border: 1px solid #26394c;
-  border-radius: 30px;
-  box-shadow: 0 32px 64px -30px #0c423e66, inset 0 1px #ffffff12;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-  margin: 0 auto;
-  width: min(100%, 510px);
+  background: white; padding: clamp(20px, 2.2vw, 30px); border-radius: 28px;
+  box-shadow: 0 26px 60px -22px #0c493940, 0 4px 12px #183d3008;
+  border: 1px solid #d7e6df; width: min(100%, 468px);
+  font-size: 14px; font-variant-numeric: tabular-nums;
 }
-.header, .header strong, .options, .options button, .total, .total span, .next {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+.example figcaption, .options, .options button, .total, .total span, .next {
+  display: flex; align-items: center; gap: 8px;
 }
-.header strong { font-size: 18px; letter-spacing: -.025em; }
-.header svg { color: #71e9bc; }
-.header span { color: #bdcedc; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
-.options { gap: 3px; margin: 22px 0; padding: 4px; background: #050f1e; border: 1px solid #2d3a4a; border-radius: 15px; }
+.example figcaption { font-weight: 730; font-size: 18px; letter-spacing: -.035em; }
+.example figcaption svg { color: var(--green); }
+.example figcaption span {
+  margin-left: auto; color: var(--text); font-size: 12px; letter-spacing: .015em; font-weight: 500;
+}
+.options { gap: 2px; margin: 20px 0; padding: 4px; background: #f0f4f3; border-radius: 15px; }
 .options button {
-  flex: 1; justify-content: center; background: transparent; color: #ced9e3;
-  min-height: 42px; padding: 0 9px; border-radius: 11px; font-weight: 600;
-  font-size: 13px; cursor: pointer;
+  flex: 1; justify-content: center; color: #3f5356; gap: 6px;
+  min-height: 40px; padding: 0 10px; border-radius: 11px; font-weight: 600; font-size: 13px; cursor: pointer;
 }
-.options button:hover { background: #20364b; }
-.options button[aria-pressed="true"] { background: #a1f3d4; color: #093a30; }
-.options button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
-.total { color: #bdcedc; align-items: flex-end; }
-.total strong { display: block; font-size: clamp(30px, 3.2vw, 44px); line-height: 1.18; letter-spacing: -.045em; color: white; }
-.total span { gap: 4px; color: #ffd28b; font-size: 13px; margin-bottom: 5px; font-weight: 600; }
+.options button:hover { color: var(--green); }
+.options button[aria-pressed="true"] { background: var(--ink); color: white; }
+.total { color: var(--text); font-size: 13px; align-items: end; justify-content: space-between; }
+.total strong {
+  display: block; font-size: clamp(33px, 3.3vw, 42px); line-height: 1.13; font-weight: 690;
+  letter-spacing: -.055em; color: var(--ink); margin-top: 2px;
+}
+.total span {
+  gap: 3px; background: #fff0dc; color: #8c4008; border-radius: 99px;
+  padding: 5px 9px; font-weight: 600; font-size: 12px; margin-bottom: 4px;
+}
 .plot {
-  margin: 15px 0 22px; display: flex; height: 142px; color: #b5c3d2;
-  background: repeating-linear-gradient(0deg, #ffffff11 0 1px, transparent 1px 32px) 0 -26px;
-  font-size: 12px; line-height: 18px;
+  margin: 16px 0 20px; display: flex; height: 138px;
+  background: repeating-linear-gradient(0deg, #e8efec 0 1px, transparent 1px 29px) 0 -25px;
+  font-size: 12px; color: var(--text); line-height: 18px;
 }
 .plot div { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
-.plot span { color: #d8e4ee; font-weight: 600; }
-.plot i { width: 56%; max-width: 46px; margin: 4px 0 8px; border-radius: 7px 7px 1px 1px; background: linear-gradient(#6de7bc, #239a82); }
-.plot div:last-child i { background: repeating-linear-gradient(135deg, #ffc76a 0 5px, #ffdb9f 5px 8px); }
-.plot div:last-child span { color: #ffd28b; }
-a.next { text-decoration: none; border-top: 1px solid #ffffff29; padding-top: 18px; font-size: 14px; line-height: 1.5; gap: 18px; }
-.next span { color: #c6d4e2; }
-.next strong { display: block; color: #fff; font-size: 16px; margin-bottom: 2px; }
-.next svg { color: #70e6b9; flex-shrink: 0; }
+.plot span { font-weight: 600; color: #324946; }
+.plot i {
+  width: 60%; max-width: 44px; margin: 4px 0 7px; border-radius: 8px 8px 2px 2px;
+  background: linear-gradient(#62dfad, #a1f1d0);
+}
+.plot div:last-child i { background: repeating-linear-gradient(135deg, #ffa961 0 5px, #ffbf81 5px 9px); }
+.plot div:last-child span { color: #a14a0c; }
+@media (prefers-reduced-motion: no-preference) { .plot i { transition: height .3s ease; } }
+.next {
+  border-top: 1px solid var(--line); padding-top: 17px; gap: 14px;
+  justify-content: space-between; color: var(--text); font-size: 13px;
+}
+.next strong { display: block; color: var(--green); font-size: 15px; margin-top: 2px; font-weight: 650; }
+.next svg { flex-shrink: 0; color: var(--green); }
 .next:hover strong { text-decoration: underline; text-underline-offset: 3px; }
-@media (prefers-reduced-motion: no-preference) {
-  .plot i { transition: height .32s ease; }
+@media (max-width: 520px) {
+  .example { border-radius: 22px; padding: 18px; }
+  .options button { padding: 0 6px; font-size: 12px; }
+  .options { margin: 16px 0; }
+  .plot { height: 125px; margin-block: 13px 16px; }
 }
-@media (max-width: 500px), (min-width: 901px) and (max-width: 1080px) {
+@media (max-width: 410px) {
   .options svg { display: none; }
-  .options button { padding: 0 4px; }
-  .total span { font-size: 12px; text-align: right; }
+  .total span { font-size: 11px; padding-inline: 6px; }
+  .next { font-size: 12px; }
 }
-@media (max-width: 360px) {
+@media (max-width: 355px) {
   .example { padding: 14px; }
-  .total span { max-width: 105px; }
+  .total strong { font-size: 28px; }
+  .total span svg { display: none; }
 }

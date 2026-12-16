@@ -18,6 +18,7 @@
  */
 
 import Link from 'next/link';
+import { capture } from '@/lib/posthog';
 import { rememberDraft, signupForDraft } from '@/lib/check/draft';
 import { checkAmount, isIncidentDate } from '@/lib/check/validation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -176,6 +177,7 @@ export default function CheckClient() {
       setError('Enter a valid date no later than today.');
       return;
     }
+    capture('case_check_started');
     setLoading(true);
     setError(null);
     try {
@@ -197,13 +199,16 @@ export default function CheckClient() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.strength || typeof data.letter !== 'string') {
+        capture('case_check_finished', { result: 'error' });
         setError(typeof data?.error === 'string' ? data.error : 'Something went wrong. Please try again.');
         return;
       }
+      capture('case_check_finished', { result: 'success' });
       setResult(data as CheckResult);
       setStep(2);
       window.setTimeout(scrollTop, 30);
     } catch {
+      capture('case_check_finished', { result: 'error' });
       setError('We could not reach the checker. Check your connection and try again.');
     } finally {
       setLoading(false);
@@ -213,6 +218,7 @@ export default function CheckClient() {
   const revealLetter = () => {
     setError(null);
     setCopied(false);
+    capture('draft_letter_opened');
     setStep(3);
     window.requestAnimationFrame(scrollTop);
   };
@@ -222,6 +228,7 @@ export default function CheckClient() {
     setError(null);
     try {
       await navigator.clipboard.writeText(result.letter);
+      capture('draft_letter_copied');
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2600);
     } catch {

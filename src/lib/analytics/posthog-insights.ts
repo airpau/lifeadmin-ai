@@ -165,11 +165,11 @@ function parseFunnel(json: Insight | null, labels: string[]): FunnelStats | null
 
 // The acquisition funnel reused by the brief and the command.
 const SIGNUP_FUNNEL_EVENTS = [
-  { id: '$pageview', name: 'Homepage' },
+  { id: '$pageview', name: 'Homepage', properties: [{ key: '$pathname', operator: 'exact', value: '/' }] },
   {
     id: '$pageview',
     name: 'Signup page',
-    properties: [{ key: '$current_url', operator: 'icontains', value: '/signup' }],
+    properties: [{ key: '$pathname', operator: 'exact', value: '/auth/signup' }],
   },
   { id: 'user_signed_up', name: 'Signed up' },
 ];

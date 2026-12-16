@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext } from '@playwright/test';
 
-async function signIn(context: BrowserContext, baseURL?: string) {
+async function signIn(context: BrowserContext, baseURL?: string, analytics = false) {
   const user = {
     id: 'fixture', email: 'member@example.test',
     user_metadata: { terms_accepted_at: '2026-01-01', welcome_sent_at: '2026-01-01', first_name: 'Emma' },
@@ -8,7 +8,7 @@ async function signIn(context: BrowserContext, baseURL?: string) {
   const session = { access_token: 'fixture', refresh_token: 'fixture', expires_at: Math.floor(Date.now() / 1000) + 3600, user };
   await context.addCookies([
     { url: baseURL!, name: 'sb-127-auth-token', value: 'base64-' + Buffer.from(JSON.stringify(session)).toString('base64url') },
-    { url: baseURL!, name: 'pb_consent', value: encodeURIComponent(JSON.stringify({ analytics: false, marketing: false, functional: false })) },
+    { url: baseURL!, name: 'pb_consent', value: encodeURIComponent(JSON.stringify({ analytics, marketing: false, functional: false })) },
   ]);
   return user;
 }
@@ -119,11 +119,13 @@ test('consenting on the first guide records it once, strips parameters and links
 });
 
 test('Pocket Agent filters saved renewals, downloads a reminder and lets the member retry saving one preference', async ({ page, baseURL, context }) => {
-  const user = await signIn(context, baseURL);
+  const user = await signIn(context, baseURL, true);
   await page.setViewportSize({ width: 390, height: 844 });
   const saved: { events: { event: string; email: boolean }[] }[] = [];
   const unexpected: string[] = [];
   const mutes: (string | null)[] = [];
+  const events: { event: string }[] = [];
+  let setupStarted = false;
   await page.route('**/*', route => {
     const request = route.request();
     const { hostname, pathname } = new URL(request.url());
@@ -132,6 +134,10 @@ test('Pocket Agent filters saved renewals, downloads a reminder and lets the mem
     if (pathname === '/rest/v1/profiles') return route.fulfill({ json: { first_name: 'Emma', subscription_tier: 'pro' } });
     if (pathname.startsWith('/rest/')) return route.fulfill({ json: [] });
     if (!pathname.startsWith('/api/')) return route.continue();
+    if (pathname === '/api/analytics') {
+      events.push(request.postDataJSON());
+      return route.fulfill({ json: { ok: true } });
+    }
     if (pathname === '/api/pocket-agent/brief') return route.fulfill({ json: {
       asOf: '2027-01-01T12:00:00Z', pendingFindings: 2, review: 1,
       inboxes: { connected: 1, needsAttention: 1, neverScanned: 0, lastScan: '2027-01-01T10:15:00Z' },
@@ -141,8 +147,15 @@ test('Pocket Agent filters saved renewals, downloads a reminder and lets the mem
       ],
     } });
     if (pathname === '/api/telegram/link-code') return route.fulfill({ json: {
-      linked: true, session: { linked_at: '2027-01-01', last_message_at: null, telegram_username: null },
+      linked: !setupStarted, session: { linked_at: '2027-01-01', last_message_at: null, telegram_username: null },
     } });
+    if (pathname === '/api/whatsapp/link-code') {
+      if (request.method() === 'POST') setupStarted = true;
+      return route.fulfill({ json: {
+        linked: false, canUse: true, senderPhone: '',
+        pendingCode: setupStarted ? { code: 'ABC234', expires_at: new Date(Date.now() + 600_000).toISOString() } : null,
+      } });
+    }
     if (pathname === '/api/notification-preferences') {
       if (request.method() === 'PATCH') {
         mutes.push(request.postDataJSON().alerts_paused_until);
@@ -167,6 +180,7 @@ test('Pocket Agent filters saved renewals, downloads a reminder and lets the mem
   await expect(briefing.getByText('Example Gym', { exact: false }).first()).toBeVisible();
   await expect(briefing).not.toContainText('Example Mobile');
   await expect(briefing.getByRole('link', { name: 'Review 2 email findings' })).toHaveAttribute('href', '/dashboard#email-scanner');
+  await briefing.getByRole('button', { name: '7 days' }).click();
   await briefing.getByRole('button', { name: '30 days' }).click();
   await expect(briefing).toContainText('Example Mobile');
   await expect(briefing).toContainText('£19.99');
@@ -178,6 +192,9 @@ test('Pocket Agent filters saved renewals, downloads a reminder and lets the mem
   await page.getByRole('button', { name: 'Remove mute' }).click();
   await expect(page.getByText('Mute proactive chat reminders')).toBeVisible();
   expect(mutes).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), null]);
+  await page.getByRole('button', { name: /^WhatsApp/ }).click();
+  await page.getByRole('button', { name: 'Generate link code' }).click();
+  await expect(page.getByText('LINK ABC234', { exact: true })).toBeVisible();
   await briefing.getByRole('link', { name: 'Alert preferences' }).click();
   const setting = page.getByLabel('Renewal reminder via email');
   await expect(setting).toBeChecked();
@@ -191,6 +208,12 @@ test('Pocket Agent filters saved renewals, downloads a reminder and lets the mem
   expect(saved).toHaveLength(2);
   expect(saved[0].events).toEqual([expect.objectContaining({ event: 'renewal_reminder', email: false })]);
   expect(saved[1]).toEqual(saved[0]);
+  const expected = [
+    'alert_preferences_saved', 'calendar_reminder_download_started',
+    'pocket_briefing_period_changed', 'pocket_chat_setup_started',
+  ];
+  await expect.poll(() => events.map(e => e.event).filter(event => expected.includes(event)).sort()).toEqual(expected);
+  expect(JSON.stringify(events)).not.toMatch(/Example Gym|Example Mobile|14\.99|ABC234|member@example|2027-01-01/);
   expect(unexpected).toEqual([]);
 });
 

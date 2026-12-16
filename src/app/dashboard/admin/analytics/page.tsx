@@ -12,8 +12,9 @@
 
 import { useEffect, useState } from 'react';
 import AdminPage from '@/components/admin/AdminPage';
+import type { SiteTraffic } from '@/lib/analytics/site-traffic';
 import {
-  Loader2, RefreshCw, Users,
+  Globe, Loader2, RefreshCw, Users,
   Receipt, Calendar, Scale,
   Plug, Sparkles, Bot,
 } from 'lucide-react';
@@ -158,6 +159,8 @@ export default function AdminAnalyticsPage() {
       }
     >
 
+      <TrafficSummary key={data.generated_at} />
+
       {/* ─ USERS ─────────────────────────────────────────────────────── */}
       <Section icon={Users} title="Users" subtitle="Who's on the platform">
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -259,6 +262,56 @@ export default function AdminAnalyticsPage() {
         )}
       </Section>
     </AdminPage>
+  );
+}
+
+function TrafficSummary() {
+  const [traffic, setTraffic] = useState<SiteTraffic | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/admin/analytics?section=traffic', { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error('Traffic unavailable');
+        const result: SiteTraffic = await response.json();
+        if (!controller.signal.aborted) setTraffic(result);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setTraffic({ status: 'unavailable' });
+      });
+    return () => controller.abort();
+  }, []);
+
+  const format = (count: number | null) => count === null ? '—' : count.toLocaleString('en-GB');
+  return (
+    <Section icon={Globe} title="Site traffic" subtitle="paybacker.co.uk · Last 30 days compared with the previous 30 days">
+      <div aria-live="polite" className="text-sm text-slate-700">
+        {!traffic && <p>Loading traffic…</p>}
+        {traffic?.status === 'unconfigured' && <p>PostHog reporting is not configured.</p>}
+        {traffic?.status === 'unavailable' && <p>Couldn’t load PostHog traffic. Refresh to try again.</p>}
+        {traffic?.status === 'ready' && <>
+          {traffic.stale && (
+            <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
+              No page views recorded in 48 hours. This could reflect low traffic, consent choices or a tracking issue.
+            </p>
+          )}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {([
+              ['views', 'Page views'], ['browsers', 'Browser IDs'], ['google', 'From Google'], ['home', 'Homepage'],
+              ['check', 'Case check'], ['signup', 'Sign-up page'], ['pocket', 'Pocket Agent'], ['pricing', 'Pricing'],
+            ] as const).map(([key, label]) => (
+              <Stat key={key} label={label} value={format(traffic.current[key])}
+                subtext={'Previous ' + format(traffic.previous[key])} />
+            ))}
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-slate-600">
+            Apart from page views, counts are distinct browser IDs with analytics consent. One person can use several browsers.
+            Google covers google.com and google.co.uk. A dash hides groups below {traffic.minimum} IDs.
+            Changes in tracking or consent can affect comparisons.
+          </p>
+        </>}
+      </div>
+    </Section>
   );
 }
 

@@ -48,6 +48,7 @@ import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { markCheckout, capture } from '@/lib/posthog';
 import { PRICE_IDS, priceIdToTier, priceIdToCycle } from '@/lib/stripe';
 import { ArrowLeft, CheckCircle2, CreditCard, Loader2, ShieldCheck, AlertTriangle, Lock } from 'lucide-react';
 
@@ -233,12 +234,12 @@ function UpgradeInner() {
 
       if (data.url) {
         // Fresh subscription — hand off to Stripe Checkout.
-        try { sessionStorage.setItem('awin_checkout', JSON.stringify({ tier: plan })); }
-        catch { /* sessionStorage may be blocked */ }
+        markCheckout(plan, cycle);
         window.location.href = data.url;
         return;
       }
       if (data.upgraded && data.redirectUrl) {
+        capture('plan_change_confirmed', { tier: plan, interval: cycle });
         window.location.href = data.redirectUrl;
         return;
       }

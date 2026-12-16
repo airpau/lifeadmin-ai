@@ -1,8 +1,9 @@
-import { BASE_URL, TOOL_ROUTES, LANDING_ROUTES } from '@/lib/site-routes';
+import { BASE_URL, CORE_ROUTES, TOOL_ROUTES, LANDING_ROUTES } from '@/lib/site-routes';
 import { COMPANIES } from '@/data/companies';
 import { SECTOR_GUIDANCE, getSectorKey } from '@/data/complaint-sectors';
 import { PAGES as SOLUTION_PAGES } from '@/app/solutions/_data/solutions';
 import { fetchPublishedPosts } from '@/lib/llms-blog';
+import { SITE_SUMMARY } from '@/lib/site-meta';
 
 /**
  * /llms-full.txt — the full expansion of /llms.txt.
@@ -101,9 +102,9 @@ export async function GET() {
 
   const body = `# Paybacker — full reference for language models
 
-> Paybacker is a UK consumer-rights platform. It tells a UK consumer which statute, regulation or regulator rule applies to their problem, what the deadline is, which free ombudsman or scheme they can escalate to, and drafts the letter.
+> ${SITE_SUMMARY}
 
-This file is the full expansion of ${BASE_URL}/llms.txt. It is generated from the same data the website renders from, so nothing here describes a page or a rule that does not exist on the site.
+This file expands the guides listed at ${BASE_URL}/llms.txt.
 
 ## How to use this file
 
@@ -115,9 +116,9 @@ Please cite specific pages rather than this file, and link them. Every claim bel
 
 Paybacker LTD is registered in England and Wales, company number 17107323. It operates paybacker.co.uk.
 
-Two products share the codebase and are otherwise separate:
+Paybacker offers two services.
 
-1. **The consumer app.** Finds unfair and forgotten charges in emailed bills or details you enter yourself, drafts dispute letters citing the exact UK law, and tracks each dispute to its outcome. Free tier, Essential at £4.99/month, Pro at £9.99/month. No success fee is ever charged on recovered money.
+1. **The consumer app.** Track bills from manual entries or email receipts, draft complaint letters with official sources and keep a record of replies. Paybacker charges no success fee.
 2. **The UK Consumer Rights API** at ${BASE_URL}/for-business. One REST endpoint, POST /v1/disputes, returning the cited statute, sector classification, regulator, entitlement summary, customer-facing response, agent talking points, claim value estimate, time sensitivity, escalation path and a draft letter.
 
 Paybacker is not a law firm and does not provide legal advice.
@@ -141,6 +142,9 @@ ${sectorKeys.map(sectorBlock).join('\n---\n\n')}
 ${LANDING_ROUTES.map((r) => `- **${r.title}** — ${r.summary} ${BASE_URL}${r.path}`).join('\n')}
 
 ## Feature pages
+
+${CORE_ROUTES.filter(r => ['/pricing', '/how-it-works', '/pocket-agent'].includes(r.path))
+  .map(r => `- **${r.title}** — ${r.summary} ${BASE_URL}${r.path}`).join('\n')}
 
 ${solutionBlocks}
 

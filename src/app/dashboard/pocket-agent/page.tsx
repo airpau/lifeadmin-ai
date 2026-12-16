@@ -4,9 +4,8 @@
  * /dashboard/pocket-agent
  *
  * Single page for setting up the Pocket Agent on either Telegram or
- * WhatsApp. The two channels are mutually exclusive — connecting one
- * disconnects the other automatically (enforced by the
- * `tg_enforce_pocket_agent_mutex` Postgres trigger).
+ * WhatsApp. The database rejects simultaneous active sessions. Generating
+ * a WhatsApp code deactivates Telegram. The reverse needs a manual disconnect.
  *
  * UI: tab switcher at top picks which channel to set up. WhatsApp is
  * Pro-only and shows an upgrade card for Free / Essential users.
@@ -15,6 +14,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { pauseDate } from '@/lib/notifications/preferences';
+import { capture } from '@/lib/posthog';
 import { PocketBriefing } from './PocketBriefing';
 import {
   MessageCircle,
@@ -175,7 +175,7 @@ export default function PocketAgentPage() {
 
       <div id="channels" className="scroll-mt-24">
         <h2 className="text-lg font-bold text-slate-900">Connect a chat app</h2>
-        <p className="text-sm text-slate-600">Choose one channel. Switching disconnects your current chat.</p>
+        <p className="text-sm text-slate-600">You can link one app at a time. To switch, disconnect your current chat first.</p>
       </div>
       {loading && <p role="status" className="text-sm text-slate-600">Checking chat settings…</p>}
       {error && (
@@ -294,7 +294,9 @@ export default function PocketAgentPage() {
       <div className="flex items-start gap-3 p-4 bg-white/30 border border-slate-200/30 rounded-xl">
         <Shield className="h-4 w-4 text-slate-500 flex-shrink-0 mt-0.5" />
         <p className="text-xs text-slate-500">
-          Pocket Agent can only access your Paybacker account — it cannot make payments. You can disconnect at any time. Reply <code className="bg-slate-100 px-1 py-0.5 rounded">STOP</code> on either channel to opt out.
+          Pocket Agent cannot make payments. Disconnect here at any time or send{' '}
+          <code className="bg-slate-100 px-1 py-0.5 rounded">/unlink</code> on Telegram or{' '}
+          <code className="bg-slate-100 px-1 py-0.5 rounded">STOP</code> on WhatsApp.
         </p>
       </div>
     </div>
@@ -324,6 +326,7 @@ function TelegramPanel({
         const b = await r.json().catch(() => ({}));
         throw new Error(b.error || 'Failed to generate code');
       }
+      capture('pocket_chat_setup_started');
       await onChange();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Unknown error');
@@ -423,7 +426,7 @@ function TelegramPanel({
           <div className="text-sm text-amber-900">
             <p className="font-semibold">WhatsApp is your active channel.</p>
             <p className="text-amber-800 mt-0.5">
-              Linking Telegram will automatically disconnect WhatsApp — only one Pocket Agent channel can be active at a time.
+              Select WhatsApp above and choose Disconnect before linking Telegram.
             </p>
           </div>
         </div>
@@ -432,18 +435,18 @@ function TelegramPanel({
         <li className="flex items-start gap-3">
           <span className="flex-shrink-0 w-6 h-6 rounded-full bg-orange-500/20 text-orange-600 text-xs font-bold flex items-center justify-center">1</span>
           <p className="text-sm text-slate-900">
-            Open Telegram and search for{' '}
+            Open the Paybacker bot on Telegram at{' '}
             <a href="https://t.me/Paybackercoukbot" target="_blank" rel="noopener noreferrer" className="text-orange-600 hover:text-amber-300 underline">@Paybackercoukbot</a>.
           </p>
         </li>
         <li className="flex items-start gap-3">
           <span className="flex-shrink-0 w-6 h-6 rounded-full bg-orange-500/20 text-orange-600 text-xs font-bold flex items-center justify-center">2</span>
-          <p className="text-sm text-slate-900">Tap <strong>&ldquo;Start&rdquo;</strong> to begin.</p>
+          <p className="text-sm text-slate-900">Tap <strong>Start</strong> in Telegram, then generate a link code here. It lasts 15 minutes.</p>
         </li>
         <li className="flex items-start gap-3">
           <span className="flex-shrink-0 w-6 h-6 rounded-full bg-orange-500/20 text-orange-600 text-xs font-bold flex items-center justify-center">3</span>
           <p className="text-sm text-slate-900">
-            Enter: <code className="text-orange-600 bg-slate-100 px-1.5 py-0.5 rounded">/link YOUR_CODE</code>
+            Choose <strong>Copy command</strong> below, then paste and send the <code className="text-slate-900 bg-slate-100 px-1.5 py-0.5 rounded">/link</code> command and code to the bot in Telegram.
           </p>
         </li>
       </ol>
@@ -549,6 +552,7 @@ function WhatsAppPanel({
         const b = await r.json().catch(() => ({}));
         throw new Error(b.error || 'Failed to generate code');
       }
+      capture('pocket_chat_setup_started');
       await onChange();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Unknown error');
@@ -645,7 +649,7 @@ function WhatsAppPanel({
       <div>
         <h3 className="text-slate-900 font-semibold mb-1">Set up WhatsApp</h3>
         <p className="text-slate-600 text-sm">
-          Included with Paybacker Pro. We learn your phone number from the message you send us — no form-filling, no typos.
+          Included with Paybacker Pro. Your message verifies your phone number. We save it to your profile if you haven’t added one.
         </p>
       </div>
 
@@ -655,7 +659,7 @@ function WhatsAppPanel({
           <div className="text-sm text-amber-900">
             <p className="font-semibold">Telegram is your active channel.</p>
             <p className="text-amber-800 mt-0.5">
-              Linking WhatsApp will automatically disconnect Telegram — only one Pocket Agent channel can be active at a time.
+              Generating a WhatsApp code disconnects Telegram immediately, even before you send the code.
             </p>
           </div>
         </div>
@@ -664,7 +668,7 @@ function WhatsAppPanel({
       <ol className="space-y-4">
         <li className="flex items-start gap-3">
           <span className="flex-shrink-0 w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-600 text-xs font-bold flex items-center justify-center">1</span>
-          <p className="text-sm text-slate-900">Tap <em>Generate link code</em> below to get your 6-character code.</p>
+          <p className="text-sm text-slate-900">Tap <em>Generate link code</em> below. Your six-character code lasts 10 minutes.</p>
         </li>
         <li className="flex items-start gap-3">
           <span className="flex-shrink-0 w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-600 text-xs font-bold flex items-center justify-center">2</span>
@@ -675,7 +679,7 @@ function WhatsAppPanel({
         <li className="flex items-start gap-3">
           <span className="flex-shrink-0 w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-600 text-xs font-bold flex items-center justify-center">3</span>
           <p className="text-sm text-slate-900">
-            Send: <code className="text-emerald-600 bg-slate-100 px-1.5 py-0.5 rounded">LINK YOUR_CODE</code> (we&apos;ll prefill it for you).
+            Send the prefilled message, or type <code className="text-emerald-600 bg-slate-100 px-1.5 py-0.5 rounded">LINK</code> followed by a space and your code.
           </p>
         </li>
       </ol>

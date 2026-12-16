@@ -23,7 +23,7 @@ export function MarkNav({ active }: { active?: NavLabel }) {
   ];
   return (
     <div className="nav-shell">
-      <nav className="nav-pill" aria-label="Primary">
+      <nav className="nav-pill" aria-label="Primary" data-track="navigation">
         <Link className="nav-logo" href="/">
           <span className="pay">Pay</span>
           <span className="backer">backer</span>
@@ -47,7 +47,7 @@ export function MarkNav({ active }: { active?: NavLabel }) {
 
 export function MarkFoot() {
   return (
-    <footer>
+    <footer data-track="footer">
       <div className="wrap">
         <div className="footer-grid">
           <div className="footer-brand">
@@ -119,6 +119,7 @@ export function MarkFoot() {
 export type TocItem = { id: string; label: string };
 
 export type PostAsideCTAProps = {
+  desktopOnly?: boolean;
   eyebrow?: string;
   title: string;
   description: string;
@@ -141,7 +142,7 @@ export type PostShellProps = {
   category?: string;
   title: string;
   dek?: string;
-  dateLabel: string;
+  dateLabel?: string;
   readTime?: string;
   toc?: TocItem[];
   aside?: PostAsideCTAProps;
@@ -177,19 +178,21 @@ export function PostShell({
     ctaHref: SIGNUP_HREF,
   };
   const asideProps = aside ?? defaultAside;
+  const hasToc = toc && toc.length > 0;
+  const wrap = hasToc ? 'wrap' : 'wrap post-guide';
 
   return (
     <div className="m-blog-root">
       {jsonLd ? (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
         />
       ) : null}
       <MarkNav active={section === 'blog' ? 'Blog' : undefined} />
       <main>
         <section className="section-light" style={{ paddingTop: 64 }}>
-          <div className="wrap">
+          <div className={wrap}>
             <div className="post-breadcrumb">
               {section === 'blog' ? (
                 <>
@@ -212,7 +215,7 @@ export function PostShell({
               <div>
                 <div style={{ fontSize: 14, fontWeight: 600 }}>Paybacker</div>
                 <div style={{ fontSize: 13, color: 'var(--text-tertiary)' }}>
-                  {dateLabel}{readTime ? ` · ${readTime}` : ''}
+                  {[dateLabel, readTime].filter(Boolean).join(' · ')}
                 </div>
               </div>
             </div>
@@ -220,27 +223,25 @@ export function PostShell({
         </section>
 
         <section className="section-light" style={{ paddingTop: 56, paddingBottom: 96 }}>
-          <div className="wrap">
+          <div className={wrap}>
             <div className="post-body-grid">
               {/* TOC */}
-              <aside className="post-toc" aria-label="On this page">
-                {toc && toc.length > 0 ? (
-                  <>
-                    <div className="post-toc-title">On this page</div>
-                    {toc.map((item) => (
-                      <a key={item.id} href={`#${item.id}`} className="post-toc-link">
-                        {item.label}
-                      </a>
-                    ))}
-                  </>
-                ) : null}
-              </aside>
+              {hasToc && (
+                <aside className="post-toc" aria-label="On this page">
+                  <div className="post-toc-title">On this page</div>
+                  {toc.map((item) => (
+                    <a key={item.id} href={`#${item.id}`} className="post-toc-link">
+                      {item.label}
+                    </a>
+                  ))}
+                </aside>
+              )}
 
               {/* Body */}
               <div className="post-body">{children}</div>
 
               {/* Aside CTA */}
-              <aside className="post-aside">
+              <aside className={asideProps.desktopOnly ? 'post-aside desktop-only' : 'post-aside'} data-track="sidebar">
                 <PostAsideCTA {...asideProps} />
               </aside>
             </div>

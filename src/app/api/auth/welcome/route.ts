@@ -5,6 +5,7 @@ import { sendOnboardingEmail } from '@/lib/email/onboarding-sequence';
 import { resend, FROM_EMAIL } from '@/lib/resend';
 import { notifyAgents } from '@/lib/agent-notify';
 import { trackSignup } from '@/lib/meta-conversions';
+import { readConsent } from '@/lib/consent';
 import { captureServer } from '@/lib/posthog-server';
 import { sendFounderAlert } from '@/lib/telegram/founder-alert';
 
@@ -96,8 +97,8 @@ export async function POST(request: NextRequest) {
     // Notify AI agents about new signup
     notifyAgents('new_signup', `New signup: ${name || email}`, `New user signed up: ${email} (${name || 'no name'}). User ID: ${userId || 'unknown'}. Tier: ${tier}. Provider: ${provider}. Time: ${new Date().toISOString()}`, 'system').catch(() => {});
 
-    // Meta Conversions API - server-side Lead event (deduplicates with client Pixel)
-    trackSignup({
+    // Advertising consent is separate from product analytics.
+    if (readConsent(request.cookies.get('pb_consent')?.value)?.marketing) trackSignup({
       email,
       userId: userId || '',
       firstName: name || undefined,
@@ -108,7 +109,7 @@ export async function POST(request: NextRequest) {
     // PostHog server-side signup conversion. This route is idempotent
     // (welcome_sent_at short-circuits above) and every signup path drains
     // through it, so this fires exactly once per new user.
-    captureServer('user_signed_up', userId, { email, signup_method: signupMethod });
+    captureServer('user_signed_up', '', { signup_method: provider === 'apple' ? 'apple' : signupMethod });
 
     // Stamp idempotency flag so a re-call (e.g. dashboard layout firing
     // on the next render before the user_metadata read settles) becomes

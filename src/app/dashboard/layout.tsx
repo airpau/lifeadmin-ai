@@ -1,6 +1,7 @@
 'use client';
 
 import { createClient } from '@/lib/supabase/client';
+import { signupAnalyticsHeaders } from '@/lib/posthog';
 import { useRouter } from 'next/navigation';
 import { useEffect, useEffectEvent, useState } from 'react';
 import DashboardLoading from './loading';
@@ -116,8 +117,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         if (isFreshUser && !user.user_metadata?.welcome_sent_at) {
           // Fire-and-forget — failure here must not block the dashboard.
           fetch('/api/auth/welcome', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            method: 'POST', keepalive: true,
+            headers: { 'Content-Type': 'application/json', ...signupAnalyticsHeaders() },
             body: JSON.stringify({ name: null }),
           }).catch(() => { /* silent — admin email is best-effort */ });
         }

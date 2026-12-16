@@ -11,6 +11,7 @@
 // Auth: signed-in admin (ADMIN_EMAIL). Uses service-role Supabase
 // client to bypass RLS and query every user.
 
+import { readSiteTraffic } from '@/lib/analytics/site-traffic';
 import { monthlySubscriptionCost } from '@/lib/subscriptions/billing';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -58,7 +59,7 @@ function isoDaysAgo(days: number) {
   return d.toISOString();
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -66,6 +67,14 @@ export async function GET() {
 
   if (!user || user.email !== ADMIN_EMAIL) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
+  // A separate, independently refreshed request keeps PostHog latency and
+  // outages off the critical path for the existing account aggregates.
+  if (new URL(request.url).searchParams.get('section') === 'traffic') {
+    return NextResponse.json(await readSiteTraffic(MIN_SEGMENT_SIZE), {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
   }
 
   const admin = createAdminClient(

@@ -26,8 +26,7 @@ import { calculateTotalSavings, parseComparisonDeals, isPriceAlertValid, priceAl
 import { disputeWinnabilityHook } from '@/lib/category-taxonomy';
 import PendingDisputeLettersCard from '@/components/dashboard/PendingDisputeLettersCard';
 import type { ScanWindowNoticeData } from '@/components/scanner/ScanWindowNotice';
-import { TIER_PRICE_GBP } from '@/lib/tier-rank';
-import { normalizeTier, tierDisplayName } from '@/lib/tier-utils';
+import { tierDisplayName } from '@/lib/tier-utils';
 
 type PriceAlert = React.ComponentProps<typeof PriceIncreaseCard>['alert'] & {
   dispute_classification?: 'disputable' | 'track_only' | 'unknown';
@@ -49,17 +48,7 @@ interface PendingTask {
 
 import InboxReview from '@/components/dashboard/InboxReview';
 import { inboxAccounts, inboxPage, scanReport, toInboxFinding, type InboxAccount, type InboxFinding, type ScanReport, type ScanSummary } from '@/components/dashboard/inbox';
-import { capture } from '@/lib/posthog';
-
-interface ConversionWindow extends Window {
-  AWIN?: { Tracking?: {
-    Sale?: {
-      amount: string; orderRef: string; parts: string; voucher: string;
-      currency: string; channel: string; customerAcquisition: string;
-    };
-    saleSubmit?: () => void;
-  } };
-}
+import { capture, confirmCheckout } from '@/lib/posthog';
 
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
@@ -198,117 +187,17 @@ export default function DashboardPage() {
     }
   };
 
-  // Meta Pixel + Awin tracking for free signups
-  useEffect(() => {
-    if (searchParams.get('signup') === '1') {
-      // Meta Pixel Lead event
-      if (typeof window.fbq === 'function') {
-        window.fbq('track', 'Lead');
-      }
-      const ref = sessionStorage.getItem('awin_ref') || '';
-      const awc = sessionStorage.getItem('awin_awc') || '';
-      sessionStorage.removeItem('awin_ref');
-      sessionStorage.removeItem('awin_awc');
-      if (!ref) return;
-
-      let fired = false;
-      let attempts = 0;
-      const fire = () => {
-        if (fired) return;
-        fired = true;
-        const w: ConversionWindow = window;
-        w.AWIN = w.AWIN || {};
-        w.AWIN.Tracking = w.AWIN.Tracking || {};
-        w.AWIN.Tracking.Sale = {
-          amount: '1', orderRef: ref, parts: 'LEAD:1',
-          voucher: '', currency: 'GBP', channel: 'aw', customerAcquisition: 'NEW',
-        };
-        if (typeof w.AWIN?.Tracking?.saleSubmit === 'function') {
-          w.AWIN.Tracking.saleSubmit();
-        } else {
-          const pixel = new window.Image(0, 0);
-          pixel.src = `https://www.awin1.com/sread.img?tt=ns&tv=2&merchant=125502&amount=1&cr=GBP&ref=${encodeURIComponent(ref)}&parts=LEAD:1&vc=&ch=aw&customeracquisition=NEW${awc ? `&cks=${encodeURIComponent(awc)}` : ''}`;
-        }
-      };
-      const poll = () => {
-        const w: ConversionWindow = window;
-        if (typeof w.AWIN?.Tracking?.saleSubmit === 'function' || attempts >= 40) { fire(); }
-        else { attempts++; setTimeout(poll, 250); }
-      };
-      poll();
-    }
-  }, [searchParams]);
-
-  // Sync subscription after Stripe checkout + Awin/Meta conversion tracking
+  // Commission reporting is handled by the webhook. A landing query alone
+  // is never evidence of a purchase, and reloading it must not fire a pixel.
   useEffect(() => {
     if (searchParams.get('success') === 'true' || searchParams.get('upgraded')) {
-      // Recall transaction data stored before Stripe redirect
-      const savedCheckout = (() => {
-        try {
-          const raw = sessionStorage.getItem('awin_checkout');
-          if (raw) {
-            sessionStorage.removeItem('awin_checkout');
-            return JSON.parse(raw);
-          }
-        } catch {}
-        return null;
-      })();
-
       fetch('/api/stripe/sync', { method: 'POST' })
         .then(r => r.json())
         .then(data => {
           if (data.synced && data.tier && data.tier !== 'free') {
-            // tierDisplayName, not manual capitalisation — that produced
-            // "Dispute_pro" for the tiers added above Pro.
             setSyncMessage(`Welcome to Paybacker ${tierDisplayName(data.tier)}!`);
             setTimeout(() => setSyncMessage(null), 5000);
-
-            // Use subscription ID from sync to match S2S tracking ref exactly
-            const tier = data.tier;
-            // Price comes from TIER_PRICE_GBP so the Awin/Meta conversion value
-            // can't drift from the real charge when a tier is added or repriced.
-            const amount = (TIER_PRICE_GBP[normalizeTier(tier)]?.monthly ?? 4.99).toFixed(2);
-            // Commission groups must match the ones the Stripe webhook reports.
-            const commGroup =
-              tier === 'household' ? 'HOUSEHOLD'
-              : tier === 'pro' ? 'PRO'
-              : 'ESSENTIAL';
-            const orderRef = data.subscriptionId ? `sub-${data.subscriptionId}` : (savedCheckout?.orderRef || `conversion-${tier}-${Date.now()}`);
-
-            // Meta Pixel Purchase event
-            if (typeof window.fbq === 'function') {
-              window.fbq('track', 'Purchase', {
-                value: parseFloat(amount),
-                currency: 'GBP',
-              });
-            }
-
-            // Push to dataLayer for GTM/Awin
-            const w: ConversionWindow = window;
-            w.dataLayer = w.dataLayer || [];
-            w.dataLayer.push({ event: 'OrderReference', value: orderRef });
-            w.dataLayer.push({ event: 'TotalOrderValue', value: amount });
-            w.dataLayer.push({ event: 'CommissionGroup', value: commGroup });
-
-            // Awin conversion tracking (client-side via mastertag)
-            w.AWIN = w.AWIN || {};
-            w.AWIN.Tracking = w.AWIN.Tracking || {};
-            w.AWIN.Tracking.Sale = {
-              amount,
-              orderRef,
-              parts: `${commGroup}:${amount}`,
-              voucher: '',
-              currency: 'GBP',
-              channel: 'aw',
-              customerAcquisition: 'NEW',
-            };
-            if (typeof w.AWIN?.Tracking?.saleSubmit === 'function') {
-              w.AWIN.Tracking.saleSubmit();
-            } else {
-              // Fallback image pixel if mastertag hasn't loaded
-              const pixel = new window.Image(0, 0);
-              pixel.src = `https://www.awin1.com/sread.img?tt=ns&tv=2&merchant=125502&amount=${amount}&cr=GBP&ref=${encodeURIComponent(orderRef)}&parts=${commGroup}:${amount}&vc=&ch=aw&customeracquisition=NEW`;
-            }
+            if (data.status === 'active' && data.subscriptionId) confirmCheckout(data.tier);
           }
         })
         .catch(() => {});

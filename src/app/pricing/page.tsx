@@ -1,5 +1,6 @@
 import SocialLinks from '@/components/SocialLinks';
 import type { Metadata } from 'next';
+import { BASE_URL, SHARE_IMAGE } from '@/lib/site-meta';
 import Link from 'next/link';
 import type { CSSProperties } from 'react';
 import PricingGrid from './PricingGrid';
@@ -13,29 +14,17 @@ import './styles.css';
  * Tokens: aliased onto globals.css Tailwind v4 theme in styles.css
  *
  * Scoped under `.m-pricing-root` so styles can't leak onto other routes.
- * Pricing copy pinned to redesign/CONTENT_SOURCES_OF_TRUTH.md — three
- * tiers only (Free £0 / Essential £4.99 / Pro £9.99) with 0% success fee.
  */
 
+const title = 'Paybacker pricing | Free, Essential, Pro and Household';
+const description = 'Compare inbox scans, subscription tracking and Pocket Agent on all four plans. Start free with three complaint letters a month. No success fees.';
+const url = BASE_URL + '/pricing';
+
 export const metadata: Metadata = {
-  title: 'Pricing: 0% success fee, ever. You keep everything you recover.',
-  description:
-    'Paybacker charges a flat subscription and never takes a percentage of money you get back, while services that work on a success fee commonly take 25% to 35%. Free tier, Essential £4.99/month or £44.99/year (about 25% off), Pro £9.99/month or £94.99/year (about 21% off).',
-  alternates: { canonical: 'https://paybacker.co.uk/pricing' },
-  openGraph: {
-    title: 'Paybacker pricing: 0% success fee, ever',
-    description:
-      'A flat subscription and no cut of anything you recover. Free tier, Essential £4.99/month or £44.99/year, Pro £9.99/month or £94.99/year. Paying yearly saves about 21% to 25%.',
-    url: 'https://paybacker.co.uk/pricing',
-    siteName: 'Paybacker',
-    type: 'website',
-  },
-  twitter: {
-    card: 'summary',
-    title: 'Paybacker pricing: 0% success fee, ever',
-    description:
-      'Flat subscription, no cut of your recovery. Free tier, Essential from £44.99/year, Pro from £94.99/year.',
-  },
+  title, description,
+  alternates: { canonical: url },
+  openGraph: { title, description, url, siteName: 'Paybacker', type: 'website', locale: 'en_GB', images: [SHARE_IMAGE] },
+  twitter: { card: 'summary_large_image', title, description, images: [SHARE_IMAGE] },
 };
 
 type CSSVarProperties = CSSProperties & Record<`--${string}`, string | number>;

@@ -2,19 +2,19 @@ import { isCurrentPost } from '@/lib/blog-availability';
 import { createClient } from '@supabase/supabase-js';
 
 /**
- * Published blog posts for /llms.txt and /llms-full.txt.
+ * Published blog posts shared by the sitemap and both model indexes.
  *
- * Same defence as the sitemap: a hard 5s cap and a graceful empty
- * result, so a saturated Supabase degrades the file rather than 500ing
- * a route that crawlers hit.
+ * Fall back to the static entries after five seconds so database
+ * downtime cannot block access to the rest of the public site.
  */
 export interface LlmsBlogPost {
   slug: string;
   title: string | null;
   excerpt: string | null;
+  published_at: string | null;
 }
 
-export async function fetchPublishedPosts(limit = 40): Promise<LlmsBlogPost[]> {
+export async function fetchPublishedPosts(limit?: number): Promise<LlmsBlogPost[]> {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
     return [];
   }
@@ -25,14 +25,20 @@ export async function fetchPublishedPosts(limit = 40): Promise<LlmsBlogPost[]> {
       process.env.NEXT_PUBLIC_SUPABASE_URL,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     );
-    const { data } = await supabase
+    const query = supabase
       .from('blog_posts')
-      .select('slug, title, excerpt')
+      .select('slug, title, excerpt, published_at')
       .eq('status', 'published')
       .order('published_at', { ascending: false })
-      .limit(limit)
       .abortSignal(controller.signal);
-    return ((data as LlmsBlogPost[] | null) ?? []).filter(isCurrentPost);
+    if (limit !== undefined) query.limit(limit);
+    const { data } = await query;
+    // One path segment per post. Keep redirects and retired promotions out
+    // of every discovery format, even if an older article is republished.
+    const posts: LlmsBlogPost[] = data ?? [];
+    return posts.filter(post =>
+      typeof post.slug === 'string' && /^[a-z0-9][a-z0-9_-]*$/i.test(post.slug) && isCurrentPost(post),
+    );
   } catch {
     return [];
   } finally {
