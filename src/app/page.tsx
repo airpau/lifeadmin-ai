@@ -1,64 +1,74 @@
 import type { Metadata } from 'next';
+import { BASE_URL, HOME_DESCRIPTION, HOME_TITLE, SHARE_IMAGE } from '@/lib/site-meta';
+import { TIER_PRICE_GBP } from '@/lib/tier-rank';
 import HomepageContent from './preview/homepage/page';
 
-/**
- * Public homepage.
- *
- * The visual + interactive content lives in
- * `src/app/preview/homepage/page.tsx` (a 'use client' component) so the
- * design series can keep iterating there. This file is the server-component
- * shell — it owns the route's <head> metadata and renders the client
- * homepage as its body.
- *
- * Previously this file used `export { default } from ...` which dragged
- * the 'use client' boundary up to the route level and left the homepage
- * inheriting only the root layout's title/description. SEO-wise that
- * meant our highest-traffic page had no homepage-specific copy in OG /
- * Twitter cards or canonical title — so this server-component wrapper
- * exists to fix that.
- */
-
-/*
- * Positioning note for whoever edits this next.
- *
- * The metadata deliberately leads with recovery and the 0% success fee,
- * not with a feature count or a price comparison. Leading on price
- * invites a straight comparison with free UK trackers on the one axis a
- * paid product cannot win. The defensible claim is what happens after
- * the overcharge is found: the letter cites a real provision from an
- * official source, and the case is tracked to the ombudsman deadline.
- *
- * Two hard limits on any rewrite here:
- *   - No outcome guarantees, success rates or "we will get your money
- *     back". We say what the product does, never what a company or an
- *     ombudsman will decide.
- *   - The success-fee benchmark is "services that take a percentage",
- *     never solicitors or law firms. That framing was removed
- *     deliberately for regulatory reasons and must not return.
- */
+// Keep the public route server-rendered. The interactive content also runs
+// at /preview/homepage. Only this route should be indexed as the homepage.
 export const metadata: Metadata = {
-  title: 'Paybacker: find what you are owed on UK bills, and keep 100% of it',
-  description:
-    'Paybacker checks emailed bills to find charges that should not be there, drafts the dispute letter citing the exact UK statute or regulator rule with a link to the official source, and tracks the case to the ombudsman deadline. No success fee at any tier, while services that work on a percentage commonly take 25% to 35% of what you recover. Free tier available.',
-  alternates: { canonical: 'https://paybacker.co.uk' },
+  title: HOME_TITLE,
+  description: HOME_DESCRIPTION,
+  alternates: { canonical: BASE_URL },
   openGraph: {
-    title: 'Paybacker: find what you are owed on UK bills, and keep 100% of it',
-    description:
-      'Scan your email for bills, track recurring charges and prepare a complaint using UK consumer law. You keep every penny that comes back, because we never take a cut.',
-    url: 'https://paybacker.co.uk',
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    url: BASE_URL,
     siteName: 'Paybacker',
     type: 'website',
     locale: 'en_GB',
+    images: [SHARE_IMAGE],
   },
   twitter: {
-    card: 'summary',
-    title: 'Paybacker: find what you are owed, and keep 100% of it',
-    description:
-      'Finds the overcharge, cites the actual UK law from an official source, and tracks the case to the ombudsman deadline. No success fee, ever. Free tier available.',
-    images: ['/logo.png'],
+    card: 'summary_large_image',
+    title: HOME_TITLE,
+    description: HOME_DESCRIPTION,
+    images: [SHARE_IMAGE],
+  },
+};
+
+// Link the product to the WebSite and Organization in the root layout.
+// The offer describes the free plan only. Do not imply a recovery outcome.
+const homepage = {
+  '@context': 'https://schema.org',
+  '@type': 'WebPage',
+  '@id': `${BASE_URL}/#homepage`,
+  url: BASE_URL,
+  name: HOME_TITLE,
+  description: HOME_DESCRIPTION,
+  inLanguage: 'en-GB',
+  isPartOf: { '@id': `${BASE_URL}/#website` },
+  mainEntity: {
+    '@type': 'WebApplication',
+    '@id': `${BASE_URL}/#app`,
+    name: 'Paybacker',
+    url: BASE_URL,
+    description: HOME_DESCRIPTION,
+    publisher: { '@id': `${BASE_URL}/#organization` },
+    applicationCategory: 'FinanceApplication',
+    operatingSystem: 'Any',
+    featureList: [
+      'Check UK bills and draft complaint letters with links to official sources',
+      'Track subscriptions manually or from email receipts',
+      'Review upcoming payments with Pocket Agent',
+    ],
+    offers: {
+      '@type': 'Offer',
+      name: 'Free plan',
+      price: TIER_PRICE_GBP.free.monthly,
+      priceCurrency: 'GBP',
+      url: `${BASE_URL}/pricing`,
+    },
   },
 };
 
 export default function HomePage() {
-  return <HomepageContent />;
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(homepage).replace(/</g, '\\u003c') }}
+      />
+      <HomepageContent />
+    </>
+  );
 }

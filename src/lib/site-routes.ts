@@ -19,11 +19,12 @@
  */
 
 import { COMPANIES } from '@/data/companies';
-import { SOLUTION_SLUGS } from '@/app/solutions/_data/solutions';
+import { PAGES as SOLUTIONS, SOLUTION_SLUGS } from '@/app/solutions/_data/solutions';
 import { DEAL_CATEGORY_SLUGS } from '@/app/deals/_data/categories';
 import { TOOLS } from '@/app/(marketing)/tools/_data/tools';
+import { HOME_DESCRIPTION } from './site-meta';
 
-export const BASE_URL = 'https://paybacker.co.uk';
+export { BASE_URL } from './site-meta';
 
 export type ChangeFrequency =
   | 'always'
@@ -50,6 +51,10 @@ export const DISALLOWED_PREFIXES = [
   '/dashboard',
   '/auth',
   '/api',
+  '/ingest',
+  '/shared',
+  '/household/join',
+  '/for-business/thanks',
   '/preview',
   '/onboarding',
   '/brief',
@@ -70,8 +75,7 @@ export const CORE_ROUTES: RouteEntry[] = [
   {
     path: '',
     title: 'Paybacker',
-    summary:
-      'What Paybacker is: a UK app that spots unfair charges, drafts the dispute letter citing the exact law, and tracks the case to the end.',
+    summary: HOME_DESCRIPTION,
     changeFrequency: 'weekly',
     priority: 1,
   },
@@ -117,21 +121,21 @@ export const CORE_ROUTES: RouteEntry[] = [
     path: '/pricing',
     title: 'Pricing',
     summary:
-      'Free forever tier, Essential at £4.99/month, Pro at £9.99/month. No success fee is ever charged on money you recover.',
+      'Compare Free, Essential, Pro and Household plans. Paybacker charges no success fee.',
     changeFrequency: 'weekly',
     priority: 0.9,
   },
   {
     path: '/how-it-works',
     title: 'How Paybacker works',
-    summary: 'The five tools in the app and how they fit together.',
+    summary: 'How to check a bill, find subscriptions in your email, draft a complaint and track the reply.',
     changeFrequency: 'monthly',
     priority: 0.8,
   },
   {
     path: '/pocket-agent',
     title: 'Pocket Agent',
-    summary: 'Paybacker on WhatsApp and Telegram: alerts, dispute updates and letters by chat.',
+    summary: 'Check the next 7 or 30 days of bills on demand, review inbox findings and save calendar reminders. Chat is available on Telegram or WhatsApp.',
     changeFrequency: 'monthly',
     priority: 0.8,
   },
@@ -206,6 +210,7 @@ export const LANDING_ROUTES: RouteEntry[] = [
 export const B2B_ROUTES: RouteEntry[] = [
   { path: '/for-business', title: 'UK Consumer Rights API', summary: 'One REST endpoint returning the cited statute, sector, regulator, entitlement, escalation path and draft letter for a UK consumer dispute.', changeFrequency: 'weekly', priority: 0.9 },
   { path: '/for-business/docs', title: 'API documentation', summary: 'Request and response shape, authentication, error contract and rate limits for POST /v1/disputes.', changeFrequency: 'monthly', priority: 0.8 },
+  { path: '/status', title: 'API status', summary: 'Current availability and response times for the UK Consumer Rights API.', changeFrequency: 'hourly', priority: 0.4 },
   { path: '/for-business/coverage', title: 'API coverage', summary: 'Which UK sectors, statutes and regulators the dispute engine covers.', changeFrequency: 'monthly', priority: 0.8 },
 ];
 
@@ -236,8 +241,8 @@ export const TOOL_ROUTES: RouteEntry[] = TOOLS.map((t) => ({
 
 export const SOLUTION_ROUTES: RouteEntry[] = SOLUTION_SLUGS.map((slug) => ({
   path: `/solutions/${slug}`,
-  title: slug.replace(/-/g, ' '),
-  summary: `Paybacker feature page: ${slug.replace(/-/g, ' ')}.`,
+  title: SOLUTIONS[slug].h1,
+  summary: SOLUTIONS[slug].description,
   changeFrequency: 'weekly' as const,
   priority: 0.9,
 }));
@@ -289,6 +294,6 @@ export function allStaticRoutes(): RouteEntry[] {
  */
 export function assertSitemapNotBlocked(paths: string[]): string[] {
   return paths.filter((p) =>
-    DISALLOWED_PREFIXES.some((d) => p === d || p.startsWith(`${d}/`)),
+    DISALLOWED_PREFIXES.some((d) => p.startsWith(d)),
   );
 }

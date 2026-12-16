@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, CalendarPlus, Inbox, RefreshCw, Settings2 } from 'lucide-react';
+import { capture } from '@/lib/posthog';
 import type { PocketBrief } from '@/lib/pocket-agent/brief';
 import { downloadReminder } from '@/lib/subscriptions/calendar';
 import { dueLabel } from '@/lib/subscriptions/inbox-review';
@@ -105,7 +106,11 @@ export function PocketBriefing() {
             <div className="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-semibold" role="group" aria-label="Renewal period">
               {[7, 30].map(n => (
                 <button type="button" key={n} aria-pressed={days === n} className={`rounded-lg px-3 py-2 ${days === n ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}
-                  onClick={() => { setDays(n); setExpanded(false); }}>
+                  onClick={() => {
+                    if (days !== n) capture('pocket_briefing_period_changed');
+                    setDays(n);
+                    setExpanded(false);
+                  }}>
                   {n} days
                 </button>
               ))}
@@ -134,6 +139,7 @@ export function PocketBriefing() {
                   onClick={() => {
                     try {
                       downloadReminder({ id: item.id, provider_name: item.provider, next_billing_date: item.date });
+                      capture('calendar_reminder_download_started');
                       setCalendarError(false);
                     } catch { setCalendarError(true); }
                   }}>

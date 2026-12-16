@@ -1,3 +1,4 @@
+import { readConsent } from '@/lib/consent';
 import { errorMessage } from '@/lib/error-message';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
@@ -233,7 +234,8 @@ export async function POST(request: NextRequest) {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://paybacker.co.uk';
 
     // Read Awin awc cookie for attribution tracking
-    const awcCookie = request.cookies.get('awc')?.value || '';
+    const awcCookie = readConsent(request.cookies.get('pb_consent')?.value)?.marketing
+      ? request.cookies.get('awc')?.value || '' : '';
 
     // Tag Household checkouts so the webhook can provision the
     // household_plans row and seat the owner. Everything else stays

@@ -12,7 +12,7 @@ import { createClient } from '@supabase/supabase-js';
  */
 
 export const metadata: Metadata = {
-  title: 'Paybacker users have won back £' + '— see how much',
+  title: 'How much Paybacker users have recovered from disputes',
   description:
     'The running anonymised total recovered by Paybacker users. UK consumers disputing unfair bills with letters citing the exact consumer law that applies.',
   alternates: { canonical: 'https://paybacker.co.uk/wins' },

@@ -1,0 +1,72 @@
+.notice {
+  position: fixed;
+  z-index: 49; /* Keep the open support panel above this notice. */
+  inset-inline: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  max-width: 736px;
+  max-height: 80dvh;
+  overflow: auto;
+  margin-inline: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  background: white;
+  color: #344959;
+  border: 1px solid #d6e3e1;
+  border-radius: 18px;
+  box-shadow: 0 6px 28px #0a19271c, 0 2px 6px #0a192708;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.actions {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.actions button {
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.choice {
+  padding-inline: 14px;
+  border: 1px solid #b1e5d3;
+  border-radius: 999px;
+  background: #e6faf2;
+  color: #0a1927;
+}
+
+.choice:hover { background: #c7f5e3; }
+.link {
+  color: #006748;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.actions .link { padding-inline: 4px; }
+.link:hover { color: #0a1927; }
+.notice :focus-visible { outline: 2px solid #047450; outline-offset: 2px; }
+
+@media (width < 48rem) {
+  .notice {
+    max-width: 30rem;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 12px;
+  }
+  .choice { padding-inline: 4px; }
+}
+
+/* The business chat launcher stays visible on smaller screens. */
+@media (max-width: 960px) {
+  body:has(button[aria-label="Open business chat"]) .notice {
+    bottom: 92px;
+    max-height: calc(100dvh - 104px);
+  }
+}

@@ -78,12 +78,14 @@ export default function CookiePolicyPage() {
       <p>Help us understand how visitors use Paybacker. Only set with your consent.</p>
       <ul>
         <li>
-          <strong>Google Analytics (GA4)</strong> — page views, user journeys,
-          performance metrics. ID: <code>G-GRL9XKYTN1</code>.
+          <strong>Google Analytics (GA4)</strong> — page views on public pages. ID: <code>G-GRL9XKYTN1</code>.
         </li>
         <li>
-          <strong>PostHog</strong> — product analytics sent via our server (no
-          client-side cookies set).
+          <strong>PostHog</strong> — counts page views and actions, such as opening a guide,
+          checking a bill or saving a reminder. We store a random browser identifier
+          in local storage (<code>pb_browser_id</code>). We use session storage
+          to match a checkout with its return in the same tab. Withdrawing analytics
+          consent clears these identifiers.
         </li>
       </ul>
 

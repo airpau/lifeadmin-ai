@@ -1,212 +1,183 @@
-/**
- * /pocket-agent — public-facing explainer + setup guide for the
- * Paybacker Pocket Agent on WhatsApp and Telegram.
- *
- * No auth required. Intended as the canonical "how do I connect this?"
- * page that the WhatsApp webhook can link to, and that any user who
- * Googles "paybacker pocket agent" lands on.
- */
-
-import Link from 'next/link';
 import type { Metadata } from 'next';
+import Link from 'next/link';
+import { PocketHeader } from '@/components/ConsumerHeader';
+import {
+  ArrowDown, ArrowRight, CalendarDays, CheckCheck, FileText, Headphones,
+  MessageCircle, MessagesSquare, Phone, Send, Wifi,
+} from 'lucide-react';
+import styles from './page.module.css';
+
+const title = 'Paybacker Pocket Agent for bills and renewals';
+const description =
+  'See your next 7 or 30 days of bills, save a calendar reminder or ask about your subscriptions on Telegram or WhatsApp.';
+const url = 'https://paybacker.co.uk/pocket-agent';
+const social = {
+  title: 'Paybacker Pocket Agent on Telegram and WhatsApp',
+  description,
+  images: [{ url: '/logo.png', alt: 'Paybacker' }],
+};
 
 export const metadata: Metadata = {
-  title: 'Pocket Agent — Paybacker on WhatsApp and Telegram',
-  description:
-    'Run Paybacker from your phone. Track subscriptions, check renewal dates, and move a dispute forward by chat on WhatsApp or Telegram.',
-  alternates: { canonical: 'https://paybacker.co.uk/pocket-agent' },
-  openGraph: {
-    title: 'Pocket Agent — Paybacker on WhatsApp and Telegram',
-    description: 'Track subscriptions, check renewal dates and move a dispute forward by chat.',
-    url: 'https://paybacker.co.uk/pocket-agent',
-    siteName: 'Paybacker',
-    type: 'website',
-    locale: 'en_GB',
-  },
-  twitter: {
-    card: 'summary',
-    title: 'Pocket Agent — Paybacker on WhatsApp and Telegram',
-    description: 'Track subscriptions, check renewal dates and move a dispute forward by chat.',
-  },
+  title,
+  description,
+  alternates: { canonical: url },
+  openGraph: { ...social, url, siteName: 'Paybacker', type: 'website', locale: 'en_GB' },
+  twitter: { ...social, card: 'summary' },
 };
+
+const examples = [
+  {
+    topic: 'Bills',
+    question: 'What’s due this week?',
+    answer: <>Two of your bills renew this week, totalling <strong>£38.99</strong>.</>,
+    items: [
+      { Icon: Wifi, name: 'Broadband', detail: 'Thursday', value: '£28.00' },
+      { Icon: Headphones, name: 'Music', detail: 'Sunday', value: '£10.99' },
+    ],
+  },
+  {
+    topic: 'Inbox',
+    question: 'What did my last scan find?',
+    answer: <>I found two possible subscriptions for you to review.</>,
+    items: [
+      { Icon: Phone, name: 'Mobile plan', detail: 'Monthly', value: '£14.00' },
+      { Icon: FileText, name: 'Magazine', detail: 'Yearly', value: '£45.00' },
+    ],
+  },
+  {
+    topic: 'Disputes',
+    question: 'Which disputes are still open?',
+    answer: <>Two are open. Your mobile complaint is still a draft.</>,
+    items: [
+      { Icon: Wifi, name: 'Broadband', detail: 'Price rise', value: 'Sent' },
+      { Icon: Phone, name: 'Mobile', detail: 'Extra charge', value: 'Draft' },
+    ],
+  },
+];
+
+function ChatPreview() {
+  return (
+    <figure className={styles.preview} data-track="example">
+      <figcaption>
+        <MessagesSquare size={23} aria-hidden />
+        Pocket Agent
+        <span>Sample chat</span>
+      </figcaption>
+      <fieldset className={styles.topics}>
+        <legend className="sr-only">Choose a sample conversation</legend>
+        {examples.map(({ topic }, index) => (
+          <label key={topic}>
+            <input
+              type="radio"
+              name="topic"
+              value={topic}
+              defaultChecked={index === 0}
+              className="sr-only"
+              data-action="sample_changed"
+            />
+            {topic}
+          </label>
+        ))}
+      </fieldset>
+      <div className={styles.conversation} aria-live="polite" aria-atomic="true">
+        {examples.map(({ topic, question, answer, items }) => (
+          <div key={topic} data-topic={topic}>
+            <p className={styles.question}>{question}<CheckCheck size={17} aria-hidden /></p>
+            <div className={styles.answer}>
+              <p>{answer}</p>
+              <ul>
+                {items.map(({ Icon, name, detail, value }) => (
+                  <li key={name}>
+                    <Icon size={19} aria-hidden />
+                    <span>{name}<small>{detail}</small></span>
+                    <strong>{value}</strong>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        ))}
+      </div>
+    </figure>
+  );
+}
 
 export default function PocketAgentPage() {
   return (
-    <main className="min-h-screen bg-white">
-      <section className="max-w-4xl mx-auto px-4 md:px-8 pt-12 md:pt-20 pb-12">
-        <p className="text-xs uppercase tracking-[0.2em] text-emerald-600 font-semibold mb-3">
-          Paybacker Pocket Agent
-        </p>
-        <h1 className="text-3xl md:text-5xl font-bold text-slate-900 leading-tight mb-4">
-          What’s due next?
-        </h1>
-        <p className="text-base md:text-lg text-slate-600 max-w-2xl mb-6">
-          Pocket Agent puts your next 7 or 30 days of bills in one place. Review email findings, check which inbox needs attention and save a reminder to your calendar.
-        </p>
-        <p className="text-sm text-slate-600 max-w-2xl mb-6">
-          Use the briefing in your dashboard or ask about your tracked bills by chat. Scheduled reminders and digests are paused.
-        </p>
-        <div className="flex flex-col sm:flex-row gap-3">
-          <Link
-            href="/auth/signup"
-            className="inline-flex items-center justify-center px-5 py-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white font-semibold"
-          >
-            Get started — it&apos;s free
-          </Link>
-          <Link
-            href="/dashboard/pocket-agent"
-            className="inline-flex items-center justify-center px-5 py-3 rounded-lg border border-slate-300 text-slate-700 font-semibold hover:bg-slate-50"
-          >
-            Open my briefing
-          </Link>
-        </div>
-      </section>
+    <div className={styles.page}>
+      <PocketHeader />
 
-      {/* Channel comparison */}
-      <section className="max-w-4xl mx-auto px-4 md:px-8 py-8">
-        <h2 className="text-2xl font-bold text-slate-900 mb-4">Pick your channel</h2>
-        <p className="text-sm text-slate-600 mb-6">
-          You can have one Pocket Agent channel active at a time — Telegram <em>or</em> WhatsApp.
-          Connecting one disconnects the other. Your dashboard briefing works without a messaging app.
-        </p>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="border border-slate-200 rounded-2xl p-6 bg-white">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-lg font-semibold text-slate-900">Telegram</h3>
-              <span className="text-xs uppercase tracking-wider bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded">Free, all plans</span>
-            </div>
-            <p className="text-sm text-slate-600 mb-4">
-              Available on every Paybacker plan. Search <strong>@paybacker_bot</strong> on Telegram, tap Start, paste your link code from the dashboard.
+      <main className={styles.wrap}>
+        <section className={styles.hero} data-track="hero">
+          <div>
+            <p className={styles.label}><MessageCircle size={17} aria-hidden /> Pocket Agent</p>
+            <h1>Ask about <span>your bills.</span></h1>
+            <p className={styles.intro}>
+              Your Paybacker briefing shows what’s due in the next 7 or 30 days. Ask about your tracked bills on Telegram or WhatsApp.
             </p>
-            <Link
-              href="/dashboard/settings/telegram"
-              className="text-sm text-emerald-600 hover:underline font-semibold"
-            >
-              Set up Telegram →
-            </Link>
-          </div>
-          <div className="border border-slate-200 rounded-2xl p-6 bg-white">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-lg font-semibold text-slate-900">WhatsApp</h3>
-              <span className="text-xs uppercase tracking-wider bg-amber-100 text-amber-700 px-2 py-0.5 rounded">Pro only</span>
+            <div className={styles.actions}>
+              <Link href="/dashboard/pocket-agent" className={styles.primary}>
+                Open my briefing <ArrowRight size={18} aria-hidden />
+              </Link>
+              <a href="#setup">Set up chat <ArrowDown size={17} aria-hidden /></a>
             </div>
-            <p className="text-sm text-slate-600 mb-4">
-              Part of Paybacker Pro (£9.99/mo). Talk to your agent on the messaging app you already use most.
+            <p className={styles.note}>
+              <CalendarDays size={17} aria-hidden />
+              Scheduled reminders and digests are paused. You can still save a renewal to your calendar from your briefing.
             </p>
-            <Link
-              href="/dashboard/settings/whatsapp"
-              className="text-sm text-emerald-600 hover:underline font-semibold"
-            >
-              Set up WhatsApp →
-            </Link>
           </div>
-        </div>
-      </section>
+          <ChatPreview />
+        </section>
 
-      {/* WhatsApp setup steps */}
-      <section className="max-w-4xl mx-auto px-4 md:px-8 py-8">
-        <h2 className="text-2xl font-bold text-slate-900 mb-4">How to connect WhatsApp</h2>
-        <ol className="space-y-4">
-          {[
-            {
-              n: 1,
-              title: 'Sign in to Paybacker',
-              body: (
-                <>
-                  Go to <Link href="/auth/login" className="text-emerald-600 underline">paybacker.co.uk</Link> and sign in with your account. Don&apos;t have one yet?
-                  <Link href="/auth/signup" className="text-emerald-600 underline ml-1">Sign up free</Link>
-                  &nbsp;— takes about 30 seconds.
-                </>
-              ),
-            },
-            {
-              n: 2,
-              title: 'Make sure you\'re on Pro',
-              body: (
-                <>
-                  WhatsApp is included with Pro. You can use Telegram on any plan.{' '}
-                  <Link href="/pricing" className="text-emerald-600 underline">See pricing →</Link>
-                </>
-              ),
-            },
-            {
-              n: 3,
-              title: 'Generate a link code',
-              body: (
-                <>
-                  In your dashboard, go to <strong>Pocket Agent → WhatsApp</strong>, or open{' '}
-                  <Link href="/dashboard/settings/whatsapp" className="text-emerald-600 underline">/dashboard/settings/whatsapp</Link>{' '}
-                  directly. Tap <em>Generate link code</em> — you&apos;ll get a 6-character code valid for 10 minutes.
-                </>
-              ),
-            },
-            {
-              n: 4,
-              title: 'Send the code from WhatsApp',
-              body: (
-                <>
-                  Tap the <em>Open WhatsApp</em> button (or message <strong>+44 7883 318406</strong> from your phone) with the code in the form: <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">LINK ABC123</code>. We learn your phone number from the message — no need to type it in.
-                </>
-              ),
-            },
-            {
-              n: 5,
-              title: 'You\'re in',
-              body: (
-                <>
-                  Check your dashboard for the <em>Connected</em> label. Reply <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">STOP</code> any time to opt out. We&apos;ll also save your verified number to your profile if it wasn&apos;t there already.
-                </>
-              ),
-            },
-          ].map((step) => (
-            <li key={step.n} className="flex gap-4 bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex-shrink-0 w-8 h-8 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-semibold text-sm">
-                {step.n}
-              </div>
-              <div className="flex-1">
-                <div className="font-semibold text-slate-900 mb-1">{step.title}</div>
-                <div className="text-sm text-slate-600 leading-relaxed">{step.body}</div>
-              </div>
-            </li>
-          ))}
-        </ol>
-      </section>
+        <section className={styles.setup} id="setup" data-track="features">
+          <h2>Connect a chat app</h2>
+          <p>
+            Your briefing works without chat. To switch apps, disconnect your current chat first. Generating a WhatsApp code disconnects Telegram immediately.
+          </p>
+          <div className={styles.channels}>
+            <article>
+              <h3><Send size={21} aria-hidden /> Telegram <span>All plans</span></h3>
+              <ol>
+                <li>Sign in and open the Telegram bot linked in Pocket Agent.</li>
+                <li>Tap <strong>Start</strong> in Telegram, then generate a link code in Paybacker. It lasts 15 minutes.</li>
+                <li>Choose <strong>Copy command</strong> in Paybacker, then send the <code>/link</code> command and code to the bot.</li>
+              </ol>
+              <Link href="/dashboard/pocket-agent?channel=telegram#channels">
+                Set up Telegram <ArrowRight size={17} aria-hidden />
+              </Link>
+            </article>
+            <article>
+              <h3><MessageCircle size={22} aria-hidden /> WhatsApp <span>Pro only</span></h3>
+              <ol>
+                <li>Sign in with Pro and generate a link code in Pocket Agent. It lasts 10 minutes.</li>
+                <li>Tap <strong>Open WhatsApp</strong> and send the prefilled <code>LINK</code> message from your phone.</li>
+                <li>Check your dashboard for confirmation. Paybacker saves your verified number if your profile has none.</li>
+              </ol>
+              <Link href="/dashboard/pocket-agent?channel=whatsapp#channels">
+                Set up WhatsApp <ArrowRight size={17} aria-hidden />
+              </Link>
+            </article>
+          </div>
+        </section>
 
-      {/* What can you ask */}
-      <section className="max-w-4xl mx-auto px-4 md:px-8 py-8">
-        <h2 className="text-2xl font-bold text-slate-900 mb-4">What you can ask</h2>
-        <p className="text-sm text-slate-600 mb-6">
-          The same agent is on both channels. Some examples:
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {[
-            '"Show my subscriptions and what I spend on each"',
-            '"Write a complaint letter to EE about the price hike"',
-            '"What\'s renewing this week?"',
-            '"What did my last inbox scan find?"',
-            '"How much have I saved with Paybacker?"',
-            '"Reply to OneStream that I\'m available any day except Friday"',
-            '"Show me my open disputes"',
-            '"Quiet hours from 11pm to 7am"',
-          ].map((q) => (
-            <div key={q} className="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3 text-sm text-slate-700">
-              {q}
-            </div>
-          ))}
-        </div>
-      </section>
+        <section className={styles.controls} data-track="features">
+          <h2>Managing your chat</h2>
+          <div>
+            <p>
+              Only ask for details you’re comfortable seeing in your messaging app.
+              To disconnect, send <code>/unlink</code> on Telegram or <code>STOP</code> on WhatsApp.
+            </p>
+            <Link href="/dashboard/pocket-agent#channels">Channel settings</Link>
+            <Link href="/dashboard/settings/notifications">Notification preferences</Link>
+          </div>
+        </section>
+      </main>
 
-      {/* Privacy / control */}
-      <section className="max-w-4xl mx-auto px-4 md:px-8 py-8 pb-20">
-        <h2 className="text-2xl font-bold text-slate-900 mb-4">You stay in control</h2>
-        <ul className="space-y-2 text-sm text-slate-600 leading-relaxed">
-          <li>• Reply <code className="bg-slate-100 px-1.5 py-0.5 rounded text-xs">STOP</code> any time to opt out — instant, irreversible until you re-link.</li>
-          <li>• Tweak which alerts go where in <Link href="/dashboard/settings/notifications" className="text-emerald-600 underline">Notification preferences</Link> — quiet hours apply to all phone-buzz channels.</li>
-          <li>• Save a renewal to your calendar from <Link className="text-emerald-800 underline" href="/dashboard/pocket-agent">your briefing</Link>.</li>
-          <li>• Switch between Telegram and WhatsApp in <Link className="text-emerald-800 underline" href="/dashboard/pocket-agent#channels">channel settings</Link>.</li>
-          <li>• Only ask for details you are comfortable seeing in your chosen messaging app.</li>
-        </ul>
-      </section>
-    </main>
+      <footer className={styles.wrap} data-track="footer">
+        <Link href="/">Paybacker</Link>
+        <Link href="/pricing">Pricing</Link>
+        <Link href="/privacy-policy">Privacy</Link>
+      </footer>
+    </div>
   );
 }

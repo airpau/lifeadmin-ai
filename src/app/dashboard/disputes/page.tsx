@@ -13,7 +13,6 @@ import {
   Trophy, PoundSterling, TrendingUp, Scale, Trash2, ArrowRight, Bell,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { capture } from '@/lib/posthog';
 import UpgradeModal from '@/components/UpgradeModal';
 import ShareMyWinModal from '@/components/disputes/ShareMyWinModal';
 import EmailDisputeFinder from '@/components/dispute/EmailDisputeFinder';
@@ -1542,7 +1541,6 @@ function NewDisputeForm({ onCreated, onCancel }: { onCreated: (id: string) => vo
         setGenerating(false);
       }
 
-      capture('dispute_created', { company: formData.provider_name, type: formData.issue_type });
       onCreated(dispute.id);
     } catch {
       alert('Failed to start dispute. Please try again.');

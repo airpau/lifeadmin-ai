@@ -1,4 +1,5 @@
 import { isRetiredApi, isRetiredPage, retiredResponse } from './lib/retired-routes';
+import { syncAttribution } from './lib/analytics/attribution';
 import { returnPath } from './app/auth/flow';
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
@@ -17,33 +18,7 @@ export async function proxy(request: NextRequest) {
   }
   const redirect = (url: URL) => withCookies(NextResponse.redirect(url));
 
-  // Awin 1st-party cookie tracking — capture ?awc= on every request
-  const awc = request.nextUrl.searchParams.get('awc');
-  if (awc) {
-    pending.cookies.set('awc', awc, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24 * 365,
-      path: '/',
-    });
-  }
-
-  // UTM + gclid tracking — capture on first landing, persist as cookies for signup attribution
-  // Not httpOnly so client-side signup form can read them
-  const utmParams = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'gclid', 'gad_campaignid', 'fbclid'];
-  for (const param of utmParams) {
-    const value = request.nextUrl.searchParams.get(param);
-    if (value) {
-      pending.cookies.set(`pb_${param}`, value, {
-        httpOnly: false,
-        secure: true,
-        sameSite: 'lax',
-        maxAge: 60 * 60 * 24 * 30, // 30 days
-        path: '/',
-      });
-    }
-  }
+  syncAttribution(request, pending, request.nextUrl.searchParams);
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

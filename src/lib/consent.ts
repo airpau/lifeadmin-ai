@@ -10,15 +10,36 @@ export interface ConsentPreferences {
 const COOKIE_NAME = 'pb_consent';
 const COOKIE_MAX_AGE = 365 * 24 * 60 * 60; // 1 year
 
-export function getConsent(): ConsentPreferences | null {
-  if (typeof document === 'undefined') return null;
-  const match = document.cookie.match(new RegExp(`(?:^|; )${COOKIE_NAME}=([^;]*)`));
-  if (!match) return null;
+export function readConsent(raw?: string): ConsentPreferences | null {
+  if (!raw) return null;
   try {
-    return JSON.parse(decodeURIComponent(match[1]));
+    const value = JSON.parse(raw.startsWith('{') ? raw : decodeURIComponent(raw));
+    if (!value || typeof value.analytics !== 'boolean') return null;
+    return {
+      analytics: value.analytics,
+      marketing: value.marketing === true,
+      functional: value.functional === true,
+      timestamp: typeof value.timestamp === 'string' ? value.timestamp : '',
+    };
   } catch {
     return null;
   }
+}
+
+export function getConsent(): ConsentPreferences | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    return readConsent(document.cookie.match(/(?:^|; *)pb_consent=([^;]*)/)?.[1]);
+  } catch { return null; } // Cookie access can be disabled.
+}
+
+export function subscribeToConsent(notify: () => void) {
+  // Other tabs and restored pages can see a changed or expired cookie.
+  const events = ['consent-updated', 'focus', 'pageshow'];
+  for (const name of events) window.addEventListener(name, notify);
+  return () => {
+    for (const name of events) window.removeEventListener(name, notify);
+  };
 }
 
 export function setConsent(prefs: Omit<ConsentPreferences, 'timestamp'>): void {

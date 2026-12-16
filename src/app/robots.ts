@@ -1,5 +1,5 @@
 import { MetadataRoute } from 'next'
-import { DISALLOWED_PREFIXES } from '@/lib/site-routes'
+import { BASE_URL, DISALLOWED_PREFIXES } from '@/lib/site-routes'
 
 /**
  * Single source of truth for robots.txt.
@@ -98,7 +98,7 @@ export default function robots(): MetadataRoute.Robots {
         disallow: DISALLOW,
       })),
     ],
-    sitemap: 'https://paybacker.co.uk/sitemap.xml',
-    host: 'https://paybacker.co.uk',
+    sitemap: `${BASE_URL}/sitemap.xml`,
+    host: BASE_URL,
   }
 }

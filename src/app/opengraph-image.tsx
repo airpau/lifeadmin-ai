@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
+import { SHARE_IMAGE } from '@/lib/site-meta';
 
-export const alt = 'Paybacker - AI-Powered Money Recovery for UK Consumers';
+export const alt = SHARE_IMAGE.alt;
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';
 
@@ -23,7 +24,7 @@ export default function Image() {
         }}
       >
         {/* Content overlay */}
-        <div style={{ display: 'flex', flexDirection: 'column', position: 'relative', maxWidth: '800px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', position: 'relative', maxWidth: '1020px' }}>
           {/* Logo */}
           <div style={{ display: 'flex', alignItems: 'center', marginBottom: '24px' }}>
             <span style={{ fontSize: '44px', fontWeight: 800, color: '#ffffff' }}>Pay</span>
@@ -41,7 +42,7 @@ export default function Image() {
               display: 'flex',
             }}
           >
-            Challenge an unfair bill
+            Spot unfair bills. Make your case.
           </div>
 
           {/* Subheadline */}
@@ -54,7 +55,7 @@ export default function Image() {
               display: 'flex',
             }}
           >
-            Describe the problem and get a draft complaint letter for free.
+            Track subscriptions by email and draft a free UK complaint letter.
           </div>
 
           {/* Stats row */}

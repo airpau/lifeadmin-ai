@@ -11,6 +11,17 @@ export function isCurrentPost(post: { slug: string; title?: string | null; excer
   return !replacementGuides.has(post.slug) && !mentionsRetiredFeature([post.title, post.excerpt].join(' '));
 }
 
+// Older search snippets can still advertise a retired feature even when
+// the article itself is current. The title and excerpt passed isCurrentPost.
+export function articleDescription(post: {
+  title: string;
+  excerpt?: string | null;
+  meta_description?: string | null;
+}) {
+  const description = post.meta_description?.trim();
+  return description && !mentionsRetiredFeature(description) ? description : post.excerpt?.trim() || post.title;
+}
+
 // Old articles include a reusable CTA embedded in the stored HTML. Only
 // update the retired copy, retaining the original consumer guidance.
 export function articleBody(html: string) {

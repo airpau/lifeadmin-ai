@@ -52,7 +52,7 @@
  * ships at /dashboard/settings/household, so the card is unconditional.
  */
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import PricingCTA from './PricingCTA';
 import { TIER_PRICE_GBP, ESCALATION_PACK_PRICE_GBP, type PlanTier } from '@/lib/tier-rank';
 
@@ -114,8 +114,21 @@ function Price({ tier, isYearly }: { tier: Exclude<PlanTier, 'free'>; isYearly: 
   );
 }
 
+// Maintain a static comparison for crawlers and hydrate the chosen billing
+// period when arriving from a plan link or returning via browser history.
+function subscribeToHistory(notify: () => void) {
+  window.addEventListener('popstate', notify);
+  return () => window.removeEventListener('popstate', notify);
+}
+
+function billingPeriod(): Cycle {
+  return new URLSearchParams(window.location.search).get('billing') === 'yearly' ? 'yearly' : 'monthly';
+}
+
 export default function PricingGrid() {
-  const [cycle, setCycle] = useState<Cycle>('monthly');
+  const initial = useSyncExternalStore<Cycle>(subscribeToHistory, billingPeriod, () => 'monthly');
+  const [selection, setCycle] = useState<Cycle>();
+  const cycle = selection ?? initial;
   const isYearly = cycle === 'yearly';
 
   // "Save up to N%" — computed from the best saving on offer so the badge
@@ -128,11 +141,11 @@ export default function PricingGrid() {
 
   return (
     <>
-      <div className="billing-toggle-wrap">
+      <div className="billing-toggle-wrap" data-track="pricing">
         <div className="billing-toggle" role="radiogroup" aria-label="Billing period">
           <button
             type="button"
-            role="radio"
+            role="radio" data-action="billing_changed"
             aria-checked={!isYearly}
             className={`billing-toggle__opt ${!isYearly ? 'is-active' : ''}`}
             onClick={() => setCycle('monthly')}
@@ -141,7 +154,7 @@ export default function PricingGrid() {
           </button>
           <button
             type="button"
-            role="radio"
+            role="radio" data-action="billing_changed"
             aria-checked={isYearly}
             className={`billing-toggle__opt ${isYearly ? 'is-active' : ''}`}
             onClick={() => setCycle('yearly')}
@@ -177,7 +190,7 @@ export default function PricingGrid() {
           </PricingCTA>
         </div>
 
-        <div className="price-card featured">
+        <div className="price-card featured" id="essential">
           <span className="ribbon">Most popular</span>
           <div className="tier">Essential</div>
           <Price tier="essential" isYearly={isYearly} />
@@ -199,7 +212,7 @@ export default function PricingGrid() {
           </PricingCTA>
         </div>
 
-        <div className="price-card">
+        <div className="price-card" id="pro">
           <div className="tier">Pro</div>
           <Price tier="pro" isYearly={isYearly} />
           <AnnualLine tier="pro" isYearly={isYearly} />
@@ -237,7 +250,7 @@ export default function PricingGrid() {
         </div>
 
         <div className="pricing-grid pricing-grid--recovery">
-          <div className="price-card price-card--recovery">
+          <div className="price-card price-card--recovery" id="household">
             <div className="tier">Household</div>
             <Price tier="household" isYearly={isYearly} />
             <AnnualLine tier="household" isYearly={isYearly} />
